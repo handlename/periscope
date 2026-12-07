@@ -5,6 +5,7 @@ pub mod env;
 pub mod git;
 pub mod github;
 pub mod keychain;
+pub mod poller;
 pub mod process;
 pub mod store;
 pub mod ui;

@@ -31,15 +31,25 @@ impl Git {
         }
     }
 
-    /// `(name, url)` for each fetch remote of the clone.
+    /// `(name, url)` for each remote, with the URL as configured: `remote -v` would show
+    /// it after `insteadOf` rewriting, which may no longer name the GitHub repository.
     pub fn remotes(&self, clone: &Path) -> Result<Vec<(String, String)>, GitError> {
-        let out = self.run(clone, &["remote", "-v"], LOCAL_TIMEOUT)?;
+        let out = match self.run(
+            clone,
+            &["config", "--get-regexp", r"^remote\..*\.url$"],
+            LOCAL_TIMEOUT,
+        ) {
+            Ok(out) => out,
+            // Exit status 1 means no remote is configured.
+            Err(GitError::Failed { ref stderr, .. }) if stderr.is_empty() => String::new(),
+            Err(e) => return Err(e),
+        };
         Ok(out
             .lines()
-            .filter(|l| l.ends_with("(fetch)"))
             .filter_map(|l| {
-                let mut parts = l.split_whitespace();
-                Some((parts.next()?.to_string(), parts.next()?.to_string()))
+                let (key, url) = l.split_once(' ')?;
+                let name = key.strip_prefix("remote.")?.strip_suffix(".url")?;
+                Some((name.to_string(), url.to_string()))
             })
             .collect())
     }
@@ -133,14 +143,14 @@ fn private_ref(number: u64) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn git() -> Git {
+    pub(crate) fn git() -> Git {
         Git::new("git", std::env::var_os("PATH").unwrap_or_default())
     }
 
-    fn sh(dir: &Path, args: &[&str]) -> String {
+    pub(crate) fn sh(dir: &Path, args: &[&str]) -> String {
         let out = Command::new("git")
             .arg("-C")
             .arg(dir)
@@ -157,8 +167,9 @@ mod tests {
         String::from_utf8(out.stdout).unwrap().trim().to_string()
     }
 
-    /// A bare "origin" with `main` and `refs/pull/1/head`, and a clone of it.
-    fn fixture() -> (tempfile::TempDir, PathBuf, PathBuf, String) {
+    /// A bare "origin" with `main` and `refs/pull/1/head`, and a clone of it whose
+    /// remote is `https://github.com/acme/app.git`, rewritten to the bare repository.
+    pub(crate) fn fixture() -> (tempfile::TempDir, PathBuf, PathBuf, String) {
         let root = tempfile::tempdir().unwrap();
         let seed = root.path().join("seed");
         let bare = root.path().join("origin.git");
@@ -194,6 +205,16 @@ mod tests {
                 clone.to_str().unwrap(),
             ],
         );
+        let github = "https://github.com/acme/app.git";
+        sh(&clone, &["remote", "set-url", "origin", github]);
+        sh(
+            &clone,
+            &[
+                "config",
+                &format!("url.{}.insteadOf", bare.display()),
+                github,
+            ],
+        );
         (root, clone, bare, head)
     }
 
@@ -212,7 +233,13 @@ mod tests {
             sh(&clone, &["for-each-ref", "refs/heads", "refs/remotes"]),
             branches_before
         );
-        assert_eq!(git().remotes(&clone).unwrap()[0].0, "origin",);
+        assert_eq!(
+            git().remotes(&clone).unwrap(),
+            vec![(
+                "origin".to_string(),
+                "https://github.com/acme/app.git".to_string()
+            )]
+        );
     }
 
     #[test]
