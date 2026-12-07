@@ -1,0 +1,80 @@
+# GLOSSARY
+
+Code, documentation, ADRs, and UI copy in periscope use the terms in these tables. "Identifier" is the name used for types, functions, and modules. "UI label (en)" and "UI label (ja)" are the strings shown in the UI for each locale; `—` means the term does not appear in the UI.
+
+## GitHub and pull requests
+
+| Term | Identifier | UI label (en) | UI label (ja) | Definition |
+|---|---|---|---|---|
+| Pull request (PR) | `PullRequest` | PR | PR | A GitHub pull request; what periscope polls and reviews |
+| PR key | `PrKey` | — | — | `{owner, repo, number}`, which identifies a PR. Also used in the stored file name `{owner}__{repo}__{number}.json` |
+| PR summary | `PrSummary` | — | — | The PR overview a poll fetches: PR key, head SHA, title, author, updated time |
+| Head SHA | `head_sha` | head | head | The commit SHA the PR's head branch points to. Updates are detected only by changes to this value |
+| Query | `Query` / `query` | Query | クエリ | The GitHub search query that selects PRs (e.g. `is:open review-requested:@me`). `is:pr` is added when missing |
+| Diff | `diff` / `patch` | Diff | 差分 | A PR's changes. The API's `files[].patch` is the patch for one file |
+| Hunk | `Hunk` | — | — | One `@@` section of a patch. Each line has `old_line` / `new_line` / `side` |
+| Side | `Side` (`Left` / `Right`) | — | — | Whether a diff line is on the old (LEFT) or new (RIGHT) side; same as the GitHub API's `side` |
+| Comment | `Comment` | Comment | コメント | A comment on GitHub. Either a review comment on a diff line or an issue comment on the conversation tab |
+| Comment thread | `CommentThread` | Thread | スレッド | Review comments grouped by `in_reply_to_id` into one conversation |
+| Reply | `reply` | Reply | 返信 | A reply in a comment thread. Issue comments have no reply API, so a new issue comment that quotes the original is posted instead |
+| Reaction | `Reaction` | Reaction | リアクション | An emoji reaction on a comment. periscope only adds reactions |
+| Draft comment | `DraftComment` | Draft | 下書き | A comment on a diff line that has not been sent yet. Sent with a review submission |
+| Review submission | `ReviewSubmission` | Submit review | レビューを送信 | Sending draft comments and a review event to GitHub together. Named this way to keep it apart from the agent's first-pass review |
+| Review event | `ReviewEvent` (`Comment` / `Approve` / `RequestChanges`) | Comment / Approve / Request changes | コメント / 承認 / 変更を依頼 | The kind of review submission |
+| PAT | `pat` | Personal access token | Personal access token | A GitHub personal access token. Stored in the Keychain (service `periscope`, account `github-pat`), never in the settings file |
+
+## Polling and the queue
+
+| Term | Identifier | UI label (en) | UI label (ja) | Definition |
+|---|---|---|---|---|
+| Poll | `poll` | Poll | 巡回 | Running the query on an interval, fetching the PR list, building a poll plan, and applying it |
+| Poll interval | `poll_interval_secs` | Poll interval | 巡回間隔 | Seconds between polls. Default 300, minimum 60 |
+| Fetched list | `FetchedList` | — | — | The PR summaries from one poll, plus whether every result was fetched (`complete`) |
+| Poll plan | `PollPlan` | — | — | Derived from the fetched list and PR records: PRs to enqueue (`enqueue`), PRs with no clone path (`unconfigured`), PRs whose worktree is removed (`removed`) |
+| Clone path not set | `unconfigured` | Clone path not set | クローン先未設定 | A PR in a repository with no clone path. Listed but not reviewed |
+| Queue | `ReviewQueue` | Queue | キュー | The serial queue that runs every job touching a worktree, one at a time |
+| Job | `ReviewJob` | Job | ジョブ | One unit of work in the queue: a PR key and a job kind |
+| Job kind | `JobKind` (`Review` / `Ask` / `RemoveWorktree`) | — | — | First-pass review / question / worktree removal |
+| Manual re-review | `manual` | Re-review | 再レビュー | Re-queuing a first-pass review by user action. Only a manual re-review retries a failed head |
+| Job state | `JobState` (`Waiting` / `Running` / `Failed` / `Done`) | Waiting / Running / Failed / Done | 待ち / 実行中 / 失敗 / 完了 | The state shown in the PR list |
+| Interrupted | — | Failed (interrupted) | 失敗 (中断) | The app quit while a first-pass review was running. Shown as failed after restart |
+
+## First-pass review and the agent
+
+| Term | Identifier | UI label (en) | UI label (ja) | Definition |
+|---|---|---|---|---|
+| First-pass review | `review` (`JobKind::Review`) | Review | 一次レビュー | The agent reads the worktree and writes a review note; groundwork before a person submits a review |
+| Agent | `Agent` | Agent | agent | The external AI that does first-pass reviews and answers questions. The first release supports only the Claude Code CLI (`claude -p`) |
+| AgentRunner | `AgentRunner` | — | — | The trait that calls an agent, with `review` and `ask`. The Claude Code implementation is `ClaudeCodeRunner` |
+| Session | `Session` / `session_id` | — | — | One agent conversation. Each first-pass review starts a new session; questions resume the latest one with `--resume` |
+| Prompt | `prompt` | Review prompt | 一次レビュー用プロンプト | The review instructions edited in Settings. The app adds PR metadata, the commit list, and the diff before passing it to the agent |
+| Review note | `ReviewNote` | Note | ノート | The result of a first-pass review: JSON with summary / key_changes / focus / effort / group / depends_on / ci / review_state / review_points / open_threads / diagram |
+| Note schema | `review_note.schema.json` | — | — | The JSON Schema (draft-07) for review notes; the agent's output contract |
+| Review point | `ReviewPoint` | Review point | 指摘 | One finding in a review note: severity, title, detail, location, code excerpt |
+| Severity | `Severity` (`Must` / `Should` / `Question` / `Nit`) | must / should / question / nit | must / should / question / nit | A review point's importance. Colors: must red / should orange / question purple / nit gray |
+| Diagram | `Diagram` | Diagram | 図解 | The figure in a review note, made of scenes, nodes, edges, and steps |
+| Scene | `Scene` | Scene | シーン | One view of a diagram; the user switches between scenes |
+| Node | `Node` | — | — | A box in a diagram |
+| Edge | `Edge` | — | — | An arrow between nodes in a diagram |
+| Step | `Step` | Step | ステップ | One stage of diagram emphasis; stepping forward highlights stages in order |
+| Question | `Question` | Question | 質問 | A question to the agent about a PR, with its answer (Markdown), time, and state |
+| Answer | `Answer` | Answer | 回答 | The agent's answer to a question (Markdown) |
+
+## Local git and storage
+
+| Term | Identifier | UI label (en) | UI label (ja) | Definition |
+|---|---|---|---|---|
+| Clone | `clone` | — | — | A local clone of a repository that the user prepared. periscope never clones |
+| Clone path | `clone_path` | Clone path | クローン先 | The clone's path, set per repository |
+| Repository setting | `RepoSetting` | Repository | リポジトリ | `{repo, clone_path}` |
+| Remote | `remote` | — | — | A remote of the clone. The one whose URL matches the PR's repository is used (`pick_remote`) |
+| Private ref | `refs/periscope/pr/{n}` | — | — | The ref a PR head is fetched into, so that FETCH_HEAD and the user's branches are untouched |
+| Worktree | `Worktree` | — | — | One git worktree per PR, placed under Application Support with a detached HEAD |
+| Settings | `Settings` | Settings | 設定 | Query, prompt, poll interval, repository settings, and UI locale. Does not include the PAT |
+| UI locale | `locale` (`en` / `ja`) | Language | 言語 | The UI language. Default `en` |
+| PR record | `PrRecord` | — | — | Stored per PR: review note, session_id, reviewed head, attempted head, whether a worktree exists, question history, last error |
+| Reviewed head | `reviewed_head_sha` | — | — | The head SHA of the last successful first-pass review |
+| Attempted head | `attempted_head_sha` | — | — | The head SHA the last first-pass review started on. Only PRs whose current head differs from it are queued automatically |
+| Worktree present | `worktree_present` | — | — | Whether the worktree has been created and not yet removed |
+| Last error | `last_error` | — | — | Why the latest job failed. Cleared on success |
+| AppState | `AppState` | — | — | The single GPUI entity that holds app state; the only writer of stored data |

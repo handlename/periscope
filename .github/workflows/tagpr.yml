@@ -1,0 +1,32 @@
+name: tagpr
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  tagpr:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo xcode-select -s /Applications/Xcode_26.6.app
+      - uses: jdx/mise-action@v5.5.0
+        with:
+          install_args: rust
+      - id: tagpr
+        uses: Songmu/tagpr@v1.22.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - if: steps.tagpr.outputs.tag != ''
+        run: mise run bundle
+      - if: steps.tagpr.outputs.tag != ''
+        run: gh release upload "$TAG" dist/periscope-*-aarch64-apple-darwin.zip --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tagpr.outputs.tag }}
