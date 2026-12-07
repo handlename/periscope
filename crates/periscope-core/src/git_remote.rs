@@ -18,10 +18,24 @@ pub fn pick_remote(remotes: &[(String, String)], owner: &str, repo: &str) -> Opt
 
 /// `(owner, repo)` from an ssh, scp-style or https GitHub URL.
 fn github_path(url: &str) -> Option<(&str, &str)> {
-    let lower = url.to_ascii_lowercase();
-    let at = lower.find("github.com")? + "github.com".len();
-    let rest = url[at..].strip_prefix([':', '/'])?;
-    let rest = rest.trim_end_matches('/');
+    let (host, path) = match url.split_once("://") {
+        Some((_, rest)) => {
+            let rest = rest.split_once('@').map_or(rest, |(_, r)| r);
+            let (authority, path) = rest.split_once('/')?;
+            (authority.split(':').next()?, path)
+        }
+        None => {
+            let rest = url.split_once('@').map_or(url, |(_, r)| r);
+            rest.split_once(':')?
+        }
+    };
+    if !matches!(
+        host.to_ascii_lowercase().as_str(),
+        "github.com" | "ssh.github.com"
+    ) {
+        return None;
+    }
+    let rest = path.trim_end_matches('/');
     let rest = rest.strip_suffix(".git").unwrap_or(rest);
     let (owner, repo) = rest.split_once('/')?;
     (!owner.is_empty() && !repo.is_empty() && !repo.contains('/')).then_some((owner, repo))
@@ -71,8 +85,17 @@ mod tests {
             "ssh://git@github.com/acme/app.git",
             "https://github.com/acme/app.git",
             "https://token@github.com/acme/app/",
+            "ssh://git@ssh.github.com:443/acme/app.git",
+            "git@GitHub.com:acme/app",
         ] {
             assert_eq!(github_path(url), Some(("acme", "app")), "{url}");
+        }
+        for url in [
+            "https://notgithub.com/acme/app",
+            "https://gitlab.com/github.com/acme/app",
+            "/local/mirror/acme/app.git",
+        ] {
+            assert_eq!(github_path(url), None, "{url}");
         }
     }
 }

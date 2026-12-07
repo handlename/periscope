@@ -45,13 +45,6 @@ impl PrRecord {
         self.last_error = Some(reason.into());
     }
 
-    /// The review stopped before it ran because the head moved; it goes back to waiting.
-    pub fn abandon_review(&mut self) {
-        if self.last_error.as_deref() == Some(INTERRUPTED) {
-            self.last_error = None;
-        }
-    }
-
     pub fn review_status(&self) -> ReviewStatus {
         match self.last_error.as_deref() {
             Some(INTERRUPTED) => ReviewStatus::Interrupted,
@@ -142,13 +135,5 @@ mod tests {
                 reason: "schema mismatch".into()
             }
         );
-    }
-
-    #[test]
-    fn abandon_clears_only_interrupted() {
-        let mut record = PrRecord::default();
-        record.start_review("a");
-        record.abandon_review();
-        assert_eq!(record.review_status(), ReviewStatus::NotReviewed);
     }
 }

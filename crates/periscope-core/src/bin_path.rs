@@ -24,8 +24,9 @@ pub fn resolve_bin(
     let from_shell = shell_path
         .into_iter()
         .flat_map(|p| p.split(':'))
-        .filter(|d| !d.is_empty())
-        .map(|d| Path::new(d).join(name));
+        .map(Path::new)
+        .filter(|d| d.is_absolute())
+        .map(|d| d.join(name));
     let fixed = FIXED_DIRS.iter().map(|d| home.join(d).join(name));
     for candidate in overridden.into_iter().chain(from_shell).chain(fixed) {
         if !out.contains(&candidate) {
@@ -35,11 +36,12 @@ pub fn resolve_bin(
     out
 }
 
-/// The text between the first pair of sentinels.
+/// The text between the last pair of sentinels. The last pair, because a shell
+/// that echoes commands (`set -v`) prints the printf format with `%s` first.
 pub fn extract_sentinel(stdout: &str) -> Option<&str> {
-    let start = stdout.find(SENTINEL)? + SENTINEL.len();
-    let len = stdout[start..].find(SENTINEL)?;
-    Some(&stdout[start..start + len])
+    let end = stdout.rfind(SENTINEL)?;
+    let start = stdout[..end].rfind(SENTINEL)? + SENTINEL.len();
+    Some(&stdout[start..end])
 }
 
 #[cfg(test)]
@@ -71,7 +73,7 @@ mod tests {
 
     #[test]
     fn resolve_bin_falls_back_to_fixed_candidates() {
-        let c = resolve_bin("git", Some(""), None, home());
+        let c = resolve_bin("git", Some(""), Some(".:bin"), home());
         assert_eq!(
             c,
             vec![
@@ -90,5 +92,7 @@ mod tests {
         assert_eq!(extract_sentinel(out), Some("/usr/bin:/opt/homebrew/bin"));
         assert_eq!(extract_sentinel("no markers"), None);
         assert_eq!(extract_sentinel("__PERISCOPE__unterminated"), None);
+        let echoed = "printf \"__PERISCOPE__%s__PERISCOPE__\" \"$PATH\"\n__PERISCOPE__/usr/bin__PERISCOPE__\n";
+        assert_eq!(extract_sentinel(echoed), Some("/usr/bin"));
     }
 }

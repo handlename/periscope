@@ -75,9 +75,10 @@ pub fn build_review_prompt(
         match &f.patch {
             Some(patch) if patch.len() <= budget => {
                 budget -= patch.len();
+                let fence = "`".repeat(longest_backtick_run(patch).max(2) + 1);
                 let _ = writeln!(
                     out,
-                    "### {} ({}, +{} -{})\n\n```diff\n{}\n```\n",
+                    "### {} ({}, +{} -{})\n\n{fence}diff\n{}\n{fence}\n",
                     f.filename, f.status, f.additions, f.deletions, patch
                 );
             }
@@ -98,6 +99,10 @@ pub fn build_review_prompt(
         }
     }
     out
+}
+
+fn longest_backtick_run(s: &str) -> usize {
+    s.split(|c| c != '`').map(str::len).max().unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -149,6 +154,14 @@ mod tests {
         assert!(p.starts_with("Be brief."));
         assert!(p.contains("Use Read"));
         assert!(p.contains("- logo.png"));
+    }
+
+    #[test]
+    fn fence_outlasts_backticks_in_patch() {
+        let files = vec![file("README.md", Some("+```rust\n+fn main() {}\n+```"))];
+        let p = build_review_prompt("", &meta(), &[], &files, DIFF_LIMIT_BYTES);
+        assert!(p.contains("````diff\n+```rust"));
+        assert!(p.contains("+```\n````\n"));
     }
 
     #[test]

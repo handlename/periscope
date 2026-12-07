@@ -61,11 +61,10 @@ pub fn parse_patch(patch: &str) -> Vec<Hunk> {
         let Some(hunk) = hunks.last_mut() else {
             continue;
         };
-        let (kind, text) = match raw.split_at_checked(1) {
-            Some(("+", t)) => (LineKind::Added, t),
-            Some(("-", t)) => (LineKind::Removed, t),
-            Some((" ", t)) => (LineKind::Context, t),
-            None => (LineKind::Context, ""),
+        let (kind, text) = match raw.chars().next() {
+            Some('+') => (LineKind::Added, &raw[1..]),
+            Some('-') => (LineKind::Removed, &raw[1..]),
+            Some(' ') => (LineKind::Context, &raw[1..]),
             // "\ No newline at end of file" and anything else.
             _ => continue,
         };
@@ -165,6 +164,13 @@ mod tests {
                 .iter()
                 .all(|l| !l.text.contains("No newline"))
         );
+    }
+
+    #[test]
+    fn malformed_lines_skipped() {
+        let lines = &parse_patch("@@ -1 +1 @@\n日本\n\n+a")[0].lines;
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].anchor(), (1, Side::Right));
     }
 
     #[test]

@@ -71,14 +71,19 @@ impl ReviewQueue {
     /// Drops the PR's waiting jobs and returns them; a running job finishes first,
     /// then the worktree is removed.
     pub fn remove(&mut self, key: &PrKey) -> Vec<ReviewJob> {
-        let (dropped, kept): (Vec<_>, Vec<_>) = self.waiting.drain(..).partition(|j| &j.key == key);
+        let is_removal = |j: &ReviewJob| &j.key == key && j.kind == JobKind::RemoveWorktree;
+        let already =
+            self.running.as_ref().is_some_and(is_removal) || self.waiting.iter().any(is_removal);
+        let (dropped, kept): (Vec<_>, Vec<_>) = self
+            .waiting
+            .drain(..)
+            .partition(|j| &j.key == key && j.kind != JobKind::RemoveWorktree);
         self.waiting = kept.into();
         self.finished.remove(key);
-        self.push(key.clone(), JobKind::RemoveWorktree);
+        if !already {
+            self.push(key.clone(), JobKind::RemoveWorktree);
+        }
         dropped
-            .into_iter()
-            .filter(|j| j.kind != JobKind::RemoveWorktree)
-            .collect()
     }
 
     pub fn start_next(&mut self) -> Option<ReviewJob> {
@@ -97,12 +102,18 @@ impl ReviewQueue {
             return None;
         }
         let job = self.running.take()?;
-        if let JobKind::Review { .. } = job.kind {
-            let state = match result {
-                Ok(()) => JobState::Done,
-                Err(reason) => JobState::Failed(reason),
-            };
-            self.finished.insert(job.key.clone(), state);
+        match (&job.kind, result) {
+            (JobKind::Review { .. }, Ok(())) => {
+                self.finished.insert(job.key.clone(), JobState::Done);
+            }
+            (JobKind::Review { .. }, Err(reason)) => {
+                self.finished
+                    .insert(job.key.clone(), JobState::Failed(reason));
+            }
+            (JobKind::RemoveWorktree, _) => {
+                self.finished.remove(&job.key);
+            }
+            (JobKind::Ask { .. }, _) => {}
         }
         Some(job)
     }
@@ -264,6 +275,35 @@ mod tests {
             (removal.key, removal.kind),
             (key(1), JobKind::RemoveWorktree)
         );
+    }
+
+    #[test]
+    fn remove_twice_keeps_one_removal() {
+        let mut q = ReviewQueue::new();
+        q.push_review(key(1), "a".into(), false);
+        let running = q.start_next().unwrap();
+        q.remove(&key(2));
+        q.push_review(key(3), "c".into(), false);
+        assert!(q.remove(&key(2)).is_empty());
+        q.finish(running.id, Ok(()));
+        let removal = q.start_next().unwrap();
+        assert_eq!(removal.kind, JobKind::RemoveWorktree);
+        q.remove(&key(2));
+        q.finish(removal.id, Ok(()));
+        assert_eq!(q.start_next().unwrap().key, key(3));
+        assert!(q.start_next().is_none());
+    }
+
+    #[test]
+    fn state_cleared_after_removal() {
+        let mut q = ReviewQueue::new();
+        q.push_review(key(1), "a".into(), false);
+        let review = q.start_next().unwrap();
+        q.remove(&key(1));
+        q.finish(review.id, Ok(()));
+        let removal = q.start_next().unwrap();
+        q.finish(removal.id, Ok(()));
+        assert_eq!(q.state(&key(1)), None);
     }
 
     #[test]

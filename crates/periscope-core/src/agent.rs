@@ -49,6 +49,8 @@ pub enum AgentError {
     MaxStructuredOutputRetries,
     #[error("agent output has no structured_output")]
     MissingStructuredOutput,
+    #[error("agent output has no {0}")]
+    MissingField(&'static str),
     #[error("review note is invalid: {0}")]
     Note(#[from] NoteError),
 }
@@ -102,6 +104,7 @@ struct ClaudeResult {
     is_error: bool,
     #[serde(default)]
     result: Option<String>,
+    #[serde(default)]
     session_id: String,
     #[serde(default)]
     structured_output: Option<serde_json::Value>,
@@ -116,6 +119,9 @@ fn parse_claude_result(stdout: &str) -> Result<ClaudeResult, AgentError> {
     if r.is_error || r.subtype.starts_with("error") {
         let reason = r.result.filter(|s| !s.is_empty()).unwrap_or(r.subtype);
         return Err(AgentError::Reported(reason));
+    }
+    if r.session_id.is_empty() {
+        return Err(AgentError::MissingField("session_id"));
     }
     Ok(r)
 }
@@ -135,8 +141,12 @@ pub fn parse_review_result(stdout: &str) -> Result<ReviewOutcome, AgentError> {
 /// Reads `claude -p --resume ... --output-format json` stdout from a question.
 pub fn parse_ask_result(stdout: &str) -> Result<Answer, AgentError> {
     let r = parse_claude_result(stdout)?;
+    let markdown = r
+        .result
+        .filter(|s| !s.trim().is_empty())
+        .ok_or(AgentError::MissingField("result"))?;
     Ok(Answer {
-        markdown: r.result.unwrap_or_default(),
+        markdown,
         session_id: r.session_id,
     })
 }
@@ -240,6 +250,28 @@ mod tests {
         assert!(matches!(
             parse_review_result(&bad),
             Err(AgentError::Note(_))
+        ));
+    }
+
+    #[test]
+    fn parse_result_without_session_keeps_reason() {
+        let out = r#"{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Invalid API key"}"#;
+        assert!(
+            matches!(parse_ask_result(out), Err(AgentError::Reported(r)) if r == "Invalid API key")
+        );
+        let ok = r#"{"type":"result","subtype":"success","is_error":false,"result":"hi"}"#;
+        assert!(matches!(
+            parse_ask_result(ok),
+            Err(AgentError::MissingField("session_id"))
+        ));
+    }
+
+    #[test]
+    fn parse_ask_result_empty_fails() {
+        let out = stdout(r#""subtype":"success","is_error":false"#);
+        assert!(matches!(
+            parse_ask_result(&out),
+            Err(AgentError::MissingField("result"))
         ));
     }
 
