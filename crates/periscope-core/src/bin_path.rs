@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 pub const SENTINEL: &str = "__PERISCOPE__";
 
 /// Directories tried after the shell's PATH, relative to the home directory when not absolute.
-const FIXED_DIRS: [&str; 4] = [
+pub const FIXED_DIRS: [&str; 4] = [
     ".local/bin",
     "/opt/homebrew/bin",
     ".nix-profile/bin",

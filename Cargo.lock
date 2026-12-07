@@ -4597,9 +4597,16 @@ dependencies = [
 name = "periscope"
 version = "0.1.0"
 dependencies = [
+ "dirs 6.0.0",
  "gpui-component",
  "gpui-pre",
  "gpui-pre-platform",
+ "libc",
+ "periscope-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
