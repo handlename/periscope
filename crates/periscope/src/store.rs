@@ -1,0 +1,227 @@
+use std::collections::HashMap;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use periscope_core::pr::PrKey;
+use periscope_core::record::PrRecord;
+use periscope_core::settings::Settings;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("{path}: {source}")]
+    Io {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("{path}: {source}")]
+    Json {
+        path: PathBuf,
+        source: serde_json::Error,
+    },
+}
+
+/// Settings, PR records and worktrees under one directory, by default
+/// `~/Library/Application Support/periscope`. Only `AppState` writes through it.
+#[derive(Debug, Clone)]
+pub struct Store {
+    dir: PathBuf,
+}
+
+impl Store {
+    pub fn new(dir: impl Into<PathBuf>) -> Self {
+        Self { dir: dir.into() }
+    }
+
+    pub fn default_dir() -> Option<PathBuf> {
+        dirs::data_dir().map(|d| d.join("periscope"))
+    }
+
+    /// A missing file gives the defaults; a broken one is an error, and the caller
+    /// starts with the defaults and shows it.
+    pub fn load_settings(&self) -> Result<Settings, StoreError> {
+        let path = self.settings_path();
+        if !path.exists() {
+            return Ok(Settings::default());
+        }
+        read_json(&path)
+    }
+
+    pub fn save_settings(&self, settings: &Settings) -> Result<(), StoreError> {
+        write_json(&self.settings_path(), settings)
+    }
+
+    /// Loads every readable record; unreadable ones are returned as errors.
+    pub fn load_records(&self) -> (HashMap<PrKey, PrRecord>, Vec<StoreError>) {
+        let dir = self.records_dir();
+        let mut records = HashMap::new();
+        let mut errors = Vec::new();
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (records, errors),
+            Err(source) => {
+                errors.push(StoreError::Io { path: dir, source });
+                return (records, errors);
+            }
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().is_none_or(|e| e != "json") {
+                continue;
+            }
+            let Some(key) = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .and_then(PrKey::from_file_stem)
+            else {
+                continue;
+            };
+            match read_json(&path) {
+                Ok(record) => {
+                    records.insert(key, record);
+                }
+                Err(e) => errors.push(e),
+            }
+        }
+        (records, errors)
+    }
+
+    pub fn save_record(&self, key: &PrKey, record: &PrRecord) -> Result<(), StoreError> {
+        write_json(&self.record_path(key), record)
+    }
+
+    pub fn worktree_path(&self, key: &PrKey) -> PathBuf {
+        self.dir
+            .join("worktrees")
+            .join(&key.owner)
+            .join(&key.repo)
+            .join(key.number.to_string())
+    }
+
+    fn settings_path(&self) -> PathBuf {
+        self.dir.join("settings.json")
+    }
+
+    fn records_dir(&self) -> PathBuf {
+        self.dir.join("prs")
+    }
+
+    fn record_path(&self, key: &PrKey) -> PathBuf {
+        self.records_dir().join(format!("{}.json", key.file_stem()))
+    }
+}
+
+fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, StoreError> {
+    let bytes = fs::read(path).map_err(|source| StoreError::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    serde_json::from_slice(&bytes).map_err(|source| StoreError::Json {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
+/// Writes a sibling `*.tmp`, syncs it, then renames it over the target, so a crash
+/// leaves either the old file or the new one. Leftover `*.tmp` files are never read.
+fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), StoreError> {
+    let io = |source| StoreError::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    let bytes = serde_json::to_vec_pretty(value).map_err(|source| StoreError::Json {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(io)?;
+    }
+    let mut tmp_name = path.as_os_str().to_owned();
+    tmp_name.push(".tmp");
+    let tmp = PathBuf::from(tmp_name);
+    let mut file = fs::File::create(&tmp).map_err(io)?;
+    file.write_all(&bytes).map_err(io)?;
+    file.sync_all().map_err(io)?;
+    fs::rename(&tmp, path).map_err(io)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use periscope_core::settings::Locale;
+
+    #[test]
+    fn save_load_atomic() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path());
+        assert_eq!(store.load_settings().unwrap(), Settings::default());
+
+        let mut settings = Settings::default();
+        settings.query = "is:open author:@me".into();
+        settings.locale = Locale::Ja;
+        settings.set_poll_interval_secs(120);
+        store.save_settings(&settings).unwrap();
+        assert_eq!(store.load_settings().unwrap(), settings);
+
+        let key = PrKey::new("acme", "app", 3);
+        let record = PrRecord {
+            session_id: Some("s1".into()),
+            worktree_present: true,
+            ..PrRecord::default()
+        };
+        store.save_record(&key, &record).unwrap();
+        let (records, errors) = store.load_records();
+        assert!(errors.is_empty());
+        assert_eq!(records.get(&key), Some(&record));
+
+        let leftovers: Vec<_> = fs::read_dir(dir.path().join("prs"))
+            .unwrap()
+            .flatten()
+            .filter(|e| e.path().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty());
+    }
+
+    #[test]
+    fn ignores_leftover_tmp() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path());
+        let key = PrKey::new("acme", "app", 1);
+        store.save_record(&key, &PrRecord::default()).unwrap();
+        let prs = dir.path().join("prs");
+        fs::write(prs.join("acme__app__2.json.tmp"), "{ half written").unwrap();
+        fs::write(dir.path().join("settings.json.tmp"), "{").unwrap();
+
+        let (records, errors) = store.load_records();
+        assert!(errors.is_empty());
+        assert_eq!(records.len(), 1);
+        assert!(store.load_settings().is_ok());
+    }
+
+    #[test]
+    fn broken_files_are_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path());
+        fs::create_dir_all(dir.path().join("prs")).unwrap();
+        fs::write(dir.path().join("prs/acme__app__1.json"), "not json").unwrap();
+        fs::write(dir.path().join("settings.json"), "not json").unwrap();
+        let (records, errors) = store.load_records();
+        assert!(records.is_empty());
+        assert_eq!(errors.len(), 1);
+        assert!(matches!(
+            store.load_settings(),
+            Err(StoreError::Json { .. })
+        ));
+    }
+
+    #[test]
+    fn worktree_path_layout() {
+        let store = Store::new("/data");
+        assert_eq!(
+            store.worktree_path(&PrKey::new("acme", "app", 9)),
+            PathBuf::from("/data/worktrees/acme/app/9")
+        );
+    }
+}

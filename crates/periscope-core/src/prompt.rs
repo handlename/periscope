@@ -1,6 +1,7 @@
 use std::fmt::Write;
 
 use crate::pr::PrKey;
+use crate::settings::Locale;
 
 /// Total patch bytes put in the review prompt; files past it are listed by name.
 pub const DIFF_LIMIT_BYTES: usize = 200 * 1024;
@@ -31,11 +32,36 @@ pub struct FileChange {
     pub patch: Option<String>,
 }
 
+/// What GitHub says about the PR besides its diff, for the note's `ci`,
+/// `review_state` and `open_threads`.
+#[derive(Debug, Clone, Default)]
+pub struct PrStatus {
+    /// The combined check state of the head commit, such as `SUCCESS` or `FAILURE`.
+    pub ci: Option<String>,
+    /// GitHub's review decision, such as `APPROVED` or `CHANGES_REQUESTED`.
+    pub review_state: Option<String>,
+    pub open_threads: Vec<ThreadExcerpt>,
+}
+
+/// The first comment of an unresolved review thread.
+#[derive(Debug, Clone)]
+pub struct ThreadExcerpt {
+    pub path: String,
+    pub line: Option<u32>,
+    pub author: String,
+    pub body: String,
+    pub replies: usize,
+}
+
+const THREAD_BODY_CHARS: usize = 600;
+
 /// Builds the stdin prompt for a first-pass review. Each patch that fits in what
 /// is left of `limit_bytes` is included; the rest are listed for the agent to Read.
 pub fn build_review_prompt(
     user_prompt: &str,
+    locale: Locale,
     pr: &PrMeta,
+    status: &PrStatus,
     commits: &[CommitInfo],
     files: &[FileChange],
     limit_bytes: usize,
@@ -48,14 +74,48 @@ pub fn build_review_prompt(
         out,
         "Write a first-pass review note for pull request {} that matches the JSON Schema you were given.\n\
          The working directory is a checkout of the PR head ({}). Read files there for context.\n\
-         You are not given CI results, review state, or review comments: write \"unknown\" for `ci` and `review_state`, and leave `open_threads` empty.\n",
-        pr.key, pr.head_sha
+         Write every prose field of the note in {}. Keep code, identifiers and paths as they are.\n",
+        pr.key,
+        pr.head_sha,
+        language(locale)
     );
     let _ = writeln!(out, "# {}\n", pr.title);
     let _ = writeln!(out, "Author: {}", pr.author);
     let _ = writeln!(out, "Base: {}\n", pr.base_ref);
     if !pr.body.trim().is_empty() {
         let _ = writeln!(out, "## Description\n\n{}\n", pr.body.trim());
+    }
+
+    let _ = writeln!(
+        out,
+        "## Status\n\nCI: {}\nReview state: {}\n\nFill `ci` and `review_state` from these, and summarize each unresolved thread below in `open_threads`.\n",
+        status.ci.as_deref().unwrap_or("no checks"),
+        status.review_state.as_deref().unwrap_or("no review yet")
+    );
+    if status.open_threads.is_empty() {
+        let _ = writeln!(out, "There are no unresolved review threads.\n");
+    } else {
+        let _ = writeln!(out, "Unresolved review threads:\n");
+        for t in &status.open_threads {
+            let location = match t.line {
+                Some(line) => format!("{}:{line}", t.path),
+                None => t.path.clone(),
+            };
+            let body: String = t.body.chars().take(THREAD_BODY_CHARS).collect();
+            let more = if t.body.chars().count() > THREAD_BODY_CHARS {
+                " …"
+            } else {
+                ""
+            };
+            let _ = writeln!(
+                out,
+                "- {location} by {} ({} replies): {}{more}",
+                t.author,
+                t.replies,
+                body.replace('\n', " ")
+            );
+        }
+        out.push('\n');
     }
 
     if !commits.is_empty() {
@@ -101,6 +161,13 @@ pub fn build_review_prompt(
     out
 }
 
+fn language(locale: Locale) -> &'static str {
+    match locale {
+        Locale::En => "English",
+        Locale::Ja => "Japanese",
+    }
+}
+
 fn longest_backtick_run(s: &str) -> usize {
     s.split(|c| c != '`').map(str::len).max().unwrap_or(0)
 }
@@ -138,7 +205,15 @@ mod tests {
             file("Cargo.lock", Some(&big)),
             file("src/b.rs", Some("+b")),
         ];
-        let p = build_review_prompt("", &meta(), &[], &files, 10);
+        let p = build_review_prompt(
+            "",
+            Locale::En,
+            &meta(),
+            &PrStatus::default(),
+            &[],
+            &files,
+            10,
+        );
         assert!(p.contains("```diff\n+a\n```"));
         assert!(p.contains("```diff\n+b\n```"));
         assert!(!p.contains(&big));
@@ -150,7 +225,15 @@ mod tests {
     #[test]
     fn missing_patch_listed() {
         let files = vec![file("logo.png", None)];
-        let p = build_review_prompt("Be brief.", &meta(), &[], &files, DIFF_LIMIT_BYTES);
+        let p = build_review_prompt(
+            "Be brief.",
+            Locale::En,
+            &meta(),
+            &PrStatus::default(),
+            &[],
+            &files,
+            DIFF_LIMIT_BYTES,
+        );
         assert!(p.starts_with("Be brief."));
         assert!(p.contains("Use Read"));
         assert!(p.contains("- logo.png"));
@@ -159,7 +242,15 @@ mod tests {
     #[test]
     fn fence_outlasts_backticks_in_patch() {
         let files = vec![file("README.md", Some("+```rust\n+fn main() {}\n+```"))];
-        let p = build_review_prompt("", &meta(), &[], &files, DIFF_LIMIT_BYTES);
+        let p = build_review_prompt(
+            "",
+            Locale::En,
+            &meta(),
+            &PrStatus::default(),
+            &[],
+            &files,
+            DIFF_LIMIT_BYTES,
+        );
         assert!(p.contains("````diff\n+```rust"));
         assert!(p.contains("+```\n````\n"));
     }
@@ -170,11 +261,75 @@ mod tests {
             sha: "abcdef0123".into(),
             message: "Add cache\n\nLonger text".into(),
         }];
-        let p = build_review_prompt("", &meta(), &commits, &[], DIFF_LIMIT_BYTES);
+        let p = build_review_prompt(
+            "",
+            Locale::En,
+            &meta(),
+            &PrStatus::default(),
+            &commits,
+            &[],
+            DIFF_LIMIT_BYTES,
+        );
         assert!(p.contains("acme/app#7"));
         assert!(p.contains("# Cache the config"));
         assert!(p.contains("- abcdef0 Add cache\n"));
         assert!(!p.contains("Longer text"));
         assert!(!p.contains("Files without a diff here"));
+    }
+
+    #[test]
+    fn note_language_follows_locale() {
+        let en = build_review_prompt(
+            "",
+            Locale::En,
+            &meta(),
+            &PrStatus::default(),
+            &[],
+            &[],
+            DIFF_LIMIT_BYTES,
+        );
+        let ja = build_review_prompt(
+            "",
+            Locale::Ja,
+            &meta(),
+            &PrStatus::default(),
+            &[],
+            &[],
+            DIFF_LIMIT_BYTES,
+        );
+        assert!(en.contains("note in English."));
+        assert!(ja.contains("note in Japanese."));
+    }
+
+    #[test]
+    fn status_and_open_threads() {
+        let empty = build_review_prompt(
+            "",
+            Locale::En,
+            &meta(),
+            &PrStatus::default(),
+            &[],
+            &[],
+            DIFF_LIMIT_BYTES,
+        );
+        assert!(empty.contains("CI: no checks\nReview state: no review yet"));
+        assert!(empty.contains("There are no unresolved review threads."));
+
+        let status = PrStatus {
+            ci: Some("FAILURE".into()),
+            review_state: Some("CHANGES_REQUESTED".into()),
+            open_threads: vec![ThreadExcerpt {
+                path: "src/a.rs".into(),
+                line: Some(12),
+                author: "rev".into(),
+                body: format!("Why a mutex?\n{}", "x".repeat(700)),
+                replies: 2,
+            }],
+        };
+        let p = build_review_prompt("", Locale::En, &meta(), &status, &[], &[], DIFF_LIMIT_BYTES);
+        assert!(p.contains("CI: FAILURE\nReview state: CHANGES_REQUESTED"));
+        assert!(p.contains("- src/a.rs:12 by rev (2 replies): Why a mutex? xxx"));
+        assert!(p.contains("x …\n"));
+        assert!(!p.contains(&"x".repeat(700)));
     }
 }

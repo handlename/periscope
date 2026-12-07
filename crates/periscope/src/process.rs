@@ -1,0 +1,169 @@
+use std::io::{Read, Write};
+use std::os::unix::process::CommandExt;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+const POLL_INTERVAL: Duration = Duration::from_millis(500);
+const KILL_GRACE: Duration = Duration::from_secs(5);
+
+#[derive(Debug)]
+pub struct Output {
+    pub status: ExitStatus,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ProcessError {
+    #[error("failed to start {program}: {source}")]
+    Spawn {
+        program: String,
+        source: std::io::Error,
+    },
+    #[error("timed out after {0:?}")]
+    Timeout(Duration),
+    #[error("failed while waiting for the process: {0}")]
+    Wait(std::io::Error),
+}
+
+/// Runs `cmd` in its own process group, feeding `stdin` and collecting stdout and
+/// stderr on separate threads so large inputs or outputs cannot fill a pipe and stall.
+/// On timeout the whole group gets SIGTERM, then SIGKILL after a grace period.
+// ponytail: blocks one thread per run; the queue runs one job at a time. Go async for parallel jobs.
+pub fn run(mut cmd: Command, stdin: Vec<u8>, timeout: Duration) -> Result<Output, ProcessError> {
+    let program = cmd.get_program().to_string_lossy().into_owned();
+    let mut child = cmd
+        .process_group(0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|source| ProcessError::Spawn { program, source })?;
+
+    let mut pipe_in = child.stdin.take().expect("stdin is piped");
+    let writer = thread::spawn(move || {
+        // The child may exit without reading everything; a broken pipe is fine.
+        let _ = pipe_in.write_all(&stdin);
+    });
+    let stdout = read_all(child.stdout.take().expect("stdout is piped"));
+    let stderr = read_all(child.stderr.take().expect("stderr is piped"));
+
+    let status = wait_with_timeout(&mut child, timeout);
+    if status.is_err() {
+        kill_group(&mut child);
+    }
+    let _ = writer.join();
+    let stdout = stdout.join().unwrap_or_default();
+    let stderr = stderr.join().unwrap_or_default();
+    Ok(Output {
+        status: status?,
+        stdout: String::from_utf8_lossy(&stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&stderr).into_owned(),
+    })
+}
+
+fn read_all(mut pipe: impl Read + Send + 'static) -> JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = pipe.read_to_end(&mut buf);
+        buf
+    })
+}
+
+fn wait_with_timeout(child: &mut Child, timeout: Duration) -> Result<ExitStatus, ProcessError> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Some(status) = child.try_wait().map_err(ProcessError::Wait)? {
+            return Ok(status);
+        }
+        if Instant::now() >= deadline {
+            return Err(ProcessError::Timeout(timeout));
+        }
+        thread::sleep(POLL_INTERVAL.min(deadline - Instant::now()));
+    }
+}
+
+/// The child's pid is also its process group id, because of `process_group(0)`.
+pub fn kill_group(child: &mut Child) {
+    let pgid = child.id() as libc::pid_t;
+    unsafe { libc::killpg(pgid, libc::SIGTERM) };
+    let deadline = Instant::now() + KILL_GRACE;
+    while Instant::now() < deadline {
+        if matches!(child.try_wait(), Ok(Some(_))) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    // Grandchildren may outlive the leader; SIGKILL the whole group either way.
+    unsafe { libc::killpg(pgid, libc::SIGKILL) };
+    let _ = child.wait();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sh(script: &str) -> Command {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", script]);
+        cmd
+    }
+
+    #[test]
+    fn captures_output_and_status() {
+        let out = run(
+            sh("cat; echo err >&2; exit 3"),
+            b"hello".to_vec(),
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        assert_eq!(out.stdout, "hello");
+        assert_eq!(out.stderr, "err\n");
+        assert_eq!(out.status.code(), Some(3));
+    }
+
+    #[test]
+    fn timeout_kills_process_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let pidfile = dir.path().join("bg.pid");
+        let script = format!("sleep 60 & echo $! > {}; sleep 60", pidfile.display());
+        let started = Instant::now();
+        let err = run(sh(&script), Vec::new(), Duration::from_millis(300)).unwrap_err();
+        assert!(matches!(err, ProcessError::Timeout(_)));
+        assert!(started.elapsed() < Duration::from_secs(10));
+
+        let pid: libc::pid_t = std::fs::read_to_string(&pidfile)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let alive = unsafe { libc::kill(pid, 0) } == 0;
+        assert!(!alive, "background child {pid} survived");
+    }
+
+    #[test]
+    fn large_output_does_not_deadlock() {
+        let input = vec![b'x'; 1_000_000];
+        let out = run(
+            sh("head -c 1000000 /dev/zero; wc -c >&2"),
+            input,
+            Duration::from_secs(20),
+        )
+        .unwrap();
+        assert_eq!(out.stdout.len(), 1_000_000);
+        assert_eq!(out.stderr.trim(), "1000000");
+        assert!(out.status.success());
+    }
+
+    #[test]
+    fn missing_program_is_spawn_error() {
+        let err = run(
+            Command::new("/nonexistent/periscope-test"),
+            Vec::new(),
+            Duration::from_secs(1),
+        )
+        .unwrap_err();
+        assert!(matches!(err, ProcessError::Spawn { .. }));
+    }
+}

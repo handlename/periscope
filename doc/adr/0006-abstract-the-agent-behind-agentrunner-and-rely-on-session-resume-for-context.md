@@ -23,6 +23,6 @@ The spec asks for the agent call to be abstracted so another CLI or API could re
 - Questions about an older head lose that head's session once a newer review runs.
 - Tests use a `FakeRunner` in the shell crate's test module.
 
-## Open question
+## Note language
 
-Whether the agent should write notes and answers in the UI language (ADR 10) is undecided. It will be raised with the user at the milestone that builds the prompt (M2).
+Decided by the user on 2026-12-08: the agent writes review notes in the UI language. `build_review_prompt` takes `Settings.locale` and tells the agent to write every prose field in English or Japanese, keeping code, identifiers and paths as they are. A note written before the language is switched is kept as it is, not rewritten. Answers to questions are not given a language; the agent answers in the language of the question.

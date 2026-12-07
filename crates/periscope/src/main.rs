@@ -1,7 +1,7 @@
 use gpui::{App, AppContext, Bounds, TaskExt, WindowBounds, WindowOptions, px, size};
 use gpui_component::Root;
 
-mod ui;
+use periscope::ui;
 
 fn main() {
     gpui_platform::application().run(|cx: &mut App| {

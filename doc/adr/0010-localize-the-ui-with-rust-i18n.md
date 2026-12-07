@@ -36,6 +36,6 @@ Use option A.
 - A missing Japanese string shows the English one instead of failing.
 - Agent output (notes, answers) and GitHub content are shown as is.
 
-## Open question
+## Note language
 
-Whether the agent should write notes and answers in the UI language is undecided. It will be raised with the user at the milestone that builds the review prompt (M2).
+Decided by the user on 2026-12-08: the agent writes review notes in the UI language. `build_review_prompt` takes `Settings.locale` and tells the agent to write every prose field in English or Japanese, keeping code, identifiers and paths as they are. A note written before the language is switched is kept as it is, not rewritten. Answers to questions are not given a language; the agent answers in the language of the question.
