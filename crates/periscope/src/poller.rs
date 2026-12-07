@@ -71,9 +71,12 @@ impl Jobs {
         let wt = self.prepare_worktree(key, clone, head, true)?;
         let commits = self.github.pr_commits(key).map_err(|e| e.to_string())?;
         let files = self.github.pr_files(key).map_err(|e| e.to_string())?;
+        let status = self.github.pr_status(key).map_err(|e| e.to_string())?;
         let prompt = build_review_prompt(
             &settings.prompt,
+            settings.locale,
             &detail.meta,
+            &status,
             &commits,
             &files,
             DIFF_LIMIT_BYTES,
@@ -267,6 +270,17 @@ mod tests {
             .with_body(json!([{ "sha": head, "commit": { "message": "two" } }]).to_string())
             .create();
         server
+            .mock("POST", "/graphql")
+            .with_body(
+                json!({ "data": { "repository": { "pullRequest": {
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "SUCCESS" } } }] },
+                    "reviewThreads": { "nodes": [] }
+                } } } })
+                .to_string(),
+            )
+            .create();
+        server
             .mock("GET", "/repos/acme/app/pulls/1/files?per_page=100")
             .with_body(
                 json!([{ "filename": "a.txt", "status": "modified", "additions": 1, "deletions": 1,
@@ -304,6 +318,7 @@ mod tests {
         let prompts = e.runner.prompts.lock().unwrap();
         assert!(prompts[0].starts_with("Focus on safety."));
         assert!(prompts[0].contains("+two"));
+        assert!(prompts[0].contains("CI: SUCCESS\nReview state: REVIEW_REQUIRED"));
     }
 
     #[test]

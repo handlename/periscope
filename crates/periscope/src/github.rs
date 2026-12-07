@@ -3,7 +3,7 @@ use std::time::Duration;
 use periscope_core::diff::Side;
 use periscope_core::poll::FetchedList;
 use periscope_core::pr::{PrKey, PrSummary};
-use periscope_core::prompt::{CommitInfo, FileChange, PrMeta};
+use periscope_core::prompt::{CommitInfo, FileChange, PrMeta, PrStatus, ThreadExcerpt};
 use periscope_core::thread::ReviewComment;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -165,6 +165,61 @@ impl GitHubClient {
                 head_sha: s(&pr["head"]["sha"]),
             },
             open: pr["state"] == "open",
+        })
+    }
+
+    /// CI state of the head commit, the review decision, and the unresolved review
+    /// threads (the first 100) in one GraphQL query.
+    pub fn pr_status(&self, key: &PrKey) -> Result<PrStatus, GitHubError> {
+        const GQL: &str = "query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewDecision
+      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+      reviewThreads(first: 100) { nodes {
+        isResolved path line
+        comments(first: 1) { totalCount nodes { body author { login } } }
+      } }
+    }
+  }
+}";
+        let data = self.graphql(
+            GQL,
+            json!({ "owner": key.owner, "name": key.repo, "number": key.number }),
+        )?;
+        let pr = &data["repository"]["pullRequest"];
+        if pr.is_null() {
+            return Err(GitHubError::Decode(format!("{key} was not found")));
+        }
+        let open_threads = pr["reviewThreads"]["nodes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|t| t["isResolved"] == false)
+            .map(|t| {
+                let comments = &t["comments"];
+                let first = &comments["nodes"][0];
+                ThreadExcerpt {
+                    path: str_of(&t["path"]),
+                    line: t["line"].as_u64().map(|l| l as u32),
+                    author: first["author"]["login"]
+                        .as_str()
+                        .unwrap_or("ghost")
+                        .to_string(),
+                    body: str_of(&first["body"]),
+                    replies: (comments["totalCount"]
+                        .as_u64()
+                        .unwrap_or(1)
+                        .saturating_sub(1)) as usize,
+                }
+            })
+            .collect();
+        Ok(PrStatus {
+            ci: pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"]
+                .as_str()
+                .map(str::to_string),
+            review_state: pr["reviewDecision"].as_str().map(str::to_string),
+            open_threads,
         })
     }
 
@@ -541,6 +596,63 @@ mod tests {
             .list_prs("x")
             .unwrap_err();
         assert!(matches!(err, GitHubError::GraphQl(m) if m == "bad query"));
+    }
+
+    #[test]
+    fn pr_status_reads_ci_decision_and_unresolved_threads() {
+        let mut server = Server::new();
+        let m = server
+            .mock("POST", "/graphql")
+            .match_body(Matcher::PartialJson(
+                json!({ "variables": { "owner": "acme", "name": "app", "number": 7 } }),
+            ))
+            .with_body(
+                json!({ "data": { "repository": { "pullRequest": {
+                    "reviewDecision": "CHANGES_REQUESTED",
+                    "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "FAILURE" } } }] },
+                    "reviewThreads": { "nodes": [
+                        { "isResolved": true, "path": "a.rs", "line": 1,
+                          "comments": { "totalCount": 1, "nodes": [{ "body": "done", "author": { "login": "r" } }] } },
+                        { "isResolved": false, "path": "b.rs", "line": null,
+                          "comments": { "totalCount": 3, "nodes": [{ "body": "Why?", "author": null }] } }
+                    ] }
+                } } } })
+                .to_string(),
+            )
+            .create();
+        let status = GitHubClient::new(server.url(), "t")
+            .pr_status(&key())
+            .unwrap();
+        m.assert();
+        assert_eq!(status.ci.as_deref(), Some("FAILURE"));
+        assert_eq!(status.review_state.as_deref(), Some("CHANGES_REQUESTED"));
+        assert_eq!(status.open_threads.len(), 1);
+        let t = &status.open_threads[0];
+        assert_eq!(
+            (t.path.as_str(), t.line, t.author.as_str(), t.replies),
+            ("b.rs", None, "ghost", 2)
+        );
+    }
+
+    #[test]
+    fn pr_status_without_checks_or_reviews() {
+        let mut server = Server::new();
+        server
+            .mock("POST", "/graphql")
+            .with_body(
+                json!({ "data": { "repository": { "pullRequest": {
+                    "reviewDecision": null,
+                    "commits": { "nodes": [{ "commit": { "statusCheckRollup": null } }] },
+                    "reviewThreads": { "nodes": [] }
+                } } } })
+                .to_string(),
+            )
+            .create();
+        let status = GitHubClient::new(server.url(), "t")
+            .pr_status(&key())
+            .unwrap();
+        assert_eq!((status.ci, status.review_state), (None, None));
+        assert!(status.open_threads.is_empty());
     }
 
     #[test]
