@@ -200,7 +200,7 @@ fn check_scene_ids(scene: &Scene) -> Result<(), NoteError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
 
     pub(crate) const SAMPLE: &str = include_str!("../fixtures/review_note.json");
 
