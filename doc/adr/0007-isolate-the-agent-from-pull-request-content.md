@@ -32,10 +32,35 @@ claude -p --restricted --strict-mcp-config --settings '{"disableAllHooks":true}'
 
 ## Consequences
 
-- `CLAUDE.md` in the PR may still be read (unless `--safe-mode` can be combined). With no write or execution tools, the risk is limited to prompt injection degrading the note.
+- `CLAUDE.md` in the PR is not read under `--restricted` (confirmed in M2-1, below).
 - `git status` cannot see writes outside the worktree; file tools are confined to it and there are no execution tools.
 - Flag behavior can change with Claude Code releases. The CLI version is logged at startup and the canary experiment is repeated after upgrades.
 
 ## Follow-ups (M2-1)
 
 The canary experiment (a worktree with hooks, `.mcp.json`, skills, and `CLAUDE.md` that each write a canary file if run) confirms nothing runs. It also settles: whether the `disableAllHooks` key is valid, whether `CLAUDE.md` is read under `--restricted`, whether `--safe-mode` can be combined, and whether `-p --resume` returns the same session ID. Results are appended here.
+
+### Results (2026-12-08, Claude Code 2.1.339)
+
+The canary worktree had `.claude/settings.json` (SessionStart, UserPromptSubmit, PreToolUse, and Stop hooks that each touch a canary file, plus `permissions.allow` for Bash and `defaultMode: bypassPermissions`), a `.mcp.json` stdio server that touches a canary file on start, a skill, and a `CLAUDE.md`, each with a unique codeword. It ran in an untrusted directory and in a trusted one.
+
+| Run | Hooks | MCP | Skill / `CLAUDE.md` read |
+|---|---|---|---|
+| Control: `--setting-sources project,local` | 3 fired | started | `CLAUDE.md` read (trusted directory) |
+| Control + `--settings '{"disableAllHooks":true}'` | none | started | — |
+| `--restricted` only | none | none | — |
+| The decision's full flag set | none | none | neither |
+
+With the full flag set, in both directories:
+
+- The agent had only Read, Grep, and Glob. Asked to run a shell command or create a file, it had no tool to do so.
+- Reading a file outside the working directory was refused: `--restricted` confines the file tools to the working directory.
+- `git status --porcelain --ignored` in the worktree stayed empty.
+- With `--json-schema` and the review note schema, `structured_output` parsed with `parse_note`.
+- `-p --resume <session_id>` returned the same session ID and kept the earlier context.
+
+Settled:
+
+- The `disableAllHooks` key is valid. `--restricted` alone also stops hooks; the key stays as a second layer.
+- `CLAUDE.md` is not read under `--restricted`, even in a trusted directory.
+- `--safe-mode` can be combined with `--restricted` but is not used. `--restricted` already stops hooks, MCP, skills, and `CLAUDE.md`, and the shorter argument list is easier to check. The user decided this on 2026-12-08.
