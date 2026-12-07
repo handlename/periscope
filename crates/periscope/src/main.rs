@@ -1,19 +1,58 @@
 use gpui::{App, AppContext, Bounds, TaskExt, WindowBounds, WindowOptions, px, size};
 use gpui_component::Root;
 
-use periscope::ui;
+use periscope::app_state::AppState;
+use periscope::env::Tools;
+use periscope::store::Store;
+use periscope::{keychain, process, theme, ui};
 
 fn main() {
-    gpui_platform::application().run(|cx: &mut App| {
+    let tools = Tools::resolve();
+    let store = Store::new(Store::default_dir().expect("no Application Support directory"));
+    let settings = store.load_settings().unwrap_or_else(|e| {
+        eprintln!("settings could not be read, using defaults: {e}");
+        Default::default()
+    });
+    let (records, errors) = store.load_records();
+    for e in errors {
+        eprintln!("skipped a PR record: {e}");
+    }
+    // PERISCOPE_GITHUB_TOKEN is for development: it runs the app against GitHub
+    // without touching the Keychain entry.
+    let pat = std::env::var("PERISCOPE_GITHUB_TOKEN").ok().or_else(|| {
+        keychain::get_pat().unwrap_or_else(|e| {
+            eprintln!("the Keychain could not be read: {e}");
+            None
+        })
+    });
+    let jobs = AppState::make_jobs(pat, &tools, &store);
+
+    gpui_platform::application().run(move |cx: &mut App| {
         gpui_component::init(cx);
+        rust_i18n::set_locale(settings.locale.code());
+        ui::root::bind_keys(cx);
+        ui::root::set_menus(cx);
+        let state = cx.new(|cx| {
+            let mut state = AppState::new(settings, records, store, tools, jobs);
+            state.start(cx);
+            state
+        });
+        cx.on_app_quit(|_| {
+            process::kill_running();
+            async {}
+        })
+        .detach();
         let bounds = Bounds::centered(None, size(px(1400.), px(900.)), cx);
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(900.), px(600.))),
                 ..Default::default()
             },
             |window, cx| {
-                let view = cx.new(|_| ui::root::RootView);
+                theme::apply(window, cx);
+                window.observe_window_appearance(theme::apply).detach();
+                let view = cx.new(|cx| ui::root::RootView::new(state, window, cx));
                 cx.new(|cx| Root::new(view, window, cx))
             },
         )

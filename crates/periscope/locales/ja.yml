@@ -1,0 +1,77 @@
+diagram:
+  prev: 前のステップ
+  next: 次のステップ
+diff:
+  no_patch: 差分なし
+facts:
+  author: 作成者
+  base: ベース
+  effort: 工数
+  files: ファイル
+  head: head
+  review_state: レビュー状態
+job:
+  waiting: 待ち
+  running: 実行中
+  failed: 失敗
+  interrupted: 失敗 (中断)
+  done: 完了
+list:
+  search: PR を検索
+  no_pat: 巡回を始めるには設定で Personal access token を入力してください。
+  other_group: その他
+  poll_error: 巡回に失敗しました
+  save_error: 保存に失敗しました
+  rereview: 再レビュー
+  unconfigured: クローン先未設定
+menu:
+  settings: 設定…
+  quit: periscope を終了
+  view: 表示
+  toggle_pr: PR ペインを表示 / 非表示
+  prev_pr: 前の PR
+  next_pr: 次の PR
+note:
+  no_selection: 一覧から PR を選んでください。
+  none: この PR のノートはまだありません。
+  running: この PR を一次レビュー中です…
+  summary: 概要
+  focus: 注目点
+  review_points: 指摘
+  diagram: 図解
+  open_threads: 未解決のスレッド
+  rereview: "PR #%{n} を再レビュー"
+  footer: ノートは Claude Code が差分から書いたものです。指摘は検討の起点とし、判断はご自身で行ってください。
+pr:
+  description: 説明
+  diff: 差分
+  open_github: GitHub で開く
+  hide_files: ファイル一覧を隠す
+  show_files: ファイル一覧を表示
+  loading: PR を読み込み中…
+  load_failed: PR の読み込みに失敗しました
+  no_description: 説明はありません。
+root:
+  settings: 設定
+  close_settings: 設定を閉じる
+  hide_pr: PR ペインを隠す
+  show_pr: PR ペインを表示
+settings:
+  title: 設定
+  pat: Personal access token
+  pat_placeholder: ghp_…
+  pat_saved: Keychain に保存済みです。置き換えるには新しいトークンを入力してください。
+  pat_failed: トークンを Keychain に保存できませんでした
+  query: クエリ
+  prompt: 一次レビュー用プロンプト
+  poll_interval: 巡回間隔
+  seconds_min: 秒 (最小 60)
+  bad_interval: 巡回間隔は秒数で入力してください。
+  repos: リポジトリとクローン先
+  add_repo: リポジトリを追加
+  remove_repo: 削除
+  language: 言語
+  tools: 解決したツール
+  not_found: 見つかりません
+  save: 設定を保存
+  saved: 設定を保存しました。

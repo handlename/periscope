@@ -1,0 +1,172 @@
+//! The color tokens of UI_DESIGN.md. Keep the values in step with that document.
+
+use std::sync::Arc;
+
+use gpui::{App, Hsla, Rgba, SharedString, Window, rgb};
+use gpui_component::highlighter::{HighlightTheme, SyntaxColors};
+use gpui_component::{ActiveTheme, Theme};
+use periscope_core::note::Severity;
+
+pub struct Palette {
+    pub bg: u32,
+    pub surface: u32,
+    pub fg: u32,
+    pub muted: u32,
+    pub line: u32,
+    pub accent: u32,
+    pub accent_soft: u32,
+    pub ok: u32,
+    /// (color, soft) for must, should, question, nit.
+    pub severity: [(u32, u32); 4],
+    /// keyword, string, number, comment, function, type, meta.
+    pub syntax: [u32; 7],
+}
+
+pub const LIGHT: Palette = Palette {
+    bg: 0xf6f7f9,
+    surface: 0xffffff,
+    fg: 0x1b2230,
+    muted: 0x5d6779,
+    line: 0xdde1e8,
+    accent: 0x2f5fd0,
+    accent_soft: 0xe6edfb,
+    ok: 0x1d7a46,
+    severity: [
+        (0xc62f2f, 0xfbe9e9),
+        (0xb86e00, 0xfcf1dd),
+        (0x6b4fc7, 0xefebfb),
+        (0x5d6779, 0xeceef2),
+    ],
+    syntax: [
+        0xa8327a, 0x1f7a3f, 0xb05a00, 0x6e7781, 0x5a3fc0, 0x0b6e99, 0x7a5c00,
+    ],
+};
+
+pub const DARK: Palette = Palette {
+    bg: 0x12151b,
+    surface: 0x1a1f28,
+    fg: 0xe3e7ee,
+    muted: 0x9aa4b5,
+    line: 0x2c3340,
+    accent: 0x7ea2ff,
+    accent_soft: 0x222d45,
+    ok: 0x5fd394,
+    severity: [
+        (0xff7b7b, 0x3a1e22),
+        (0xf0b45a, 0x3a2e1a),
+        (0xb5a2ff, 0x2a2442),
+        (0x9aa4b5, 0x252b36),
+    ],
+    syntax: [
+        0xff8ac4, 0x8fd99a, 0xf5b26b, 0x8b95a7, 0xb9a4ff, 0x6fc6ec, 0xe3c36b,
+    ],
+};
+
+/// The palette for the current appearance.
+pub fn palette(cx: &App) -> &'static Palette {
+    if cx.theme().is_dark() { &DARK } else { &LIGHT }
+}
+
+pub fn c(hex: u32) -> Hsla {
+    rgb(hex).into()
+}
+
+pub fn severity_colors(p: &Palette, s: Severity) -> (Hsla, Hsla) {
+    let (fg, soft) = p.severity[match s {
+        Severity::Must => 0,
+        Severity::Should => 1,
+        Severity::Question => 2,
+        Severity::Nit => 3,
+    }];
+    (c(fg), c(soft))
+}
+
+const SANS: &[&str] = &["IBM Plex Sans JP", ".SystemUIFont"];
+const MONO: &[&str] = &["JetBrains Mono", "Menlo"];
+
+/// Follows the OS appearance and maps the tokens onto the gpui-component theme.
+/// Called at startup and whenever the window appearance changes.
+pub fn apply(window: &mut Window, cx: &mut App) {
+    Theme::sync_system_appearance(Some(window), cx);
+    let installed = cx.text_system().all_font_names();
+    let pick = |choices: &[&str]| -> SharedString {
+        choices
+            .iter()
+            .find(|f| f.starts_with('.') || installed.iter().any(|i| i == *f))
+            .copied()
+            .unwrap_or(choices[choices.len() - 1])
+            .into()
+    };
+    let (sans, mono) = (pick(SANS), pick(MONO));
+    Theme::update(cx, |theme| {
+        let p = if theme.is_dark() { &DARK } else { &LIGHT };
+        let t = &mut theme.colors;
+        t.background = c(p.bg);
+        t.foreground = c(p.fg);
+        t.muted_foreground = c(p.muted);
+        t.border = c(p.line);
+        t.input = c(p.line);
+        t.ring = c(p.accent);
+        t.primary = c(p.accent);
+        t.primary_hover = c(p.accent).opacity(0.9);
+        t.primary_active = c(p.accent).opacity(0.8);
+        t.button_primary = c(p.accent);
+        t.button_primary_hover = c(p.accent).opacity(0.9);
+        t.button_primary_active = c(p.accent).opacity(0.8);
+        t.button_primary_foreground = c(p.surface);
+        t.link = c(p.accent);
+        t.accent = c(p.accent_soft);
+        t.accent_foreground = c(p.fg);
+        t.popover = c(p.surface);
+        t.list = c(p.bg);
+        t.list_active = c(p.surface);
+        t.list_active_border = c(p.accent);
+        t.list_hover = c(p.surface);
+        t.tab_bar = c(p.surface);
+        t.tab_active_foreground = c(p.fg);
+        t.tab_foreground = c(p.muted);
+        t.danger = c(p.severity[0].0);
+        t.warning = c(p.severity[1].0);
+        t.success = c(p.ok);
+        t.selection = c(p.accent).opacity(0.25);
+        theme.font_family = sans.clone();
+        theme.mono_font_family = mono.clone();
+        theme.font_size = gpui::px(14.);
+        theme.mono_font_size = gpui::px(12.);
+        theme.highlight_theme = highlight_theme(theme.is_dark(), p);
+    });
+}
+
+fn highlight_theme(dark: bool, p: &Palette) -> Arc<HighlightTheme> {
+    let base = if dark {
+        HighlightTheme::default_dark()
+    } else {
+        HighlightTheme::default_light()
+    };
+    let hex = |v: u32| format!("#{:06x}", v);
+    let [kw, st, num, cm, fun, ty, meta] = p.syntax.map(hex);
+    let style = |color: &str| serde_json::json!({ "color": color });
+    let syntax = serde_json::json!({
+        "keyword": style(&kw),
+        "string": style(&st), "string.escape": style(&st), "string.special": style(&st),
+        "number": style(&num), "boolean": style(&num), "constant": style(&num),
+        "comment": { "color": cm, "font_style": "italic" },
+        "comment.doc": { "color": cm, "font_style": "italic" },
+        "function": style(&fun), "title": style(&fun),
+        "type": style(&ty), "attribute": style(&ty), "constructor": style(&ty), "tag": style(&ty),
+        "variable": style(&meta), "property": style(&meta), "preproc": style(&meta),
+    });
+    let Ok(syntax) = serde_json::from_value::<SyntaxColors>(syntax) else {
+        return base;
+    };
+    let mut theme = (*base).clone();
+    theme.style.syntax = syntax;
+    Arc::new(theme)
+}
+
+/// `Rgba` mixed onto a background, for diff line tints.
+pub fn tint(hex: u32, amount: f32) -> Hsla {
+    let mut color: Rgba = rgb(hex);
+    color.a = amount;
+    color.into()
+}
