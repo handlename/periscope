@@ -19,5 +19,8 @@ jobs:
       - uses: jdx/mise-action@v5.5.0
         with:
           install_args: rust
+      # mise sets RUSTUP_TOOLCHAIN, so rust-toolchain.toml components are not
+      # installed, and a toolchain restored from the mise cache may lack them.
+      - run: mise exec -- rustup component add rustfmt clippy
       - uses: Swatinem/rust-cache@v2.9.3
       - run: mise run ci
