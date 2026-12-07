@@ -192,7 +192,7 @@ Not adopted:
 ## 7. UI language
 
 - The UI is in English by default and can be switched to Japanese in Settings. The choice is saved as `Settings.locale` (`en` / `ja`) and applies immediately, without a restart
-- Every user-facing string goes through a message key; UI code never writes literal copy. English and Japanese strings live in `crates/periscope/locales/{en,ja}.yml`. ADR "UI localization" records the mechanism
+- Every user-facing string goes through a message key; UI code never writes literal copy. English and Japanese strings live in `crates/periscope/locales/{en,ja}.yml`. ADR 10 (doc/adr/0010-localize-the-ui-with-rust-i18n.md) records the mechanism
 - The English and Japanese labels of domain terms come from the "UI label" columns in [GLOSSARY.md](GLOSSARY.md). A new term gets both labels in GLOSSARY first
 - Japanese copy follows the same rule as English: name the object and the verb ("PR #123 を再レビュー", "レビューを送信")
 - Strings inside gpui-component follow the same locale (gpui-component uses the same mechanism)
