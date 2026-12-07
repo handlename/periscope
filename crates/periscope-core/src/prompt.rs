@@ -1,0 +1,180 @@
+use std::fmt::Write;
+
+use crate::pr::PrKey;
+
+/// Total patch bytes put in the review prompt; files past it are listed by name.
+pub const DIFF_LIMIT_BYTES: usize = 200 * 1024;
+
+#[derive(Debug, Clone)]
+pub struct PrMeta {
+    pub key: PrKey,
+    pub title: String,
+    pub body: String,
+    pub author: String,
+    pub base_ref: String,
+    pub head_sha: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct CommitInfo {
+    pub sha: String,
+    pub message: String,
+}
+
+/// One entry of `GET /pulls/{n}/files`. GitHub leaves out `patch` for large or binary files.
+#[derive(Debug, Clone)]
+pub struct FileChange {
+    pub filename: String,
+    pub status: String,
+    pub additions: u32,
+    pub deletions: u32,
+    pub patch: Option<String>,
+}
+
+/// Builds the stdin prompt for a first-pass review. Each patch that fits in what
+/// is left of `limit_bytes` is included; the rest are listed for the agent to Read.
+pub fn build_review_prompt(
+    user_prompt: &str,
+    pr: &PrMeta,
+    commits: &[CommitInfo],
+    files: &[FileChange],
+    limit_bytes: usize,
+) -> String {
+    let mut out = String::new();
+    if !user_prompt.trim().is_empty() {
+        let _ = writeln!(out, "{}\n", user_prompt.trim());
+    }
+    let _ = writeln!(
+        out,
+        "Write a first-pass review note for pull request {} that matches the JSON Schema you were given.\n\
+         The working directory is a checkout of the PR head ({}). Read files there for context.\n\
+         You are not given CI results, review state, or review comments: write \"unknown\" for `ci` and `review_state`, and leave `open_threads` empty.\n",
+        pr.key, pr.head_sha
+    );
+    let _ = writeln!(out, "# {}\n", pr.title);
+    let _ = writeln!(out, "Author: {}", pr.author);
+    let _ = writeln!(out, "Base: {}\n", pr.base_ref);
+    if !pr.body.trim().is_empty() {
+        let _ = writeln!(out, "## Description\n\n{}\n", pr.body.trim());
+    }
+
+    if !commits.is_empty() {
+        let _ = writeln!(out, "## Commits\n");
+        for c in commits {
+            let short = c.sha.get(..7).unwrap_or(&c.sha);
+            let subject = c.message.lines().next().unwrap_or("");
+            let _ = writeln!(out, "- {short} {subject}");
+        }
+        out.push('\n');
+    }
+
+    let mut budget = limit_bytes;
+    let mut omitted: Vec<&FileChange> = Vec::new();
+    let _ = writeln!(out, "## Diff\n");
+    for f in files {
+        match &f.patch {
+            Some(patch) if patch.len() <= budget => {
+                budget -= patch.len();
+                let fence = "`".repeat(longest_backtick_run(patch).max(2) + 1);
+                let _ = writeln!(
+                    out,
+                    "### {} ({}, +{} -{})\n\n{fence}diff\n{}\n{fence}\n",
+                    f.filename, f.status, f.additions, f.deletions, patch
+                );
+            }
+            _ => omitted.push(f),
+        }
+    }
+    if !omitted.is_empty() {
+        let _ = writeln!(
+            out,
+            "## Files without a diff here\n\nThese diffs were too large or not available. Use Read on the files you need.\n"
+        );
+        for f in omitted {
+            let _ = writeln!(
+                out,
+                "- {} ({}, +{} -{})",
+                f.filename, f.status, f.additions, f.deletions
+            );
+        }
+    }
+    out
+}
+
+fn longest_backtick_run(s: &str) -> usize {
+    s.split(|c| c != '`').map(str::len).max().unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn meta() -> PrMeta {
+        PrMeta {
+            key: PrKey::new("acme", "app", 7),
+            title: "Cache the config".into(),
+            body: "Reads the file once.".into(),
+            author: "dev".into(),
+            base_ref: "main".into(),
+            head_sha: "0123456789abcdef".into(),
+        }
+    }
+
+    fn file(name: &str, patch: Option<&str>) -> FileChange {
+        FileChange {
+            filename: name.into(),
+            status: "modified".into(),
+            additions: 1,
+            deletions: 1,
+            patch: patch.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn truncates_over_limit_with_file_list() {
+        let big = "+x\n".repeat(50);
+        let files = vec![
+            file("src/a.rs", Some("+a")),
+            file("Cargo.lock", Some(&big)),
+            file("src/b.rs", Some("+b")),
+        ];
+        let p = build_review_prompt("", &meta(), &[], &files, 10);
+        assert!(p.contains("```diff\n+a\n```"));
+        assert!(p.contains("```diff\n+b\n```"));
+        assert!(!p.contains(&big));
+        let listed = p.split("## Files without a diff here").nth(1).unwrap();
+        assert!(listed.contains("- Cargo.lock (modified, +1 -1)"));
+        assert!(!listed.contains("src/a.rs"));
+    }
+
+    #[test]
+    fn missing_patch_listed() {
+        let files = vec![file("logo.png", None)];
+        let p = build_review_prompt("Be brief.", &meta(), &[], &files, DIFF_LIMIT_BYTES);
+        assert!(p.starts_with("Be brief."));
+        assert!(p.contains("Use Read"));
+        assert!(p.contains("- logo.png"));
+    }
+
+    #[test]
+    fn fence_outlasts_backticks_in_patch() {
+        let files = vec![file("README.md", Some("+```rust\n+fn main() {}\n+```"))];
+        let p = build_review_prompt("", &meta(), &[], &files, DIFF_LIMIT_BYTES);
+        assert!(p.contains("````diff\n+```rust"));
+        assert!(p.contains("+```\n````\n"));
+    }
+
+    #[test]
+    fn includes_meta_and_commits() {
+        let commits = vec![CommitInfo {
+            sha: "abcdef0123".into(),
+            message: "Add cache\n\nLonger text".into(),
+        }];
+        let p = build_review_prompt("", &meta(), &commits, &[], DIFF_LIMIT_BYTES);
+        assert!(p.contains("acme/app#7"));
+        assert!(p.contains("# Cache the config"));
+        assert!(p.contains("- abcdef0 Add cache\n"));
+        assert!(!p.contains("Longer text"));
+        assert!(!p.contains("Files without a diff here"));
+    }
+}

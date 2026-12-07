@@ -1,0 +1,182 @@
+use serde::{Deserialize, Serialize};
+
+/// GitHub's `side` for a review comment: LEFT is the base, RIGHT is the head.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum Side {
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LineKind {
+    Context,
+    Added,
+    Removed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiffLine {
+    pub kind: LineKind,
+    pub old_line: Option<u32>,
+    pub new_line: Option<u32>,
+    pub text: String,
+}
+
+impl DiffLine {
+    /// The `(line, side)` a review comment on this line is posted with.
+    pub fn anchor(&self) -> (u32, Side) {
+        match (self.kind, self.old_line, self.new_line) {
+            (LineKind::Removed, Some(old), _) => (old, Side::Left),
+            (_, _, Some(new)) => (new, Side::Right),
+            (_, Some(old), None) => (old, Side::Left),
+            (_, None, None) => unreachable!("every parsed line has a number"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hunk {
+    pub old_start: u32,
+    pub old_len: u32,
+    pub new_start: u32,
+    pub new_len: u32,
+    /// The text after the second `@@`, usually the enclosing function.
+    pub header: String,
+    pub lines: Vec<DiffLine>,
+}
+
+/// Parses a `files[].patch` from the GitHub API. Lines before the first hunk
+/// and lines that do not parse are skipped.
+pub fn parse_patch(patch: &str) -> Vec<Hunk> {
+    let mut hunks: Vec<Hunk> = Vec::new();
+    let (mut old, mut new) = (0, 0);
+    for raw in patch.lines() {
+        if let Some(hunk) = parse_hunk_header(raw) {
+            old = hunk.old_start;
+            new = hunk.new_start;
+            hunks.push(hunk);
+            continue;
+        }
+        let Some(hunk) = hunks.last_mut() else {
+            continue;
+        };
+        let (kind, text) = match raw.chars().next() {
+            Some('+') => (LineKind::Added, &raw[1..]),
+            Some('-') => (LineKind::Removed, &raw[1..]),
+            Some(' ') => (LineKind::Context, &raw[1..]),
+            // "\ No newline at end of file" and anything else.
+            _ => continue,
+        };
+        let (old_line, new_line) = match kind {
+            LineKind::Added => (None, Some(new)),
+            LineKind::Removed => (Some(old), None),
+            LineKind::Context => (Some(old), Some(new)),
+        };
+        if old_line.is_some() {
+            old += 1;
+        }
+        if new_line.is_some() {
+            new += 1;
+        }
+        hunk.lines.push(DiffLine {
+            kind,
+            old_line,
+            new_line,
+            text: text.to_string(),
+        });
+    }
+    hunks
+}
+
+/// `@@ -a,b +c,d @@ header`; a missing length means 1.
+fn parse_hunk_header(line: &str) -> Option<Hunk> {
+    let rest = line.strip_prefix("@@ -")?;
+    let (ranges, header) = rest.split_once(" @@")?;
+    let (old, new) = ranges.split_once(" +")?;
+    let range = |r: &str| -> Option<(u32, u32)> {
+        match r.split_once(',') {
+            Some((start, len)) => Some((start.parse().ok()?, len.parse().ok()?)),
+            None => Some((r.parse().ok()?, 1)),
+        }
+    };
+    let (old_start, old_len) = range(old)?;
+    let (new_start, new_len) = range(new)?;
+    Some(Hunk {
+        old_start,
+        old_len,
+        new_start,
+        new_len,
+        header: header.trim().to_string(),
+        lines: Vec::new(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PATCH: &str = "@@ -10,4 +10,5 @@ fn load() {\n     let a = 1;\n-    let b = 2;\n+    let b = 3;\n+    let c = 4;\n     a + b\n }\n\\ No newline at end of file";
+
+    #[test]
+    fn parse_hunk_header() {
+        let hunks = parse_patch("@@ -1 +1,2 @@\n-a\n+b\n+c");
+        let h = &hunks[0];
+        assert_eq!(
+            (h.old_start, h.old_len, h.new_start, h.new_len),
+            (1, 1, 1, 2)
+        );
+        assert_eq!(h.header, "");
+        let h = &parse_patch(PATCH)[0];
+        assert_eq!(
+            (h.old_start, h.old_len, h.new_start, h.new_len),
+            (10, 4, 10, 5)
+        );
+        assert_eq!(h.header, "fn load() {");
+    }
+
+    #[test]
+    fn line_and_side() {
+        let lines = &parse_patch(PATCH)[0].lines;
+        let anchors: Vec<_> = lines.iter().map(DiffLine::anchor).collect();
+        assert_eq!(
+            anchors,
+            vec![
+                (10, Side::Right),
+                (11, Side::Left),
+                (11, Side::Right),
+                (12, Side::Right),
+                (13, Side::Right),
+                (14, Side::Right),
+            ]
+        );
+        assert_eq!(lines[1].text, "    let b = 2;");
+        assert_eq!((lines[5].old_line, lines[5].new_line), (Some(13), Some(14)));
+    }
+
+    #[test]
+    fn no_newline_marker() {
+        let hunks = parse_patch(PATCH);
+        assert_eq!(hunks[0].lines.len(), 6);
+        assert!(
+            hunks[0]
+                .lines
+                .iter()
+                .all(|l| !l.text.contains("No newline"))
+        );
+    }
+
+    #[test]
+    fn malformed_lines_skipped() {
+        let lines = &parse_patch("@@ -1 +1 @@\n日本\n\n+a")[0].lines;
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].anchor(), (1, Side::Right));
+    }
+
+    #[test]
+    fn multiple_hunks() {
+        let hunks = parse_patch("@@ -1,1 +1,1 @@\n-a\n+b\n@@ -20,1 +20,1 @@ x\n-c\n+d");
+        assert_eq!(hunks.len(), 2);
+        assert_eq!(hunks[1].lines[0].anchor(), (20, Side::Left));
+    }
+}

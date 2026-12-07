@@ -1,0 +1,179 @@
+{
+  "summary": "Caches the parsed configuration so each request no longer reads config.toml from disk. The cache is invalidated when the file's modification time changes.",
+  "key_changes": [
+    "Add ConfigCache with an mtime check",
+    "Use ConfigCache in the request handler",
+    "Add tests for cache invalidation"
+  ],
+  "focus": "Whether reading mtime before the file can race with a writer and serve a stale config forever.",
+  "effort": "M",
+  "group": "Performance",
+  "depends_on": [
+    "example/app#41"
+  ],
+  "ci": "pass",
+  "review_state": "review requested",
+  "review_points": [
+    {
+      "severity": "must",
+      "title": "mtime is read after the file",
+      "detail": "If the file changes between the read and the stat, the cache stores the old content with the new mtime and never reloads.",
+      "location": "src/config.rs:42",
+      "code": {
+        "path": "src/config.rs",
+        "start_line": 40,
+        "lines": [
+          "    let text = fs::read_to_string(&path)?;",
+          "    let parsed = toml::from_str(&text)?;",
+          "    let mtime = fs::metadata(&path)?.modified()?;"
+        ],
+        "highlight_line": 42
+      }
+    },
+    {
+      "severity": "should",
+      "title": "Lock is held during disk I/O",
+      "detail": "Reading the file under the mutex blocks every request while one reloads.",
+      "location": "src/config.rs:30"
+    },
+    {
+      "severity": "question",
+      "title": "Is a 1s mtime resolution enough?",
+      "detail": "Some filesystems store mtime in whole seconds.",
+      "location": "src/config.rs:44"
+    },
+    {
+      "severity": "nit",
+      "title": "Test name",
+      "detail": "`test_cache` could say what it checks.",
+      "location": "tests/config.rs:10"
+    }
+  ],
+  "open_threads": [
+    {
+      "summary": "Reviewer asked whether the cache should be per worker.",
+      "location": "src/server.rs:18"
+    }
+  ],
+  "diagram": {
+    "title": "How a request gets its config",
+    "scenes": [
+      {
+        "name": "Before",
+        "w": 640,
+        "h": 240,
+        "nodes": [
+          {
+            "id": "req",
+            "x": 100,
+            "y": 120,
+            "label": "Request handler",
+            "sub": "every request",
+            "kind": "svc",
+            "w": 160,
+            "h": 56
+          },
+          {
+            "id": "file",
+            "x": 420,
+            "y": 120,
+            "label": "config.toml",
+            "kind": "store"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "from": "req",
+            "to": "file",
+            "label": "read + parse",
+            "bend": 0,
+            "dashed": false
+          }
+        ],
+        "steps": [
+          {
+            "text": "Each request reads and parses the file.",
+            "on": [
+              "req",
+              "file"
+            ],
+            "flow": [
+              "e1"
+            ],
+            "bad": [
+              "e1"
+            ],
+            "set": {
+              "req": "slow"
+            }
+          }
+        ]
+      },
+      {
+        "name": "After",
+        "w": 640,
+        "h": 240,
+        "nodes": [
+          {
+            "id": "req",
+            "x": 100,
+            "y": 120,
+            "label": "Request handler"
+          },
+          {
+            "id": "cache",
+            "x": 320,
+            "y": 120,
+            "label": "ConfigCache",
+            "sub": "mtime check",
+            "kind": "gate"
+          },
+          {
+            "id": "file",
+            "x": 540,
+            "y": 120,
+            "label": "config.toml",
+            "kind": "store"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "from": "req",
+            "to": "cache"
+          },
+          {
+            "id": "e2",
+            "from": "cache",
+            "to": "file",
+            "label": "on change",
+            "dashed": true
+          }
+        ],
+        "steps": [
+          {
+            "text": "The handler asks the cache.",
+            "on": [
+              "req",
+              "cache"
+            ],
+            "flow": [
+              "e1"
+            ]
+          },
+          {
+            "text": "The cache rereads the file only when mtime changed.",
+            "on": [
+              "cache",
+              "file"
+            ],
+            "flow": [
+              "e2"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,1 +1,14 @@
 //! Pure logic for periscope: no GPUI and no I/O.
+
+pub mod agent;
+pub mod bin_path;
+pub mod diff;
+pub mod git_remote;
+pub mod note;
+pub mod poll;
+pub mod pr;
+pub mod prompt;
+pub mod queue;
+pub mod record;
+pub mod settings;
+pub mod thread;

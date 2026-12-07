@@ -1,0 +1,333 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ReviewNote",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "summary",
+    "key_changes",
+    "focus",
+    "effort",
+    "group",
+    "depends_on",
+    "ci",
+    "review_state",
+    "review_points",
+    "open_threads"
+  ],
+  "properties": {
+    "summary": {
+      "type": "string",
+      "description": "What the PR does and why, in a few sentences."
+    },
+    "key_changes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The main changes, one per item."
+    },
+    "focus": {
+      "type": "string",
+      "description": "What a reviewer should check first."
+    },
+    "effort": {
+      "type": "string",
+      "enum": [
+        "S",
+        "M",
+        "L"
+      ],
+      "description": "Review effort."
+    },
+    "group": {
+      "type": "string",
+      "description": "A short label to group related PRs in the list."
+    },
+    "depends_on": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "PRs this one depends on, e.g. owner/repo#123."
+    },
+    "ci": {
+      "type": "string",
+      "description": "CI status as given in the prompt, or 'unknown'."
+    },
+    "review_state": {
+      "type": "string",
+      "description": "Review state as given in the prompt, or 'unknown'."
+    },
+    "review_points": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/ReviewPoint"
+      }
+    },
+    "open_threads": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/OpenThread"
+      }
+    },
+    "diagram": {
+      "$ref": "#/definitions/Diagram"
+    }
+  },
+  "definitions": {
+    "ReviewPoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "severity",
+        "title",
+        "detail",
+        "location"
+      ],
+      "properties": {
+        "severity": {
+          "type": "string",
+          "enum": [
+            "must",
+            "should",
+            "question",
+            "nit"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "location": {
+          "type": "string",
+          "description": "path:line"
+        },
+        "code": {
+          "$ref": "#/definitions/CodeExcerpt"
+        }
+      }
+    },
+    "CodeExcerpt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "start_line",
+        "lines"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "start_line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "highlight_line": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "description": "Lines of the file starting at start_line, as they are at the PR head."
+    },
+    "OpenThread": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "summary"
+      ],
+      "properties": {
+        "summary": {
+          "type": "string"
+        },
+        "location": {
+          "type": "string"
+        }
+      }
+    },
+    "Diagram": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "scenes"
+      ],
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "scenes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/Scene"
+          }
+        }
+      }
+    },
+    "Scene": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "w",
+        "h",
+        "nodes",
+        "edges",
+        "steps"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "w": {
+          "type": "number"
+        },
+        "h": {
+          "type": "number"
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Node"
+          }
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Edge"
+          }
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Step"
+          }
+        }
+      },
+      "description": "Coordinates are in a w x h canvas; node x/y is the node center."
+    },
+    "Node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "x",
+        "y",
+        "label"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string"
+        },
+        "sub": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "svc",
+            "store",
+            "ext",
+            "note",
+            "gate",
+            "data"
+          ]
+        },
+        "w": {
+          "type": "number"
+        },
+        "h": {
+          "type": "number"
+        }
+      }
+    },
+    "Edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "from",
+        "to"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "bend": {
+          "type": "number"
+        },
+        "dashed": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "on": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Node ids to emphasize."
+        },
+        "flow": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Edge ids to animate."
+        },
+        "bad": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Node or edge ids to mark as a problem."
+        },
+        "set": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "New sub text per node id."
+        }
+      }
+    }
+  }
+}
