@@ -1,5 +1,6 @@
 //! The imperative shell of periscope: GPUI views and all I/O.
 
+pub mod claude;
 pub mod env;
 pub mod git;
 pub mod github;
