@@ -1,0 +1,24 @@
+[tools]
+rust = "1.100.1"
+"github:joshrotenberg/adrs" = "0.13.1"
+
+[tasks.fmt]
+run = "cargo fmt --all"
+
+[tasks.fmt-check]
+run = "cargo fmt --all --check"
+
+[tasks.lint]
+run = "cargo clippy --workspace --all-targets -- -D warnings"
+
+[tasks.test]
+run = "cargo test --workspace"
+
+[tasks.build]
+run = "cargo build --release -p periscope"
+
+[tasks.bundle]
+run = "packaging/bundle.sh"
+
+[tasks.ci]
+depends = ["fmt-check", "lint", "test"]
