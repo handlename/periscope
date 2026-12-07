@@ -1,0 +1,770 @@
+use std::time::Duration;
+
+use periscope_core::diff::Side;
+use periscope_core::poll::FetchedList;
+use periscope_core::pr::{PrKey, PrSummary};
+use periscope_core::prompt::{CommitInfo, FileChange, PrMeta};
+use periscope_core::thread::ReviewComment;
+use serde::Serialize;
+use serde_json::{Value, json};
+use ureq::Agent;
+use ureq::http::Response;
+
+pub const API_URL: &str = "https://api.github.com";
+const TIMEOUT: Duration = Duration::from_secs(60);
+const PER_PAGE: u32 = 100;
+/// GitHub returns at most 3000 files for a pull request.
+const MAX_FILES: usize = 3000;
+
+#[derive(Debug, thiserror::Error)]
+pub enum GitHubError {
+    #[error("GitHub rejected the token")]
+    Unauthorized,
+    #[error("GitHub rate limit reached")]
+    RateLimited { reset_epoch: Option<u64> },
+    #[error("GitHub refused the request: {0}")]
+    Unprocessable(String),
+    #[error("GitHub returned {status}: {message}")]
+    Status { status: u16, message: String },
+    #[error("GitHub GraphQL error: {0}")]
+    GraphQl(String),
+    #[error("unexpected response from GitHub: {0}")]
+    Decode(String),
+    #[error(transparent)]
+    Http(#[from] ureq::Error),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ReviewEvent {
+    Comment,
+    Approve,
+    RequestChanges,
+}
+
+/// A comment on a diff line, sent with a review submission.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DraftComment {
+    pub path: String,
+    pub line: u32,
+    pub side: Side,
+    pub body: String,
+}
+
+/// A comment on the conversation tab.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IssueComment {
+    pub id: u64,
+    pub author: String,
+    pub body: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum Reaction {
+    #[serde(rename = "+1")]
+    ThumbsUp,
+    #[serde(rename = "-1")]
+    ThumbsDown,
+    #[serde(rename = "laugh")]
+    Laugh,
+    #[serde(rename = "confused")]
+    Confused,
+    #[serde(rename = "heart")]
+    Heart,
+    #[serde(rename = "hooray")]
+    Hooray,
+    #[serde(rename = "rocket")]
+    Rocket,
+    #[serde(rename = "eyes")]
+    Eyes,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReactionTarget {
+    ReviewComment(u64),
+    IssueComment(u64),
+}
+
+#[derive(Debug, Clone)]
+pub struct PrDetail {
+    pub meta: PrMeta,
+    pub open: bool,
+}
+
+/// Blocking GitHub client; callers run it on the background executor.
+/// `base_url` is swapped for a mock server in tests.
+#[derive(Clone)]
+pub struct GitHubClient {
+    agent: Agent,
+    base_url: String,
+    token: String,
+}
+
+impl GitHubClient {
+    pub fn new(base_url: impl Into<String>, token: impl Into<String>) -> Self {
+        let agent = Agent::config_builder()
+            .timeout_global(Some(TIMEOUT))
+            .http_status_as_error(false)
+            .build()
+            .into();
+        Self {
+            agent,
+            base_url: base_url.into().trim_end_matches('/').to_string(),
+            token: token.into(),
+        }
+    }
+
+    /// Every PR matching `query`, 100 per page. `complete` is false when a page was
+    /// missing or the count disagrees with `issueCount` (search stops at 1000).
+    pub fn list_prs(&self, query: &str) -> Result<FetchedList, GitHubError> {
+        const GQL: &str = "query($q: String!, $after: String) {
+  search(query: $q, type: ISSUE, first: 100, after: $after) {
+    issueCount
+    pageInfo { hasNextPage endCursor }
+    nodes { ... on PullRequest {
+      number title updatedAt headRefOid
+      author { login }
+      repository { name owner { login } }
+    } }
+  }
+}";
+        let q = with_is_pr(query);
+        let mut items = Vec::new();
+        let mut after: Option<String> = None;
+        let (count, complete_pages) = loop {
+            let data = self.graphql(GQL, json!({ "q": q, "after": after }))?;
+            let search = &data["search"];
+            for node in search["nodes"].as_array().into_iter().flatten() {
+                if let Some(pr) = pr_summary(node) {
+                    items.push(pr);
+                }
+            }
+            let page = &search["pageInfo"];
+            let count = search["issueCount"].as_u64().unwrap_or(0);
+            match (page["hasNextPage"].as_bool(), page["endCursor"].as_str()) {
+                (Some(true), Some(cursor)) => after = Some(cursor.to_string()),
+                (Some(true), None) => break (count, false),
+                _ => break (count, true),
+            }
+        };
+        let complete = complete_pages && count == items.len() as u64;
+        Ok(FetchedList { items, complete })
+    }
+
+    pub fn pr_detail(&self, key: &PrKey) -> Result<PrDetail, GitHubError> {
+        let pr = self.get_json(&self.repo_url(key, &format!("pulls/{}", key.number)))?;
+        let s = |v: &Value| v.as_str().unwrap_or_default().to_string();
+        Ok(PrDetail {
+            meta: PrMeta {
+                key: key.clone(),
+                title: s(&pr["title"]),
+                body: s(&pr["body"]),
+                author: s(&pr["user"]["login"]),
+                base_ref: s(&pr["base"]["ref"]),
+                head_sha: s(&pr["head"]["sha"]),
+            },
+            open: pr["state"] == "open",
+        })
+    }
+
+    pub fn pr_commits(&self, key: &PrKey) -> Result<Vec<CommitInfo>, GitHubError> {
+        let url = self.repo_url(key, &format!("pulls/{}/commits", key.number));
+        Ok(self
+            .get_pages(&url, usize::MAX)?
+            .iter()
+            .map(|c| CommitInfo {
+                sha: str_of(&c["sha"]),
+                message: str_of(&c["commit"]["message"]),
+            })
+            .collect())
+    }
+
+    pub fn pr_files(&self, key: &PrKey) -> Result<Vec<FileChange>, GitHubError> {
+        let url = self.repo_url(key, &format!("pulls/{}/files", key.number));
+        Ok(self
+            .get_pages(&url, MAX_FILES)?
+            .iter()
+            .map(|f| FileChange {
+                filename: str_of(&f["filename"]),
+                status: str_of(&f["status"]),
+                additions: f["additions"].as_u64().unwrap_or(0) as u32,
+                deletions: f["deletions"].as_u64().unwrap_or(0) as u32,
+                patch: f["patch"].as_str().map(str::to_string),
+            })
+            .collect())
+    }
+
+    pub fn review_comments(&self, key: &PrKey) -> Result<Vec<ReviewComment>, GitHubError> {
+        let url = self.repo_url(key, &format!("pulls/{}/comments", key.number));
+        Ok(self
+            .get_pages(&url, usize::MAX)?
+            .iter()
+            .filter_map(|c| {
+                Some(ReviewComment {
+                    id: c["id"].as_u64()?,
+                    in_reply_to_id: c["in_reply_to_id"].as_u64(),
+                    path: str_of(&c["path"]),
+                    line: c["line"].as_u64().map(|l| l as u32),
+                    side: serde_json::from_value(c["side"].clone()).ok(),
+                    author: str_of(&c["user"]["login"]),
+                    body: str_of(&c["body"]),
+                    created_at: str_of(&c["created_at"]),
+                })
+            })
+            .collect())
+    }
+
+    pub fn issue_comments(&self, key: &PrKey) -> Result<Vec<IssueComment>, GitHubError> {
+        let url = self.repo_url(key, &format!("issues/{}/comments", key.number));
+        Ok(self
+            .get_pages(&url, usize::MAX)?
+            .iter()
+            .filter_map(|c| {
+                Some(IssueComment {
+                    id: c["id"].as_u64()?,
+                    author: str_of(&c["user"]["login"]),
+                    body: str_of(&c["body"]),
+                    created_at: str_of(&c["created_at"]),
+                })
+            })
+            .collect())
+    }
+
+    pub fn reply_to_comment(
+        &self,
+        key: &PrKey,
+        comment_id: u64,
+        body: &str,
+    ) -> Result<(), GitHubError> {
+        let path = format!("pulls/{}/comments/{comment_id}/replies", key.number);
+        self.post_json(&self.repo_url(key, &path), &json!({ "body": body }))
+            .map(drop)
+    }
+
+    /// The conversation tab has no reply API; replies there are new comments.
+    pub fn create_issue_comment(&self, key: &PrKey, body: &str) -> Result<(), GitHubError> {
+        let path = format!("issues/{}/comments", key.number);
+        self.post_json(&self.repo_url(key, &path), &json!({ "body": body }))
+            .map(drop)
+    }
+
+    pub fn add_reaction(
+        &self,
+        key: &PrKey,
+        target: ReactionTarget,
+        reaction: Reaction,
+    ) -> Result<(), GitHubError> {
+        let path = match target {
+            ReactionTarget::ReviewComment(id) => format!("pulls/comments/{id}/reactions"),
+            ReactionTarget::IssueComment(id) => format!("issues/comments/{id}/reactions"),
+        };
+        self.post_json(&self.repo_url(key, &path), &json!({ "content": reaction }))
+            .map(drop)
+    }
+
+    /// Sends the drafts and the event as one review on `commit_id`.
+    pub fn create_review(
+        &self,
+        key: &PrKey,
+        commit_id: &str,
+        event: ReviewEvent,
+        body: &str,
+        comments: &[DraftComment],
+    ) -> Result<(), GitHubError> {
+        let path = format!("pulls/{}/reviews", key.number);
+        let payload = json!({
+            "commit_id": commit_id,
+            "event": event,
+            "body": body,
+            "comments": comments,
+        });
+        self.post_json(&self.repo_url(key, &path), &payload)
+            .map(drop)
+    }
+
+    fn repo_url(&self, key: &PrKey, path: &str) -> String {
+        format!("{}/repos/{}/{}/{path}", self.base_url, key.owner, key.repo)
+    }
+
+    fn graphql(&self, query: &str, variables: Value) -> Result<Value, GitHubError> {
+        let url = format!("{}/graphql", self.base_url);
+        let mut body = self.post_json(&url, &json!({ "query": query, "variables": variables }))?;
+        if let Some(errors) = body["errors"].as_array().filter(|e| !e.is_empty()) {
+            let messages: Vec<&str> = errors
+                .iter()
+                .filter_map(|e| e["message"].as_str())
+                .collect();
+            return Err(GitHubError::GraphQl(messages.join("; ")));
+        }
+        Ok(body["data"].take())
+    }
+
+    fn get_json(&self, url: &str) -> Result<Value, GitHubError> {
+        let resp = self.authorize(self.agent.get(url)).call()?;
+        read_json(check(resp)?)
+    }
+
+    /// Follows `Link: rel="next"` until there is none or `limit` items are read.
+    fn get_pages(&self, url: &str, limit: usize) -> Result<Vec<Value>, GitHubError> {
+        let mut items = Vec::new();
+        let mut next = Some(format!("{url}?per_page={PER_PAGE}"));
+        while let Some(page_url) = next.take() {
+            let resp = check(self.authorize(self.agent.get(&page_url)).call()?)?;
+            next = resp
+                .headers()
+                .get("link")
+                .and_then(|v| v.to_str().ok())
+                .and_then(next_link);
+            match read_json(resp)? {
+                Value::Array(page) => items.extend(page),
+                other => {
+                    return Err(GitHubError::Decode(format!(
+                        "expected an array, got {other}"
+                    )));
+                }
+            }
+            if items.len() >= limit {
+                items.truncate(limit);
+                break;
+            }
+        }
+        Ok(items)
+    }
+
+    fn post_json(&self, url: &str, body: &Value) -> Result<Value, GitHubError> {
+        let resp = self.authorize(self.agent.post(url)).send_json(body)?;
+        read_json(check(resp)?)
+    }
+
+    fn authorize<B>(&self, req: ureq::RequestBuilder<B>) -> ureq::RequestBuilder<B> {
+        req.header("Authorization", format!("Bearer {}", self.token))
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("User-Agent", "periscope")
+    }
+}
+
+fn check(mut resp: Response<ureq::Body>) -> Result<Response<ureq::Body>, GitHubError> {
+    let status = resp.status().as_u16();
+    if (200..300).contains(&status) {
+        return Ok(resp);
+    }
+    let header = |name: &str| {
+        resp.headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string)
+    };
+    let remaining = header("x-ratelimit-remaining");
+    let reset_epoch = header("x-ratelimit-reset").and_then(|v| v.parse().ok());
+    let retry_after = header("retry-after");
+    let body: Value = resp.body_mut().read_json().unwrap_or(Value::Null);
+    let message = error_message(&body);
+    match status {
+        401 => Err(GitHubError::Unauthorized),
+        429 => Err(GitHubError::RateLimited { reset_epoch }),
+        403 if remaining.as_deref() == Some("0") || retry_after.is_some() => {
+            Err(GitHubError::RateLimited { reset_epoch })
+        }
+        422 => Err(GitHubError::Unprocessable(message)),
+        _ => Err(GitHubError::Status { status, message }),
+    }
+}
+
+/// `message` plus the details GitHub puts in `errors`, which may be strings or objects.
+fn error_message(body: &Value) -> String {
+    let mut parts: Vec<String> = body["message"]
+        .as_str()
+        .map(str::to_string)
+        .into_iter()
+        .collect();
+    for e in body["errors"].as_array().into_iter().flatten() {
+        match e {
+            Value::String(s) => parts.push(s.clone()),
+            other => {
+                if let Some(m) = other["message"].as_str() {
+                    parts.push(m.to_string());
+                }
+            }
+        }
+    }
+    parts.join(": ")
+}
+
+fn read_json(mut resp: Response<ureq::Body>) -> Result<Value, GitHubError> {
+    resp.body_mut()
+        .read_json()
+        .map_err(|e| GitHubError::Decode(e.to_string()))
+}
+
+fn next_link(header: &str) -> Option<String> {
+    header.split(',').find_map(|part| {
+        let (url, rel) = part.split_once(';')?;
+        rel.contains(r#"rel="next""#).then(|| {
+            url.trim()
+                .trim_start_matches('<')
+                .trim_end_matches('>')
+                .to_string()
+        })
+    })
+}
+
+fn with_is_pr(query: &str) -> String {
+    if query
+        .split_whitespace()
+        .any(|w| w == "is:pr" || w == "type:pr")
+    {
+        query.to_string()
+    } else {
+        format!("{query} is:pr")
+    }
+}
+
+fn pr_summary(node: &Value) -> Option<PrSummary> {
+    let repo = &node["repository"];
+    Some(PrSummary {
+        key: PrKey::new(
+            repo["owner"]["login"].as_str()?,
+            repo["name"].as_str()?,
+            node["number"].as_u64()?,
+        ),
+        head_sha: node["headRefOid"].as_str()?.to_string(),
+        title: str_of(&node["title"]),
+        // A deleted account has no author.
+        author: node["author"]["login"]
+            .as_str()
+            .unwrap_or("ghost")
+            .to_string(),
+        updated_at: str_of(&node["updatedAt"]),
+    })
+}
+
+fn str_of(v: &Value) -> String {
+    v.as_str().unwrap_or_default().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mockito::{Matcher, Server};
+
+    fn key() -> PrKey {
+        PrKey::new("acme", "app", 7)
+    }
+
+    fn node(n: u64) -> Value {
+        json!({
+            "number": n, "title": format!("PR {n}"), "updatedAt": "2026-12-08T00:00:00Z",
+            "headRefOid": format!("sha{n}"), "author": { "login": "dev" },
+            "repository": { "name": "app", "owner": { "login": "acme" } }
+        })
+    }
+
+    fn search_page(count: u64, nodes: Vec<Value>, next: Option<&str>) -> String {
+        json!({ "data": { "search": {
+            "issueCount": count,
+            "pageInfo": { "hasNextPage": next.is_some(), "endCursor": next },
+            "nodes": nodes
+        } } })
+        .to_string()
+    }
+
+    #[test]
+    fn list_prs_paginates() {
+        let mut server = Server::new();
+        let first = server
+            .mock("POST", "/graphql")
+            .match_header("authorization", "Bearer t0k")
+            .match_body(Matcher::PartialJson(
+                json!({ "variables": { "after": null } }),
+            ))
+            .with_body(search_page(3, vec![node(1), node(2)], Some("c1")))
+            .create();
+        let second = server
+            .mock("POST", "/graphql")
+            .match_body(Matcher::PartialJson(
+                json!({ "variables": { "after": "c1" } }),
+            ))
+            .with_body(search_page(3, vec![node(3), json!({})], None))
+            .create();
+
+        let list = GitHubClient::new(server.url(), "t0k")
+            .list_prs("is:open")
+            .unwrap();
+        first.assert();
+        second.assert();
+        let numbers: Vec<u64> = list.items.iter().map(|p| p.key.number).collect();
+        assert_eq!(numbers, vec![1, 2, 3]);
+        assert_eq!(list.items[2].head_sha, "sha3");
+        assert!(list.complete);
+    }
+
+    #[test]
+    fn list_prs_incomplete_when_count_differs() {
+        let mut server = Server::new();
+        server
+            .mock("POST", "/graphql")
+            .with_body(search_page(1500, vec![node(1)], None))
+            .create();
+        let list = GitHubClient::new(server.url(), "t")
+            .list_prs("is:open")
+            .unwrap();
+        assert!(!list.complete);
+    }
+
+    #[test]
+    fn list_prs_adds_is_pr() {
+        let mut server = Server::new();
+        let m = server
+            .mock("POST", "/graphql")
+            .match_body(Matcher::PartialJson(
+                json!({ "variables": { "q": "review-requested:@me is:pr" } }),
+            ))
+            .with_body(search_page(0, vec![], None))
+            .create();
+        GitHubClient::new(server.url(), "t")
+            .list_prs("review-requested:@me")
+            .unwrap();
+        m.assert();
+        assert_eq!(with_is_pr("is:pr is:open"), "is:pr is:open");
+    }
+
+    #[test]
+    fn graphql_errors_are_reported() {
+        let mut server = Server::new();
+        server
+            .mock("POST", "/graphql")
+            .with_body(r#"{"data":null,"errors":[{"message":"bad query"}]}"#)
+            .create();
+        let err = GitHubClient::new(server.url(), "t")
+            .list_prs("x")
+            .unwrap_err();
+        assert!(matches!(err, GitHubError::GraphQl(m) if m == "bad query"));
+    }
+
+    #[test]
+    fn list_commits() {
+        let mut server = Server::new();
+        let next = format!(
+            "{}/repos/acme/app/pulls/7/commits?per_page=100&page=2",
+            server.url()
+        );
+        server
+            .mock("GET", "/repos/acme/app/pulls/7/commits?per_page=100")
+            .with_header(
+                "link",
+                &format!(r#"<{next}>; rel="next", <{next}>; rel="last""#),
+            )
+            .with_body(json!([{ "sha": "a1", "commit": { "message": "First" } }]).to_string())
+            .create();
+        server
+            .mock("GET", "/repos/acme/app/pulls/7/commits?per_page=100&page=2")
+            .with_body(
+                json!([{ "sha": "b2", "commit": { "message": "Second\n\nbody" } }]).to_string(),
+            )
+            .create();
+        let commits = GitHubClient::new(server.url(), "t")
+            .pr_commits(&key())
+            .unwrap();
+        let shas: Vec<&str> = commits.iter().map(|c| c.sha.as_str()).collect();
+        assert_eq!(shas, vec!["a1", "b2"]);
+        assert_eq!(commits[1].message, "Second\n\nbody");
+    }
+
+    #[test]
+    fn files_and_detail() {
+        let mut server = Server::new();
+        server
+            .mock("GET", "/repos/acme/app/pulls/7/files?per_page=100")
+            .with_body(
+                json!([
+                    { "filename": "a.rs", "status": "modified", "additions": 1, "deletions": 2, "patch": "@@ -1 +1 @@" },
+                    { "filename": "logo.png", "status": "added", "additions": 0, "deletions": 0 }
+                ])
+                .to_string(),
+            )
+            .create();
+        server
+            .mock("GET", "/repos/acme/app/pulls/7")
+            .with_body(
+                json!({ "title": "T", "body": null, "state": "closed", "user": { "login": "dev" },
+                        "base": { "ref": "main" }, "head": { "sha": "abc" } })
+                .to_string(),
+            )
+            .create();
+        let client = GitHubClient::new(server.url(), "t");
+        let files = client.pr_files(&key()).unwrap();
+        assert_eq!(files[0].patch.as_deref(), Some("@@ -1 +1 @@"));
+        assert_eq!(files[1].patch, None);
+        let detail = client.pr_detail(&key()).unwrap();
+        assert_eq!(detail.meta.head_sha, "abc");
+        assert_eq!(detail.meta.body, "");
+        assert!(!detail.open);
+    }
+
+    #[test]
+    fn create_review_with_comments() {
+        let mut server = Server::new();
+        let m = server
+            .mock("POST", "/repos/acme/app/pulls/7/reviews")
+            .match_body(Matcher::Json(json!({
+                "commit_id": "abc",
+                "event": "REQUEST_CHANGES",
+                "body": "See comments",
+                "comments": [
+                    { "path": "a.rs", "line": 3, "side": "RIGHT", "body": "Why?" },
+                    { "path": "a.rs", "line": 1, "side": "LEFT", "body": "Gone?" }
+                ]
+            })))
+            .with_status(200)
+            .with_body("{}")
+            .create();
+        let drafts = vec![
+            DraftComment {
+                path: "a.rs".into(),
+                line: 3,
+                side: Side::Right,
+                body: "Why?".into(),
+            },
+            DraftComment {
+                path: "a.rs".into(),
+                line: 1,
+                side: Side::Left,
+                body: "Gone?".into(),
+            },
+        ];
+        GitHubClient::new(server.url(), "t")
+            .create_review(
+                &key(),
+                "abc",
+                ReviewEvent::RequestChanges,
+                "See comments",
+                &drafts,
+            )
+            .unwrap();
+        m.assert();
+    }
+
+    #[test]
+    fn reply_to_comment() {
+        let mut server = Server::new();
+        let m = server
+            .mock("POST", "/repos/acme/app/pulls/7/comments/55/replies")
+            .match_body(Matcher::Json(json!({ "body": "Thanks" })))
+            .with_status(201)
+            .with_body("{}")
+            .create();
+        GitHubClient::new(server.url(), "t")
+            .reply_to_comment(&key(), 55, "Thanks")
+            .unwrap();
+        m.assert();
+    }
+
+    #[test]
+    fn add_reaction() {
+        let mut server = Server::new();
+        let review = server
+            .mock("POST", "/repos/acme/app/pulls/comments/55/reactions")
+            .match_body(Matcher::Json(json!({ "content": "+1" })))
+            .with_status(201)
+            .with_body("{}")
+            .create();
+        let issue = server
+            .mock("POST", "/repos/acme/app/issues/comments/9/reactions")
+            .match_body(Matcher::Json(json!({ "content": "eyes" })))
+            .with_status(200)
+            .with_body("{}")
+            .create();
+        let client = GitHubClient::new(server.url(), "t");
+        client
+            .add_reaction(
+                &key(),
+                ReactionTarget::ReviewComment(55),
+                Reaction::ThumbsUp,
+            )
+            .unwrap();
+        client
+            .add_reaction(&key(), ReactionTarget::IssueComment(9), Reaction::Eyes)
+            .unwrap();
+        review.assert();
+        issue.assert();
+    }
+
+    #[test]
+    fn rate_limited_returns_error() {
+        let mut server = Server::new();
+        server
+            .mock("GET", "/repos/acme/app/pulls/7")
+            .with_status(403)
+            .with_header("x-ratelimit-remaining", "0")
+            .with_header("x-ratelimit-reset", "1765000000")
+            .with_body(r#"{"message":"API rate limit exceeded"}"#)
+            .create();
+        server
+            .mock("POST", "/graphql")
+            .with_status(429)
+            .with_body("{}")
+            .create();
+        let client = GitHubClient::new(server.url(), "t");
+        assert!(matches!(
+            client.pr_detail(&key()),
+            Err(GitHubError::RateLimited {
+                reset_epoch: Some(1765000000)
+            })
+        ));
+        assert!(matches!(
+            client.list_prs("x"),
+            Err(GitHubError::RateLimited { .. })
+        ));
+    }
+
+    #[test]
+    fn unprocessable_maps_to_error() {
+        let mut server = Server::new();
+        server
+            .mock("POST", "/repos/acme/app/pulls/7/reviews")
+            .with_status(422)
+            .with_body(
+                r#"{"message":"Unprocessable Entity","errors":["Can not approve your own pull request"]}"#,
+            )
+            .create();
+        let err = GitHubClient::new(server.url(), "t")
+            .create_review(&key(), "abc", ReviewEvent::Approve, "", &[])
+            .unwrap_err();
+        assert!(
+            matches!(&err, GitHubError::Unprocessable(m) if m.contains("Can not approve your own")),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn unauthorized_and_other_status() {
+        let mut server = Server::new();
+        server
+            .mock("GET", "/repos/acme/app/pulls/7")
+            .with_status(401)
+            .create();
+        server
+            .mock("GET", "/repos/acme/app/pulls/7/files?per_page=100")
+            .with_status(404)
+            .with_body(r#"{"message":"Not Found"}"#)
+            .create();
+        let client = GitHubClient::new(server.url(), "t");
+        assert!(matches!(
+            client.pr_detail(&key()),
+            Err(GitHubError::Unauthorized)
+        ));
+        assert!(matches!(
+            client.pr_files(&key()),
+            Err(GitHubError::Status { status: 404, ref message }) if message == "Not Found"
+        ));
+    }
+
+    #[test]
+    fn link_header_parsing() {
+        let h = r#"<https://x/a?page=2>; rel="next", <https://x/a?page=5>; rel="last""#;
+        assert_eq!(next_link(h).as_deref(), Some("https://x/a?page=2"));
+        assert_eq!(next_link(r#"<https://x/a?page=1>; rel="prev""#), None);
+    }
+}
