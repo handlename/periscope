@@ -886,3 +886,39 @@ fn session_log_is_shown_and_followed(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(texts(cx), vec!["Read src/lib.rs", "Done reading."]);
 }
+
+#[gpui::test]
+fn stacked_pr_opens_in_the_app(cx: &mut TestAppContext) {
+    let mut s = state();
+    let below = PrSummary {
+        key: key(9),
+        head_sha: format!("{:040}", 9),
+        title: "Base of the stack".into(),
+        author: "octocat".into(),
+        updated_at: "2026-12-08T00:00:00Z".into(),
+    };
+    s.stacks.insert(
+        key(1),
+        crate::github::PrStack {
+            below: vec![below],
+            above: vec![],
+        },
+    );
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, "pr-stack".into()).is_some());
+    let link = bounds(cx, format!("stack-{}", key(9).file_stem())).expect("stack link");
+    cx.simulate_click(link.center(), Modifiers::default());
+    cx.run_until_parked();
+    let (selected, title) = cx.update(|_, cx| {
+        let s = state.read(cx);
+        (
+            s.selected.clone(),
+            s.selected_summary().map(|p| p.title.clone()),
+        )
+    });
+    assert_eq!(selected, Some(key(9)));
+    assert_eq!(title.as_deref(), Some("Base of the stack"));
+}

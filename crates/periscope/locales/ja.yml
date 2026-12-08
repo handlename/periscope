@@ -58,6 +58,8 @@ note:
   footer: ノートは Claude Code が差分から書いたものです。指摘は検討の起点とし、判断はご自身で行ってください。
 pr:
   comments: コメント
+  stacked_on: "この PR の土台:"
+  stacked_above: "この PR の上に積まれている:"
   description: 説明
   diff: 差分
   open_github: GitHub で開く

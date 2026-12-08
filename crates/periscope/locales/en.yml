@@ -58,6 +58,8 @@ note:
   footer: Notes written by Claude Code from the diff. Use the points as starting places and decide on them yourself.
 pr:
   comments: Comments
+  stacked_on: "Stacked on"
+  stacked_above: "Stacked on this:"
   description: Description
   diff: Diff
   open_github: Open on GitHub
