@@ -39,6 +39,8 @@ periscope talks to GitHub with the token only. Fetching a PR into a worktree use
 - `repo`, or `public_repo` if every repository is public.
 - For an organization that uses SAML SSO, authorize the token for that organization.
 
+GitHub search leaves out repositories the token cannot read without an error, so a token without access to an organization finds no PRs there. When the query finds nothing, check the token's resource owner, repository access and SSO authorization.
+
 ## Install
 
 1. Download `periscope-{version}-aarch64-apple-darwin.zip` from [Releases](https://github.com/handlename/periscope/releases) and unzip it.
@@ -56,10 +58,11 @@ periscope talks to GitHub with the token only. Fetching a PR into a worktree use
 Open **Settings** (⌘,) and fill in:
 
 - **Personal access token**: stored in the macOS Keychain (service `periscope`).
-- **Query**: a GitHub search query, for example `is:open review-requested:@me`. `is:pr` is added for you.
+- **Query**: a GitHub search query, for example `is:open review-requested:@me`. `is:pr` is added for you. periscope does not search with an empty query.
 - **Review prompt**: extra instructions for the first-pass review (optional).
 - **Poll interval**: in seconds, 60 or more (default 300).
-- **Repositories and clone paths**: for each repository, the path of its local clone. PRs from a repository without a clone path are listed as "Clone path not set" and are not reviewed.
+- **Automatic first-pass reviews**: how many first-pass reviews periscope queues by itself at a time (default 3, 0 for none). It starts with the most recently updated PRs and queues the next ones as these finish. PRs not reviewed yet are listed as "Not reviewed"; **Review** in the list, **Start the first-pass review** in the note pane or ⌘R starts one right away.
+- **Repositories and clone paths**: **Add repository…** asks for the folder of a local clone and takes `owner/repo` from its git remote on github.com (`origin` first). PRs from a repository without a clone path are listed as "Clone path not set" and are not reviewed; **Set clone path…** on such a PR asks for the clone in Finder.
 - **Language**: English or Japanese. Review notes and answers are written in this language.
 
 Every build is a new ad-hoc signature, so after an update macOS asks again whether Periscope may read its Keychain item. Choose **Always Allow**.
@@ -72,7 +75,7 @@ Every build is a new ad-hoc signature, so after an update macOS asks again wheth
 | Esc | Close settings |
 | ↑ / ↓ | Previous / next PR |
 | ← / → | Previous / next diagram step |
-| ⌘R | Re-review the selected PR |
+| ⌘R | Review the selected PR (first or again) |
 | ⇧⌘R | Refresh the PR list now |
 | ⌘1 / ⌘2 / ⌘3 | Description / Diff / Comments tab |
 | ⌘\\ | Show or hide the PR pane |

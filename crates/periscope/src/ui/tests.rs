@@ -15,7 +15,7 @@ use periscope_core::prompt::{FileChange, PrMeta};
 use periscope_core::record::PrRecord;
 use periscope_core::settings::Settings;
 
-use crate::app_state::{AppState, PrBody, ReplyTarget, SubmitState, ThreadsBody};
+use crate::app_state::{AppState, PrBody, ReplyTarget, ReviewDisplay, SubmitState, ThreadsBody};
 use crate::claude::ClaudeCodeRunner;
 use crate::env::Tools;
 use crate::git::Git;
@@ -42,6 +42,12 @@ fn note(group: &str, only: Option<Severity>) -> ReviewNote {
 
 fn key(n: u64) -> PrKey {
     PrKey::new("acme", "app", n)
+}
+
+/// A store directory of its own: tests run in parallel and save settings and
+/// records. Kept after the test, like the files a real run leaves.
+fn test_dir() -> std::path::PathBuf {
+    tempfile::tempdir().unwrap().keep()
 }
 
 fn state() -> AppState {
@@ -73,8 +79,13 @@ fn state() -> AppState {
         git: None,
         path: OsString::new(),
     };
-    let dir = std::env::temp_dir().join("periscope-ui-tests");
-    let mut state = AppState::new(Settings::default(), records, Store::new(dir), tools, None);
+    let mut state = AppState::new(
+        Settings::default(),
+        records,
+        Store::new(test_dir()),
+        tools,
+        None,
+    );
     for pr in &prs {
         state.bodies.insert(
             pr.key.clone(),
@@ -204,7 +215,7 @@ fn severity_filter(cx: &mut TestAppContext) {
 /// so the runner and git are never called.
 fn state_with_github(url: String) -> AppState {
     let mut s = state();
-    let dir = std::env::temp_dir().join("periscope-ui-tests");
+    let dir = test_dir();
     let jobs = Jobs {
         github: GitHubClient::new(url, "t"),
         git: Git::new("git", OsString::new()),
@@ -594,18 +605,242 @@ fn changed_query_polls_again(cx: &mut TestAppContext) {
 #[gpui::test]
 fn refresh_list_polls_now(cx: &mut TestAppContext) {
     let mut server = mockito::Server::new();
-    let search = search_mock(&mut server, 2);
+    let search = search_mock(&mut server, 4);
     let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.start(cx)));
+    cx.run_until_parked();
+    // The loop now waits for the next interval; a refresh must not wait with it.
     cx.dispatch_action(RefreshList);
     cx.run_until_parked();
-    // A refresh while a search is in flight is dropped.
-    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    // A refresh during a search runs one more search right after it, not two.
     cx.update(|_, cx| {
         state.update(cx, |s, cx| {
+            s.refresh(cx);
+            assert!(s.polling);
             s.refresh(cx);
             s.refresh(cx);
         })
     });
     cx.run_until_parked();
     search.assert();
+    assert!(!cx.update(|_, cx| state.read(cx).polling));
+}
+
+#[gpui::test]
+fn poll_status_shows_refreshing_and_errors(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let _search = search_mock(&mut server, 1);
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.refresh(cx)));
+    assert!(cx.update(|_, cx| state.read(cx).polling));
+    cx.run_until_parked();
+    assert!(bounds(cx, "poll-status".into()).is_some());
+    let err = cx.update(|_, cx| state.read(cx).poll_error.clone());
+    assert!(err.is_some_and(|e| e.contains("refused")));
+}
+
+#[gpui::test]
+fn refresh_key_reaches_root_after_clicks(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let search = search_mock(&mut server, 3);
+    let (_root, cx) = setup_with(cx, state_with_github(server.url()));
+    cx.simulate_keystrokes("cmd-shift-r");
+    cx.run_until_parked();
+    let row = bounds(cx, format!("pr-row-{}", key(2).file_stem())).unwrap();
+    cx.simulate_click(row.center(), Modifiers::default());
+    cx.run_until_parked();
+    cx.simulate_keystrokes("cmd-shift-r");
+    cx.run_until_parked();
+    let pane = bounds(cx, "pane-pr".into()).unwrap();
+    cx.simulate_click(pane.center(), Modifiers::default());
+    cx.run_until_parked();
+    cx.simulate_keystrokes("cmd-shift-r");
+    cx.run_until_parked();
+    search.assert();
+}
+
+#[gpui::test]
+fn first_search_page_is_listed_before_the_last(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let page = |number: u64, cursor: Option<&str>| {
+        serde_json::json!({ "data": { "search": {
+            "issueCount": 2,
+            "pageInfo": { "hasNextPage": cursor.is_some(), "endCursor": cursor },
+            "nodes": [{
+                "number": number, "title": format!("PR {number}"),
+                "updatedAt": "2026-12-08T00:00:00Z", "headRefOid": "sha",
+                "author": { "login": "a" },
+                "repository": { "name": "elsewhere", "owner": { "login": "other" } }
+            }]
+        } } })
+        .to_string()
+    };
+    server
+        .mock("POST", "/graphql")
+        .match_body(mockito::Matcher::PartialJson(
+            serde_json::json!({ "variables": { "after": null } }),
+        ))
+        .with_body(page(1, Some("c1")))
+        .create();
+    server
+        .mock("POST", "/graphql")
+        .match_body(mockito::Matcher::PartialJson(
+            serde_json::json!({ "variables": { "after": "c1" } }),
+        ))
+        .with_body(page(2, None))
+        .create();
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let _watch = cx.update(|_, cx| {
+        let seen = seen.clone();
+        cx.observe(&state, move |s, cx| {
+            let s = s.read(cx);
+            seen.borrow_mut().push((s.polling, s.prs.len()));
+        })
+    });
+    cx.update(|_, cx| state.update(cx, |s, cx| s.start(cx)));
+    cx.run_until_parked();
+    assert!(seen.borrow().contains(&(true, 1)), "{:?}", seen.borrow());
+    assert_eq!(seen.borrow().last(), Some(&(false, 2)));
+}
+
+#[gpui::test]
+fn empty_query_does_not_search(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let search = search_mock(&mut server, 0);
+    let mut s = state_with_github(server.url());
+    s.settings.query = " ".into();
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.refresh(cx)));
+    cx.run_until_parked();
+    assert!(!cx.update(|_, cx| state.read(cx).polling));
+    search.assert();
+}
+
+#[gpui::test]
+fn auto_reviews_are_capped_and_rest_start_by_hand(cx: &mut TestAppContext) {
+    let mut s = state();
+    for n in 3..=5 {
+        s.prs.push(PrSummary {
+            key: key(n),
+            head_sha: format!("{n:040}"),
+            title: format!("PR number {n}"),
+            author: "octocat".into(),
+            updated_at: format!("2026-12-0{n}T00:00:00Z"),
+        });
+    }
+    s.settings.repos = vec![periscope_core::settings::RepoSetting {
+        repo: "acme/app".into(),
+        clone_path: "/src/app".into(),
+    }];
+    s.settings.max_auto_reviews = 1;
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    let displays = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let s = state.read(cx);
+            (3..=5)
+                .map(|n| s.review_display(&key(n)))
+                .collect::<Vec<_>>()
+        })
+    };
+    cx.update(|_, cx| {
+        state.update(cx, |s, cx| {
+            let settings = s.settings.clone();
+            s.save_settings(settings, cx).unwrap();
+        })
+    });
+    cx.run_until_parked();
+    // The most recently updated PR goes first; the others wait for a hand.
+    assert_eq!(displays(cx), vec![None, None, Some(ReviewDisplay::Waiting)]);
+    cx.update(|_, cx| state.update(cx, |s, cx| s.rereview(&key(3), cx)));
+    assert_eq!(
+        displays(cx),
+        vec![
+            Some(ReviewDisplay::Waiting),
+            None,
+            Some(ReviewDisplay::Waiting)
+        ]
+    );
+}
+
+fn with_unreviewed(mut s: AppState, n: u64) -> AppState {
+    s.prs.push(PrSummary {
+        key: key(n),
+        head_sha: format!("{n:040}"),
+        title: format!("PR number {n}"),
+        author: "octocat".into(),
+        updated_at: "2026-12-08T00:00:00Z".into(),
+    });
+    s.has_pat = true;
+    s
+}
+
+#[gpui::test]
+fn note_pane_starts_a_first_review(cx: &mut TestAppContext) {
+    let mut s = with_unreviewed(state(), 3);
+    s.settings.repos = vec![periscope_core::settings::RepoSetting {
+        repo: "acme/app".into(),
+        clone_path: "/src/app".into(),
+    }];
+    s.settings.max_auto_reviews = 0;
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(3), cx)));
+    cx.run_until_parked();
+    let button = bounds(cx, "note-start-review".into()).expect("start button");
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    let display = cx.update(|_, cx| state.read(cx).review_display(&key(3)));
+    assert_eq!(display, Some(ReviewDisplay::Waiting));
+}
+
+#[gpui::test]
+fn clone_path_set_from_a_matching_clone_only(cx: &mut TestAppContext) {
+    let (root, cx) = setup_with(cx, with_unreviewed(state(), 3));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.run_until_parked();
+    assert!(bounds(cx, "note-set-clone".into()).is_none());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(3), cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, "note-set-clone".into()).is_some());
+
+    let clone = tempfile::tempdir().unwrap();
+    std::fs::create_dir(clone.path().join(".git")).unwrap();
+    std::fs::write(
+        clone.path().join(".git/config"),
+        "[remote \"origin\"]\n\turl = https://github.com/acme/other.git\n",
+    )
+    .unwrap();
+    let set = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            state.update(cx, |s, cx| {
+                s.set_clone_path("acme/app", clone.path().to_path_buf(), cx)
+            })
+        });
+        cx.run_until_parked();
+    };
+    set(cx);
+    let (unconfigured, err) = cx.update(|_, cx| {
+        let s = state.read(cx);
+        (s.is_unconfigured(&key(3)), s.clone_error.clone())
+    });
+    assert!(unconfigured);
+    assert!(err.is_some_and(|e| e.contains("acme/other")));
+
+    std::fs::write(
+        clone.path().join(".git/config"),
+        "[remote \"origin\"]\n\turl = git@github.com:acme/app.git\n",
+    )
+    .unwrap();
+    set(cx);
+    let (unconfigured, err) = cx.update(|_, cx| {
+        let s = state.read(cx);
+        (s.is_unconfigured(&key(3)), s.clone_error.clone())
+    });
+    assert!(!unconfigured && err.is_none());
 }

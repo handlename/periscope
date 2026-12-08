@@ -52,7 +52,7 @@ pub fn set_menus(cx: &mut gpui::App) {
             MenuItem::action(t!("menu.prev_pr").to_string(), SelectPrevPr),
             MenuItem::action(t!("menu.next_pr").to_string(), SelectNextPr),
             MenuItem::separator(),
-            MenuItem::action(t!("list.rereview").to_string(), Rereview),
+            MenuItem::action(t!("menu.review").to_string(), Rereview),
             MenuItem::action(t!("menu.refresh").to_string(), RefreshList),
         ]),
     ]);

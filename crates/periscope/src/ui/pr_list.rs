@@ -6,13 +6,15 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement;
-use gpui_component::{ActiveTheme, Sizable, h_flex, v_flex};
+use gpui_component::{ActiveTheme, Disableable, Sizable, h_flex, v_flex};
 use periscope_core::note::Severity;
 use periscope_core::pr::PrSummary;
 use rust_i18n::t;
+use std::time::SystemTime;
 
 use crate::app_state::{AppState, ReviewDisplay};
 use crate::theme::{c, palette, severity_colors};
+use crate::ui::root::OpenSettings;
 
 pub struct PrListView {
     state: Entity<AppState>,
@@ -40,6 +42,20 @@ impl PrListView {
             _subscriptions: subscriptions,
         }
     }
+}
+
+/// `HH:MM:SS` in the local time zone.
+pub fn local_time(t: SystemTime) -> String {
+    let secs = t
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs()) as libc::time_t;
+    // SAFETY: localtime_r only writes into the zeroed `tm` we own.
+    let tm = unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&secs, &mut tm);
+        tm
+    };
+    format!("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec)
 }
 
 /// The PRs that match the search, grouped by the note's `group` in name order.
@@ -79,6 +95,33 @@ impl Render for PrListView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let state = self.state.read(cx);
+        let status = if state.polling {
+            t!("list.refreshing").to_string()
+        } else if let Some(t) = state.last_polled {
+            t!("list.updated", time = local_time(t)).to_string()
+        } else {
+            String::new()
+        };
+        let poll_status = h_flex()
+            .id("poll-status")
+            .debug_selector(|| "poll-status".into())
+            .px_3()
+            .pb_1()
+            .justify_between()
+            .text_xs()
+            .text_color(c(p.muted))
+            .child(div().child(status))
+            .child(
+                Button::new("refresh-list")
+                    .ghost()
+                    .xsmall()
+                    .label(t!("menu.refresh").to_string())
+                    .tooltip("⇧⌘R")
+                    .disabled(!state.has_pat)
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.state.update(cx, |s, cx| s.refresh(cx))),
+                    ),
+            );
         let mut list = v_flex().id("pr-list-rows").flex_1().overflow_y_scrollbar();
         if !state.has_pat {
             list = list.child(
@@ -89,6 +132,35 @@ impl Render for PrListView {
                     .text_color(c(p.muted))
                     .child(t!("list.no_pat").to_string()),
             );
+        } else if state.settings.query.trim().is_empty() {
+            list = list.child(
+                v_flex()
+                    .px_3()
+                    .py_2()
+                    .gap_1()
+                    .items_start()
+                    .text_xs()
+                    .text_color(c(p.muted))
+                    .child(t!("list.no_query").to_string())
+                    .child(
+                        Button::new("open-settings")
+                            .xsmall()
+                            .outline()
+                            .label(t!("root.settings").to_string())
+                            .on_click(|_, window, cx| {
+                                window.dispatch_action(Box::new(OpenSettings), cx)
+                            }),
+                    ),
+            );
+        } else if state.prs.is_empty() && !state.polling && state.last_polled.is_some() {
+            list = list.child(
+                div()
+                    .px_3()
+                    .py_2()
+                    .text_xs()
+                    .text_color(c(p.muted))
+                    .child(t!("list.no_hits").to_string()),
+            );
         }
         if let Some(err) = &state.poll_error {
             list = list.child(
@@ -98,6 +170,16 @@ impl Render for PrListView {
                     .text_xs()
                     .text_color(c(p.severity[0].0))
                     .child(format!("{}: {err}", t!("list.poll_error"))),
+            );
+        }
+        if let Some(err) = &state.clone_error {
+            list = list.child(
+                div()
+                    .px_3()
+                    .py_2()
+                    .text_xs()
+                    .text_color(c(p.severity[0].0))
+                    .child(err.clone()),
             );
         }
         if let Some(err) = &state.save_error {
@@ -136,6 +218,7 @@ impl Render for PrListView {
                     .p_2()
                     .child(Input::new(&self.search).small().cleanable(true)),
             )
+            .child(poll_status)
             .child(list)
     }
 }
@@ -189,6 +272,16 @@ impl PrListView {
                 ReviewDisplay::Done => (format!("✓ {}", t!("job.done")).into(), p.ok, None),
             });
         let unconfigured = state.is_unconfigured(&key);
+        let not_reviewed = status.is_none() && !unconfigured;
+        let status = status.or_else(|| {
+            not_reviewed.then(|| {
+                (
+                    format!("– {}", t!("job.not_reviewed")).into(),
+                    p.muted,
+                    None,
+                )
+            })
+        });
         let can_rereview = !unconfigured
             && state.has_pat
             && !matches!(
@@ -210,18 +303,29 @@ impl PrListView {
             meta = meta.child(el.text_color(c(color)).child(label));
         }
         if unconfigured {
-            meta = meta.child(t!("list.unconfigured").to_string());
-        }
-        if can_rereview {
-            meta = meta.child(
-                Button::new(SharedString::from(format!("rereview-{}", key.file_stem())))
-                    .ghost()
+            let entity = self.state.clone();
+            let repo = key.repo_full_name();
+            meta = meta.child(t!("list.unconfigured").to_string()).child(
+                Button::new(SharedString::from(format!("set-clone-{}", key.file_stem())))
+                    .outline()
                     .xsmall()
-                    .label(t!("list.rereview").to_string())
+                    .label(t!("list.set_clone").to_string())
                     .on_click(move |_, _, cx: &mut App| {
-                        rereview_entity.update(cx, |s, cx| s.rereview(&rereview_key, cx));
+                        entity.update(cx, |s, cx| s.pick_clone_path(repo.clone(), cx));
                     }),
             );
+        }
+        if can_rereview {
+            let button = Button::new(SharedString::from(format!("rereview-{}", key.file_stem())))
+                .xsmall()
+                .on_click(move |_, _, cx: &mut App| {
+                    rereview_entity.update(cx, |s, cx| s.rereview(&rereview_key, cx));
+                });
+            meta = meta.child(if not_reviewed {
+                button.primary().label(t!("list.review").to_string())
+            } else {
+                button.ghost().label(t!("list.rereview").to_string())
+            });
         }
         div()
             .id(id.clone())

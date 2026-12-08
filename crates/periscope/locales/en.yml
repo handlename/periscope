@@ -16,16 +16,25 @@ job:
   failed: Failed
   interrupted: Failed (interrupted)
   done: Done
+  not_reviewed: Not reviewed
 list:
+  refreshing: Refreshing the list…
+  updated: "Updated at %{time}"
   search: Search PRs
   no_pat: Set a Personal access token in Settings to start polling.
+  no_query: Set a search query in Settings to list PRs.
   other_group: Other
   poll_error: Poll failed
   save_error: Saving failed
   rereview: Re-review
+  set_clone: Set clone path…
+  clone_mismatch: "%{path} is not a clone of %{repo} (its GitHub remote: %{found})."
+  review: Review
+  no_hits: "No PRs match the query. GitHub search leaves out repositories the token cannot read: a fine-grained token sees only the repositories of its resource owner that it was granted (an organization may also need to approve it), and a classic token needs SSO authorization for organizations that use SAML."
   unconfigured: Clone path not set
 menu:
   refresh: Refresh list
+  review: Review the selected PR
   settings: Settings…
   quit: Quit periscope
   view: View
@@ -36,6 +45,7 @@ note:
   no_selection: Select a PR from the list.
   none: This PR has no note yet.
   running: Reviewing this PR…
+  start_review: Start the first-pass review
   summary: Summary
   focus: Focus
   review_points: Review points
@@ -69,8 +79,13 @@ settings:
   poll_interval: Poll interval
   seconds_min: seconds (minimum 60)
   bad_interval: The poll interval must be a number of seconds.
+  max_auto_reviews: Automatic first-pass reviews
+  max_auto_reviews_hint: at a time (0 for manual only)
+  bad_max_auto_reviews: The number of automatic reviews must be 0 or more.
+  pick_clone: Choose
+  no_github_remote: "%{path} has no git remote on github.com."
   repos: Repositories and clone paths
-  add_repo: Add repository
+  add_repo: Add repository…
   remove_repo: Remove
   language: Language
   tools: Resolved tools

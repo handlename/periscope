@@ -1,14 +1,14 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui::{
     AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    Render, SharedString, Styled, Subscription, Window, div, px,
+    PathPromptOptions, Render, SharedString, Styled, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{ActiveTheme, Selectable, Sizable, h_flex, v_flex};
-use periscope_core::settings::{Locale, RepoSetting, Settings};
+use periscope_core::settings::{Locale, RepoSetting, Settings, github_repo_from_git_config};
 use rust_i18n::t;
 
 use crate::app_state::AppState;
@@ -17,8 +17,8 @@ use crate::theme::{c, palette};
 
 struct RepoRow {
     id: u64,
-    repo: Entity<InputState>,
-    path: Entity<InputState>,
+    repo: String,
+    path: PathBuf,
 }
 
 pub struct SettingsView {
@@ -27,6 +27,7 @@ pub struct SettingsView {
     query: Entity<InputState>,
     prompt: Entity<TextareaState>,
     interval: Entity<InputState>,
+    max_auto_reviews: Entity<InputState>,
     repos: Vec<RepoRow>,
     next_row: u64,
     locale: Locale,
@@ -67,6 +68,9 @@ impl SettingsView {
         let interval = cx.new(|cx| {
             InputState::new(window, cx).default_value(settings.poll_interval_secs().to_string())
         });
+        let max_auto_reviews = cx.new(|cx| {
+            InputState::new(window, cx).default_value(settings.max_auto_reviews.to_string())
+        });
         let round = cx.subscribe_in(&interval, window, |_, input, event, window, cx| {
             if let InputEvent::Blur = event {
                 let text = input.read(cx).value();
@@ -83,6 +87,7 @@ impl SettingsView {
             query,
             prompt,
             interval,
+            max_auto_reviews,
             repos: Vec::new(),
             next_row: 0,
             locale: settings.locale,
@@ -90,29 +95,52 @@ impl SettingsView {
             _subscriptions: vec![round],
         };
         for r in &settings.repos {
-            this.add_repo(&r.repo, &r.clone_path.to_string_lossy(), window, cx);
+            this.add_repo(r.repo.clone(), r.clone_path.clone(), cx);
         }
         this
     }
 
-    fn add_repo(&mut self, repo: &str, path: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let repo = repo.to_string();
-        let path = path.to_string();
+    fn add_repo(&mut self, repo: String, path: PathBuf, cx: &mut Context<Self>) {
         self.repos.push(RepoRow {
             id: self.next_row,
-            repo: cx.new(|cx| {
-                InputState::new(window, cx)
-                    .default_value(repo)
-                    .placeholder("owner/repo")
-            }),
-            path: cx.new(|cx| {
-                InputState::new(window, cx)
-                    .default_value(path)
-                    .placeholder("/Users/me/src/repo")
-            }),
+            repo,
+            path,
         });
         self.next_row += 1;
         cx.notify();
+    }
+
+    /// Asks for a clone in Finder and takes `owner/repo` from its GitHub remote.
+    fn pick_repo(&mut self, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(t!("settings.pick_clone").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| match github_repo_of(&path) {
+                Some(repo) => {
+                    this.repos.retain(|r| !r.repo.eq_ignore_ascii_case(&repo));
+                    this.add_repo(repo, path, cx);
+                    this.message = None;
+                }
+                None => {
+                    this.message = Some((
+                        false,
+                        t!("settings.no_github_remote", path = path.display()).to_string(),
+                    ));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -128,14 +156,19 @@ impl SettingsView {
         settings.set_poll_interval_secs(secs);
         self.interval
             .update(cx, |i, cx| i.set_value(secs.to_string(), window, cx));
+        let Ok(max_auto_reviews) = self.max_auto_reviews.read(cx).value().trim().parse() else {
+            self.message = Some((false, t!("settings.bad_max_auto_reviews").to_string()));
+            cx.notify();
+            return;
+        };
+        settings.max_auto_reviews = max_auto_reviews;
         settings.repos = self
             .repos
             .iter()
             .map(|r| RepoSetting {
-                repo: r.repo.read(cx).value().trim().to_string(),
-                clone_path: PathBuf::from(r.path.read(cx).value().trim()),
+                repo: r.repo.clone(),
+                clone_path: r.path.clone(),
             })
-            .filter(|r| !r.repo.is_empty())
             .collect();
         settings.locale = self.locale;
 
@@ -159,6 +192,23 @@ impl SettingsView {
         });
         cx.notify();
     }
+}
+
+/// The GitHub `owner/repo` of the clone at `dir`, read from its git config.
+/// A linked worktree's `.git` file points at the config of its main clone.
+pub(crate) fn github_repo_of(dir: &Path) -> Option<String> {
+    let dot_git = dir.join(".git");
+    let git_dir = if dot_git.is_file() {
+        let pointer = std::fs::read_to_string(&dot_git).ok()?;
+        let linked = dir.join(pointer.trim().strip_prefix("gitdir:")?.trim());
+        match std::fs::read_to_string(linked.join("commondir")) {
+            Ok(common) => linked.join(common.trim()),
+            Err(_) => linked,
+        }
+    } else {
+        dot_git
+    };
+    github_repo_from_git_config(&std::fs::read_to_string(git_dir.join("config")).ok()?)
 }
 
 fn field(label: SharedString, control: impl IntoElement) -> impl IntoElement {
@@ -205,8 +255,14 @@ impl Render for SettingsView {
             let id = r.id;
             h_flex()
                 .gap_2()
-                .child(div().w(px(200.)).child(Input::new(&r.repo).small()))
-                .child(div().flex_1().child(Input::new(&r.path).small()))
+                .child(div().w(px(200.)).child(r.repo.clone()))
+                .child(
+                    div()
+                        .flex_1()
+                        .font_family(mono.clone())
+                        .text_color(c(p.muted))
+                        .child(r.path.display().to_string()),
+                )
                 .child(
                     Button::new(SharedString::from(format!("repo-remove-{id}")))
                         .ghost()
@@ -269,6 +325,17 @@ impl Render for SettingsView {
                             ),
                     ))
                     .child(field(
+                        t!("settings.max_auto_reviews").into(),
+                        h_flex()
+                            .gap_2()
+                            .child(div().w(px(120.)).child(Input::new(&self.max_auto_reviews)))
+                            .child(
+                                div()
+                                    .text_color(c(p.muted))
+                                    .child(t!("settings.max_auto_reviews_hint").to_string()),
+                            ),
+                    ))
+                    .child(field(
                         t!("settings.repos").into(),
                         v_flex()
                             .gap_2()
@@ -279,9 +346,7 @@ impl Render for SettingsView {
                                     .small()
                                     .outline()
                                     .label(t!("settings.add_repo").to_string())
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.add_repo("", "", window, cx)
-                                    })),
+                                    .on_click(cx.listener(|this, _, _, cx| this.pick_repo(cx))),
                             ),
                     ))
                     .child(field(
@@ -329,5 +394,28 @@ mod tests {
         assert_eq!(parse_interval("30"), Some(60));
         assert_eq!(parse_interval(" 600 "), Some(600));
         assert_eq!(parse_interval("abc"), None);
+    }
+
+    #[test]
+    fn repo_from_clone_and_linked_worktree() {
+        let root = tempfile::tempdir().unwrap();
+        let clone = root.path().join("app");
+        std::fs::create_dir_all(clone.join(".git/worktrees/wt")).unwrap();
+        std::fs::write(
+            clone.join(".git/config"),
+            "[remote \"origin\"]\n\turl = git@github.com:acme/app.git\n",
+        )
+        .unwrap();
+        std::fs::write(clone.join(".git/worktrees/wt/commondir"), "../..\n").unwrap();
+        let wt = root.path().join("wt");
+        std::fs::create_dir_all(&wt).unwrap();
+        std::fs::write(
+            wt.join(".git"),
+            format!("gitdir: {}\n", clone.join(".git/worktrees/wt").display()),
+        )
+        .unwrap();
+        assert_eq!(github_repo_of(&clone).as_deref(), Some("acme/app"));
+        assert_eq!(github_repo_of(&wt).as_deref(), Some("acme/app"));
+        assert_eq!(github_repo_of(root.path()), None);
     }
 }

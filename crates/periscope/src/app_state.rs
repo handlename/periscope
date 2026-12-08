@@ -2,6 +2,7 @@
 //! records, and the only writer of stored data (plan D2-A).
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -12,12 +13,14 @@ use periscope_core::queue::{JobKind, ReviewJob, ReviewQueue};
 use periscope_core::record::{PrRecord, Question, utc_timestamp};
 use periscope_core::settings::Settings;
 use periscope_core::thread::{CommentThread, build_threads, quote_reply};
+use rust_i18n::t;
 
 use crate::claude::ClaudeCodeRunner;
 use crate::env::Tools;
 use crate::git::Git;
 use crate::github::{
-    API_URL, DraftComment, GitHubClient, IssueComment, Reaction, ReactionTarget, ReviewEvent,
+    API_URL, DraftComment, GitHubClient, IssueComment, PrSearch, Reaction, ReactionTarget,
+    ReviewEvent,
 };
 use crate::poller::{JobOutcome, JobResult, Jobs, confirm_closed};
 use crate::store::Store;
@@ -79,6 +82,8 @@ pub struct AppState {
     pub bodies: HashMap<PrKey, PrBody>,
     pub poll_error: Option<String>,
     pub save_error: Option<String>,
+    /// Why the last clone path picked from a PR could not be used.
+    pub clone_error: Option<String>,
     pub tools: Tools,
     pub has_pat: bool,
     pub threads: HashMap<PrKey, ThreadsBody>,
@@ -90,8 +95,12 @@ pub struct AppState {
     store: Store,
     jobs: Option<Jobs>,
     poll_task: Option<Task<()>>,
-    /// True while the PR search is in flight, so a refresh does not start a second one.
-    polling: bool,
+    /// True while the PR search is in flight; the list shows it.
+    pub polling: bool,
+    /// A refresh asked for while a search was in flight; it runs right after.
+    refresh_pending: bool,
+    /// When the last search succeeded.
+    pub last_polled: Option<SystemTime>,
     job_task: Option<Task<()>>,
 }
 
@@ -119,6 +128,7 @@ impl AppState {
             bodies: HashMap::new(),
             poll_error: None,
             save_error: None,
+            clone_error: None,
             tools,
             has_pat: jobs.is_some(),
             threads: HashMap::new(),
@@ -130,6 +140,8 @@ impl AppState {
             jobs,
             poll_task: None,
             polling: false,
+            refresh_pending: false,
+            last_polled: None,
             job_task: None,
         }
     }
@@ -150,40 +162,74 @@ impl AppState {
         })
     }
 
-    /// Polls now unless a search is already in flight.
+    /// Polls now. A search already in flight may predate the change the user
+    /// is waiting for, so another runs as soon as it ends.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
-        if !self.polling {
+        if self.polling {
+            self.refresh_pending = true;
+        } else {
             self.start(cx);
         }
+        cx.notify();
     }
 
     /// (Re)starts the poll loop; its first search runs right away.
     pub fn start(&mut self, cx: &mut Context<Self>) {
         self.poll_task = None;
         self.polling = false;
-        if self.jobs.is_none() {
+        self.refresh_pending = false;
+        // An empty query would page through every PR on GitHub.
+        if self.jobs.is_none() || self.settings.query.trim().is_empty() {
             return;
         }
         self.polling = true;
         self.poll_task = Some(cx.spawn(async move |this, cx| {
             loop {
-                let Ok(Some((github, query))) = this.update(cx, |s, _| {
+                let Ok(Some((github, query))) = this.update(cx, |s, cx| {
                     s.polling = true;
+                    cx.notify();
                     s.jobs
                         .as_ref()
                         .map(|j| (j.github.clone(), s.settings.query.clone()))
                 }) else {
                     return;
                 };
-                let fetched = cx
-                    .background_spawn({
-                        let github = github.clone();
-                        async move { github.list_prs(&query) }
-                    })
-                    .await;
-                let _ = this.update(cx, |s, _| s.polling = false);
+                let mut search = PrSearch::new(&query);
+                let fetched = loop {
+                    let (next, read) = cx
+                        .background_spawn({
+                            let github = github.clone();
+                            async move {
+                                let read = github.next_page(&mut search);
+                                (search, read)
+                            }
+                        })
+                        .await;
+                    search = next;
+                    if let Err(e) = read {
+                        break Err(e);
+                    }
+                    if search.is_done() {
+                        break Ok(search.into_list());
+                    }
+                    // The last page can be many seconds away on a broad query.
+                    let shown = search.items().to_vec();
+                    let _ = this.update(cx, |s, cx| {
+                        s.prs = shown;
+                        cx.notify();
+                    });
+                };
+                let _ = this.update(cx, |s, cx| {
+                    s.polling = false;
+                    cx.notify();
+                });
                 let plan = match fetched {
-                    Ok(list) => this.update(cx, |s, cx| s.apply_list(list, cx)).ok(),
+                    Ok(list) => this
+                        .update(cx, |s, cx| {
+                            s.last_polled = Some(SystemTime::now());
+                            s.apply_list(list, cx)
+                        })
+                        .ok(),
                     Err(e) => {
                         let _ = this.update(cx, |s, cx| {
                             s.poll_error = Some(e.to_string());
@@ -204,9 +250,15 @@ impl AppState {
                         s.pump(cx);
                     });
                 }
-                let Ok(secs) = this.update(cx, |s, _| s.settings.poll_interval_secs()) else {
+                let Ok((secs, pending)) = this.update(cx, |s, _| {
+                    let pending = std::mem::take(&mut s.refresh_pending);
+                    (s.settings.poll_interval_secs(), pending)
+                }) else {
                     return;
                 };
+                if pending {
+                    continue;
+                }
                 cx.background_executor()
                     .timer(Duration::from_secs(secs))
                     .await;
@@ -223,12 +275,39 @@ impl AppState {
         let plan = periscope_core::poll::plan_poll(&self.records, &list, &self.settings.repos);
         self.poll_error = None;
         self.prs = list.items;
-        for (key, head) in plan.enqueue {
-            self.queue.push_review(key, head, false);
-        }
+        self.queue_auto_reviews();
         self.pump(cx);
         cx.notify();
         plan.removed
+    }
+
+    /// Queues first-pass reviews of the listed PRs, newest first, keeping at
+    /// most `max_auto_reviews` of them waiting or running.
+    fn queue_auto_reviews(&mut self) {
+        use periscope_core::queue::JobState;
+        let listed = periscope_core::poll::FetchedList {
+            items: self.prs.clone(),
+            complete: false,
+        };
+        let plan = periscope_core::poll::plan_poll(&self.records, &listed, &self.settings.repos);
+        let room = self
+            .settings
+            .max_auto_reviews
+            .saturating_sub(self.queue.auto_reviews());
+        let fresh: Vec<_> = plan
+            .enqueue
+            .into_iter()
+            .filter(|(key, _)| {
+                !matches!(
+                    self.queue.state(key),
+                    Some(JobState::Waiting | JobState::Running)
+                )
+            })
+            .take(room)
+            .collect();
+        for (key, head) in fresh {
+            self.queue.push_review(key, head, false);
+        }
     }
 
     pub fn is_unconfigured(&self, key: &PrKey) -> bool {
@@ -499,10 +578,64 @@ impl AppState {
         self.settings = settings;
         if repoll {
             self.start(cx);
+        } else {
+            self.queue_auto_reviews();
+            self.pump(cx);
         }
         cx.refresh_windows();
         cx.notify();
         saved
+    }
+
+    /// Asks in Finder for the folder of a clone of `repo` (`owner/repo`) and
+    /// saves it as the repository's clone path.
+    pub fn pick_clone_path(&mut self, repo: String, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(t!("settings.pick_clone").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else {
+                return;
+            };
+            if let Some(path) = paths.into_iter().next() {
+                let _ = this.update(cx, |s, cx| s.set_clone_path(&repo, path, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// Saves `path` as the clone path of `repo` when its GitHub remote is `repo`.
+    pub fn set_clone_path(&mut self, repo: &str, path: PathBuf, cx: &mut Context<Self>) {
+        let found = crate::ui::settings_view::github_repo_of(&path);
+        if !found
+            .as_deref()
+            .is_some_and(|f| f.eq_ignore_ascii_case(repo))
+        {
+            self.clone_error = Some(
+                t!(
+                    "list.clone_mismatch",
+                    path = path.display(),
+                    repo = repo,
+                    found = found.unwrap_or_else(|| "-".into())
+                )
+                .to_string(),
+            );
+            cx.notify();
+            return;
+        }
+        self.clone_error = None;
+        let mut settings = self.settings.clone();
+        settings
+            .repos
+            .retain(|r| !r.repo.eq_ignore_ascii_case(repo));
+        settings.repos.push(periscope_core::settings::RepoSetting {
+            repo: repo.to_string(),
+            clone_path: path,
+        });
+        self.save_error = self.save_settings(settings, cx).err();
     }
 
     /// Swaps the GitHub client after the PAT changes and restarts polling.
@@ -550,6 +683,7 @@ impl AppState {
             let _ = this.update(cx, |s, cx| {
                 s.job_task = None;
                 s.apply_result(job, result, before);
+                s.queue_auto_reviews();
                 s.pump(cx);
                 cx.notify();
             });

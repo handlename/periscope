@@ -128,6 +128,13 @@ impl ReviewQueue {
             .is_some_and(|j| &j.key == key && j.kind == JobKind::Ask { question_id })
     }
 
+    /// Reviews the poller queued, waiting or running.
+    pub fn auto_reviews(&self) -> usize {
+        let auto = |j: &ReviewJob| matches!(j.kind, JobKind::Review { manual: false, .. });
+        self.waiting.iter().filter(|j| auto(j)).count()
+            + usize::from(self.running.as_ref().is_some_and(auto))
+    }
+
     /// The review state shown in the PR list.
     pub fn state(&self, key: &PrKey) -> Option<JobState> {
         let is_review = |j: &ReviewJob| &j.key == key && matches!(j.kind, JobKind::Review { .. });
@@ -342,5 +349,18 @@ mod tests {
     fn sample_note() -> crate::note::ReviewNote {
         let json: serde_json::Value = serde_json::from_str(crate::note::tests::SAMPLE).unwrap();
         crate::note::parse_note(&json).unwrap()
+    }
+
+    #[test]
+    fn auto_reviews_counts_poller_reviews_only() {
+        let mut q = ReviewQueue::new();
+        q.push_review(key(1), "a".into(), false);
+        q.push_review(key(2), "b".into(), false);
+        q.push_review(key(3), "c".into(), true);
+        q.push_ask(key(4), 1);
+        q.start_next();
+        assert_eq!(q.auto_reviews(), 2);
+        q.push_review(key(2), "b2".into(), true);
+        assert_eq!(q.auto_reviews(), 1);
     }
 }
