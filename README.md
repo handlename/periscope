@@ -76,7 +76,7 @@ Every build is a new ad-hoc signature, so after an update macOS asks again wheth
 |---|---|
 | ⌘K | Command palette |
 | ⌘, | Settings |
-| Esc | Close settings |
+| Esc | Close settings (clicking outside them does too) |
 | ↑ / ↓ | Previous / next PR |
 | ← / → | Previous / next diagram step |
 | ⌘R | Review the selected PR (first or again) |
@@ -128,7 +128,7 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope::OpenHelp` | | |
 | `periscope::Quit` | `cmd-q` | |
 
-`Panes` is the main window outside text fields; `Settings` is the settings screen. A binding without a context works everywhere.
+`Panes` is the main window outside text fields; `Settings` is the settings panel, which floats above the panes. A binding without a context works everywhere.
 
 Changing the query or the poll interval in Settings also refreshes the list right away.
 

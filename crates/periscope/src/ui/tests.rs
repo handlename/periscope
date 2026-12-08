@@ -4,7 +4,8 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 
 use gpui::{
-    AppContext, Bounds, Entity, Modifiers, Pixels, TestAppContext, VisualTestContext, px, size,
+    AppContext, Bounds, Entity, Modifiers, Pixels, TestAppContext, VisualTestContext, point, px,
+    size,
 };
 use gpui_component::Root;
 use gpui_component::diff::{DiffLineRange, DiffSide};
@@ -150,6 +151,34 @@ fn three_panes_render(cx: &mut TestAppContext) {
     for pane in ["pane-list", "pane-agents", "pane-note", "pane-pr"] {
         assert!(bounds(cx, pane.into()).is_some(), "{pane} is missing");
     }
+}
+
+#[gpui::test]
+fn settings_float_above_the_panes(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    cx.update(|window, cx| root.update(cx, |r, cx| r.open_settings(window, cx)));
+    let panel = bounds(cx, "settings-floating".into()).expect("floating settings");
+    assert!(bounds(cx, "settings-view".into()).is_some());
+    assert!(
+        bounds(cx, "pane-note".into()).is_some(),
+        "panes stay behind"
+    );
+    let window = bounds(cx, "pane-list".into()).unwrap();
+    assert!(panel.left() > window.left());
+
+    cx.simulate_click(panel.center(), Modifiers::default());
+    assert!(
+        bounds(cx, "settings-floating".into()).is_some(),
+        "a click inside keeps it"
+    );
+    cx.simulate_click(
+        point(window.left() + px(5.), window.top() + px(5.)),
+        Modifiers::default(),
+    );
+    assert!(
+        bounds(cx, "settings-floating".into()).is_none(),
+        "a click outside closes it"
+    );
 }
 
 #[gpui::test]
