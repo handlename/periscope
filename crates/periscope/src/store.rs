@@ -138,8 +138,12 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), StoreError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(io)?;
     }
+    // Unique per write: two saves of the same file must not rename each other's
+    // temporary file away.
+    static NEXT_TMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT_TMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut tmp_name = path.as_os_str().to_owned();
-    tmp_name.push(".tmp");
+    tmp_name.push(format!(".{}.{n}.tmp", std::process::id()));
     let tmp = PathBuf::from(tmp_name);
     let mut file = fs::File::create(&tmp).map_err(io)?;
     file.write_all(&bytes).map_err(io)?;
@@ -151,6 +155,22 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), StoreError> {
 mod tests {
     use super::*;
     use periscope_core::settings::Locale;
+
+    #[test]
+    fn concurrent_saves_do_not_share_a_temp_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path());
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    for _ in 0..50 {
+                        store.save_settings(&Settings::default()).unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(store.load_settings().unwrap(), Settings::default());
+    }
 
     #[test]
     fn save_load_atomic() {

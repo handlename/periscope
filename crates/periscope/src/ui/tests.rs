@@ -44,6 +44,12 @@ fn key(n: u64) -> PrKey {
     PrKey::new("acme", "app", n)
 }
 
+/// A store directory of its own: tests run in parallel and save settings and
+/// records. Kept after the test, like the files a real run leaves.
+fn test_dir() -> std::path::PathBuf {
+    tempfile::tempdir().unwrap().keep()
+}
+
 fn state() -> AppState {
     let mut records = HashMap::new();
     let mut prs = Vec::new();
@@ -73,8 +79,13 @@ fn state() -> AppState {
         git: None,
         path: OsString::new(),
     };
-    let dir = std::env::temp_dir().join("periscope-ui-tests");
-    let mut state = AppState::new(Settings::default(), records, Store::new(dir), tools, None);
+    let mut state = AppState::new(
+        Settings::default(),
+        records,
+        Store::new(test_dir()),
+        tools,
+        None,
+    );
     for pr in &prs {
         state.bodies.insert(
             pr.key.clone(),
@@ -204,7 +215,7 @@ fn severity_filter(cx: &mut TestAppContext) {
 /// so the runner and git are never called.
 fn state_with_github(url: String) -> AppState {
     let mut s = state();
-    let dir = std::env::temp_dir().join("periscope-ui-tests");
+    let dir = test_dir();
     let jobs = Jobs {
         github: GitHubClient::new(url, "t"),
         git: Git::new("git", OsString::new()),
