@@ -8,7 +8,7 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{ActiveTheme, Disableable, Sizable, h_flex, v_flex};
 use periscope_core::note::Severity;
-use periscope_core::pr::{PrSummary, ReviewerState};
+use periscope_core::pr::{CiState, PrKey, PrSummary, ReviewerState};
 use rust_i18n::t;
 use std::time::SystemTime;
 
@@ -341,16 +341,50 @@ impl PrListView {
             .when(selected, |d| d.bg(c(p.surface)))
             .hover(|d| d.bg(c(p.surface)))
             .cursor_pointer()
-            .on_click(move |_, _, cx| entity.update(cx, |s, cx| s.select(key.clone(), cx)))
+            .on_click({
+                let key = key.clone();
+                move |_, _, cx| entity.update(cx, |s, cx| s.select(key.clone(), cx))
+            })
             .child(
                 h_flex()
                     .justify_between()
                     .child(
-                        div()
+                        h_flex()
+                            .gap_2()
                             .font_family(cx.theme().mono_font_family.clone())
                             .text_size(px(11.))
                             .text_color(c(p.muted))
-                            .child(pr.key.to_string()),
+                            .child(pr.key.to_string())
+                            .children(pr.ci.map(|ci| ci_mark(ci, &key, p)))
+                            .when(pr.changed_files > 0, |el| {
+                                el.child(
+                                    h_flex()
+                                        .id(SharedString::from(format!("size-{}", key.file_stem())))
+                                        .debug_selector({
+                                            let stem = key.file_stem();
+                                            move || format!("size-{stem}")
+                                        })
+                                        .gap_1()
+                                        .tooltip({
+                                            let tip = t!("list.files", count = pr.changed_files)
+                                                .to_string();
+                                            move |window, cx| {
+                                                gpui_component::tooltip::Tooltip::new(tip.clone())
+                                                    .build(window, cx)
+                                            }
+                                        })
+                                        .child(
+                                            div()
+                                                .text_color(c(p.ok))
+                                                .child(format!("+{}", pr.additions)),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_color(c(p.severity[0].0))
+                                                .child(format!("−{}", pr.deletions)),
+                                        ),
+                                )
+                            }),
                     )
                     .child(badges),
             )
@@ -364,6 +398,24 @@ impl PrListView {
             .child(meta)
             .when(!pr.reviewers.is_empty(), |el| el.child(reviewers(pr, p)))
     }
+}
+
+fn ci_mark(ci: CiState, key: &PrKey, p: &Palette) -> impl IntoElement + use<> {
+    let (mark, color, label) = match ci {
+        CiState::Passed => ("✓", p.ok, t!("ci.passed")),
+        CiState::Failed => ("✗", p.severity[0].0, t!("ci.failed")),
+        CiState::Running => ("●", p.severity[1].0, t!("ci.running")),
+    };
+    let tip = label.to_string();
+    let stem = key.file_stem();
+    div()
+        .id(SharedString::from(format!("ci-{stem}")))
+        .debug_selector(move || format!("ci-{stem}"))
+        .tooltip(move |window, cx| {
+            gpui_component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+        })
+        .text_color(c(color))
+        .child(mark)
 }
 
 fn reviewers(pr: &PrSummary, p: &Palette) -> impl IntoElement + use<> {

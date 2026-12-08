@@ -55,6 +55,34 @@ pub struct PrSummary {
     pub updated_at: String,
     #[serde(default)]
     pub reviewers: Vec<Reviewer>,
+    #[serde(default)]
+    pub ci: Option<CiState>,
+    #[serde(default)]
+    pub additions: u32,
+    #[serde(default)]
+    pub deletions: u32,
+    #[serde(default)]
+    pub changed_files: u32,
+}
+
+/// The head commit's check rollup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CiState {
+    Passed,
+    Failed,
+    Running,
+}
+
+impl CiState {
+    /// GitHub's `StatusState`; a PR without checks has none.
+    pub fn from_rollup(state: &str) -> Option<Self> {
+        match state {
+            "SUCCESS" => Some(Self::Passed),
+            "FAILURE" | "ERROR" => Some(Self::Failed),
+            "PENDING" | "EXPECTED" => Some(Self::Running),
+            _ => None,
+        }
+    }
 }
 
 /// A requested reviewer or someone who reviewed, with where they stand.

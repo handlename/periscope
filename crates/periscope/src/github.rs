@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use periscope_core::diff::Side;
 use periscope_core::poll::FetchedList;
-use periscope_core::pr::{PrKey, PrSummary, reviewers};
+use periscope_core::pr::{CiState, PrKey, PrSummary, reviewers};
 use periscope_core::prompt::{CommitInfo, FileChange, PrMeta, PrStatus, ThreadExcerpt};
 use periscope_core::thread::ReviewComment;
 use serde::Serialize;
@@ -193,6 +193,8 @@ impl GitHubClient {
       } } }
       latestOpinionatedReviews(first: 20) { nodes { state author { login } } }
       latestReviews(first: 20) { nodes { state author { login } } }
+      additions deletions changedFiles
+      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
     } }
   }
 }";
@@ -646,7 +648,17 @@ fn pr_summary(node: &Value) -> Option<PrSummary> {
             &reviews(&node["latestOpinionatedReviews"]),
             &reviews(&node["latestReviews"]),
         ),
+        ci: node["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"]
+            .as_str()
+            .and_then(CiState::from_rollup),
+        additions: count(&node["additions"]),
+        deletions: count(&node["deletions"]),
+        changed_files: count(&node["changedFiles"]),
     })
+}
+
+fn count(v: &Value) -> u32 {
+    v.as_u64().unwrap_or(0) as u32
 }
 
 fn nodes(v: &Value) -> impl Iterator<Item = &Value> {
@@ -730,6 +742,11 @@ mod tests {
             json!({ "nodes": [{ "state": "APPROVED", "author": { "login": "bob" } }] });
         pr["latestReviews"] =
             json!({ "nodes": [{ "state": "COMMENTED", "author": { "login": "bob" } }] });
+        pr["additions"] = json!(12);
+        pr["deletions"] = json!(3);
+        pr["changedFiles"] = json!(2);
+        pr["commits"] =
+            json!({ "nodes": [{ "commit": { "statusCheckRollup": { "state": "ERROR" } } }] });
         let mut server = Server::new();
         server
             .mock("POST", "/graphql")

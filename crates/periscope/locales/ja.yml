@@ -18,6 +18,7 @@ job:
   done: 完了
   not_reviewed: 未レビュー
 list:
+  files: "%{count} ファイル変更"
   refreshing: 一覧を取得中…
   updated: "%{time} に更新"
   search: PR を検索
@@ -139,3 +140,7 @@ reviewer:
   commented: コメント済み
   changes_requested: 変更を要求
   approved: 承認済み
+ci:
+  passed: CI 成功
+  failed: CI 失敗
+  running: CI 実行中

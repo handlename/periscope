@@ -18,6 +18,7 @@ job:
   done: Done
   not_reviewed: Not reviewed
 list:
+  files: "%{count} files changed"
   refreshing: Refreshing the list…
   updated: "Updated at %{time}"
   search: Search PRs
@@ -139,3 +140,7 @@ reviewer:
   commented: Commented
   changes_requested: Changes requested
   approved: Approved
+ci:
+  passed: CI passed
+  failed: CI failed
+  running: CI running

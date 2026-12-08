@@ -72,6 +72,10 @@ mod tests {
             author: "dev".into(),
             updated_at: "2026-12-08T00:00:00Z".into(),
             reviewers: vec![],
+            ci: None,
+            additions: 0,
+            deletions: 0,
+            changed_files: 0,
         }
     }
 
