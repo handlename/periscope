@@ -78,3 +78,39 @@ Code, documentation, ADRs, and UI copy in periscope use the terms in these table
 | Worktree present | `worktree_present` | — | — | Whether the worktree has been created and not yet removed |
 | Last error | `last_error` | — | — | Why the latest job failed. Cleared on success |
 | AppState | `AppState` | — | — | The single GPUI entity that holds app state; the only writer of stored data |
+
+## Screen anatomy
+
+The names for the parts of the main window. Each number in the figure matches a row below. The figure shows demo data, the light theme and the Diff tab of the PR pane.
+
+![The main window of periscope, with the parts numbered](doc/images/screen-anatomy.png)
+
+The figure was taken from a debug build with one-off tooling and is not generated from the repository, so a part that moves keeps its old place in the figure until it is redrawn. Parts that appear only in some states are not in it: the session log and the question box in the note pane, the draft editor in the diff, the review form, and the Settings view.
+
+| # | Term | Identifier | UI label (en) | UI label (ja) | Definition |
+|---|---|---|---|---|---|
+| 1 | PR list | `PrListView` | — | — | The left pane: every PR the query found, grouped |
+| 2 | List filter | `PrListView::query` | Search PRs | PR を検索 | Narrows the list by PR key, title or author. It never changes the query |
+| 3 | Poll status | `poll-status` | Updated at … / Refresh list | … に更新 / 一覧を再取得 | When the list was last fetched, and the button that polls now (⇧⌘R) |
+| 4 | Group | `grouped` | — | — | A heading over PRs whose review notes share a `group`. PRs without a note are under "Other" |
+| 5 | PR row | `pr-row-{stem}` | — | — | One PR in the list. Selecting it opens the note pane and the PR pane |
+| 6 | Severity badge | — | must 1 / should 1 | must 1 / should 1 | How many must and should review points the note has |
+| 7 | CI status | `CiState`, `ci-{stem}` | ✓ / ✗ / ● | ✓ / ✗ / ● | The check rollup of the head commit: passed, failed or running |
+| 8 | Row status | `age-{stem}`, `ReviewDisplay` | 3h ago · Done · Re-review | 3 時間前 · 完了 · 再レビュー | How long ago the PR was updated, the first-pass review's job state, and the button that starts a review or a re-review |
+| 9 | Reviewer | `Reviewer`, `ReviewerState` | ○ / ✎ / ± / ✓ | ○ / ✎ / ± / ✓ | A requested reviewer or someone who reviewed: review requested, commented, changes requested, approved |
+| 10 | Draft | `is_draft` | Draft | ドラフト | A draft PR. Its title is muted |
+| 11 | Clone path not set | `unconfigured` | Clone path not set / Set clone path… | クローン先未設定 / クローン先を設定… | A PR whose repository has no clone path, with the button that picks one in Finder |
+| 12 | Note pane | `NotePane` | — | — | The middle pane: the review note of the selected PR |
+| 13 | Facts | `NotePane::facts` | Author / Base / Files / head / CI / Review state / Effort | 作成者 / ベース / ファイル / head / CI / レビュー状態 / 工数 | One line of facts about the PR and its note |
+| 14 | Summary | `ReviewNote::summary`, `key_changes` | Summary | 概要 | What the PR does, then its key changes as a list. Rendered as Markdown |
+| 15 | Focus | `ReviewNote::focus` | Focus | 注目点 | What a reviewer should check first |
+| 16 | Severity filter | `NotePane::filters` | must / should / question / nit | must / should / question / nit | Shows or hides the review points of each severity |
+| 17 | Review point | `ReviewPoint` | — | — | One finding: severity, title, location, detail |
+| 18 | Code excerpt | `CodeExcerpt` | — | — | The lines a review point is about, with the line it points at highlighted |
+| 19 | PR pane | `PrPane` | — | — | The right pane: the PR on GitHub. Hidden and shown with ⌘\\ |
+| 20 | Stack line | `PrPane::stack_line`, `PrStack` | Stacked on | この PR の土台: | The open PRs this one is stacked on and that are stacked on it. Each opens in the app |
+| 21 | Tabs | `PrTab` | Description / Diff / Comments | 説明 / 差分 / コメント | The PR's description, diff and comment threads (⌘1 / ⌘2 / ⌘3) |
+| 22 | Submit review | `ReviewSubmission` | Submit review (N) | レビューを送信 (N) | Opens the review form; N is the number of draft comments |
+| 23 | Diff view | `diff` | — | — | The PR's diff, file by file. A draft comment starts from the "+" on a line |
+| 24 | File list | — | Hide file list | ファイル一覧を隠す | The changed files with their added and removed lines; selecting one scrolls the diff to it |
+| 25 | Window buttons | `RootView` | Hide PR pane / Settings | PR ペインを隠す / 設定 | Toggles the PR pane and opens the Settings view |
