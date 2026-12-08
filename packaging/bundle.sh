@@ -22,6 +22,18 @@ cp target/release/periscope "$app/Contents/MacOS/periscope"
 sed "s/__VERSION__/$version/g" packaging/Info.plist > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist" >/dev/null
 
+# packaging/icon/periscope-1024.png is rendered from periscope.svg; see
+# packaging/icon/README.md.
+iconset=$(mktemp -d)/periscope.iconset
+mkdir -p "$iconset" "$app/Contents/Resources"
+for size in 16 32 128 256 512; do
+  sips -z $size $size packaging/icon/periscope-1024.png --out "$iconset/icon_${size}x${size}.png" >/dev/null
+  double=$((size * 2))
+  sips -z $double $double packaging/icon/periscope-1024.png --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$iconset" -o "$app/Contents/Resources/periscope.icns"
+rm -rf "$(dirname "$iconset")"
+
 codesign --force --deep -s - "$app"
 codesign --verify --deep --strict "$app"
 
