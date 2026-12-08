@@ -1,2 +1,65 @@
 # PeRiscope
 
+A macOS app that helps you review GitHub pull requests. It polls a search query, has Claude Code write a first-pass review note for each new head, and lets you read the diff, write draft comments, submit reviews, reply to threads and ask Claude Code questions about the PR.
+
+Claude Code only reads a worktree of the PR. It cannot run commands, edit files or reach GitHub (see [doc/adr](doc/adr)). Terms follow [GLOSSARY.md](GLOSSARY.md).
+
+## Requirements
+
+- macOS 14 or later on Apple silicon
+- [Claude Code](https://docs.claude.com/en/docs/claude-code) (`claude`), signed in
+- `git`
+- A GitHub personal access token that can read the repositories in your query, and write pull request reviews and comments if you submit them from periscope
+- A local clone of each repository you want reviewed
+
+## Install
+
+1. Download `periscope-{version}-aarch64-apple-darwin.zip` from [Releases](https://github.com/handlename/periscope/releases) and unzip it.
+2. Move `Periscope.app` to `/Applications`.
+3. The app is signed ad hoc, not notarized, so Gatekeeper blocks the first launch. Either remove the quarantine attribute:
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Periscope.app
+   ```
+
+   or open the app once, then allow it in **System Settings > Privacy & Security**.
+
+## First run
+
+Open **Settings** (⌘,) and fill in:
+
+- **Personal access token**: stored in the macOS Keychain (service `periscope`).
+- **Query**: a GitHub search query, for example `is:open review-requested:@me`. `is:pr` is added for you.
+- **Review prompt**: extra instructions for the first-pass review (optional).
+- **Poll interval**: in seconds, 60 or more (default 300).
+- **Repositories and clone paths**: for each repository, the path of its local clone. PRs from a repository without a clone path are listed as "Clone path not set" and are not reviewed.
+- **Language**: English or Japanese. Review notes and answers are written in this language.
+
+Every build is a new ad-hoc signature, so after an update macOS asks again whether Periscope may read its Keychain item. Choose **Always Allow**.
+
+## How periscope finds `claude` and `git`
+
+An app opened from Finder does not get your shell's `PATH`. periscope looks for each tool in this order:
+
+1. `PERISCOPE_CLAUDE_BIN` / `PERISCOPE_GIT_BIN`, when set
+2. The `PATH` of your interactive login shell (`$SHELL -l -i -c`)
+3. `~/.local/bin`, `/opt/homebrew/bin`, `~/.nix-profile/bin`, `/usr/local/bin`
+
+The resolved paths are shown at the bottom of Settings.
+
+## Data
+
+Settings, review notes and question history are stored as JSON under `~/Library/Application Support/periscope`. Worktrees for reviews are created there too, and removed once GitHub reports the PR as closed.
+
+## Development
+
+Tools are pinned in `mise.toml`.
+
+```sh
+mise run ci       # fmt-check, clippy and tests
+mise run bundle   # dist/Periscope.app and dist/periscope-{version}-aarch64-apple-darwin.zip
+```
+
+`PERISCOPE_GITHUB_TOKEN` overrides the Keychain token, for running a development build without touching the Keychain.
+
+Releases are made with [tagpr](https://github.com/Songmu/tagpr): merging the release pull request tags the version, and the workflow uploads the zip to the release.
