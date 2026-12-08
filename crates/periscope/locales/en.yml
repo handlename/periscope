@@ -123,6 +123,12 @@ root:
   hide_pr: Hide PR pane
   show_pr: Show PR pane
 settings:
+  usage_limit: Pause automatic reviews at
+  five_hour: 5-hour usage
+  seven_day: Weekly usage
+  usage_off: "off"
+  usage_limit_hint: "Percent of your Claude plan's 5-hour and 7-day limits, as Claude Code last reported them. Leave blank to never pause. Manual reviews and questions still run."
+  bad_usage_limit: A usage limit must be blank or a percentage from 1 to 100.
   editor: Editor command
   editor_hint: 'Run with the worktree path as its last argument, without a shell. Examples: code, cursor, zed, open -a Xcode, open -a "Visual Studio Code"'
   title: Settings
@@ -216,3 +222,8 @@ cmd:
 palette:
   placeholder: "Type a command, or # to find a PR"
   pr_placeholder: "Find a PR by number, title or repository"
+status:
+  five_hour: 5h
+  seven_day: 7d
+  paused_five_hour: "Automatic reviews paused: 5-hour usage %{percent}% ≥ %{limit}%. Manual reviews still run."
+  paused_seven_day: "Automatic reviews paused: weekly usage %{percent}% ≥ %{limit}%. Manual reviews still run."

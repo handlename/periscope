@@ -13,6 +13,7 @@ use periscope_core::queue::{JobKind, ReviewJob, ReviewQueue};
 use periscope_core::record::{PrRecord, Question, utc_timestamp};
 use periscope_core::settings::Settings;
 use periscope_core::thread::{CommentThread, build_threads, quote_reply};
+use periscope_core::usage::{Quota, Tripped, latest_quota};
 use rust_i18n::t;
 
 use crate::claude::ClaudeCodeRunner;
@@ -86,6 +87,8 @@ pub struct AppState {
     pub editor_error: Option<String>,
     /// Entries of keymap.json that could not be used.
     pub keymap_errors: Vec<String>,
+    /// The plan usage Claude Code reported last.
+    pub quota: Quota,
     /// Stacks of the PRs whose body was loaded.
     pub stacks: HashMap<PrKey, PrStack>,
     /// PRs opened from a stack that the query does not list.
@@ -140,6 +143,7 @@ impl AppState {
             save_error: None,
             editor_error: None,
             keymap_errors: Vec::new(),
+            quota: store.load_quota(),
             clone_error: None,
             stacks: HashMap::new(),
             opened: Vec::new(),
@@ -308,6 +312,10 @@ impl AppState {
             complete: false,
         };
         let plan = periscope_core::poll::plan_poll(&self.records, &listed, &self.settings.repos);
+        if self.auto_paused().is_some() {
+            self.queue.drop_waiting_auto();
+            return;
+        }
         let room = self
             .settings
             .max_auto_reviews
@@ -326,6 +334,18 @@ impl AppState {
         for (key, head) in fresh {
             self.queue.push_review(key, head, false);
         }
+    }
+
+    /// The usage limit that keeps the poller from starting reviews, if any.
+    pub fn auto_paused(&self) -> Option<Tripped> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        self.quota.tripped(
+            self.settings.pause_at_five_hour,
+            self.settings.pause_at_seven_day,
+            now,
+        )
     }
 
     pub fn is_unconfigured(&self, key: &PrKey) -> bool {
@@ -751,11 +771,28 @@ impl AppState {
         let settings = self.settings.clone();
         self.job_task = Some(cx.spawn(async move |this, cx| {
             let run_job = job.clone();
-            let result = cx
-                .background_spawn(async move { jobs.run(&run_job, &settings, &record) })
+            let (result, quota) = cx
+                .background_spawn(async move {
+                    let result = jobs.run(&run_job, &settings, &record);
+                    let quota = match run_job.kind {
+                        JobKind::Review { .. } | JobKind::Ask { .. } => jobs
+                            .store
+                            .latest_log(&run_job.key)
+                            .and_then(|p| std::fs::read_to_string(p).ok())
+                            .and_then(|log| latest_quota(&log)),
+                        JobKind::RemoveWorktree => None,
+                    };
+                    (result, quota)
+                })
                 .await;
             let _ = this.update(cx, |s, cx| {
                 s.job_task = None;
+                if let Some(quota) = quota {
+                    s.quota = quota;
+                    if let Err(e) = s.store.save_quota(&quota) {
+                        s.save_error = Some(e.to_string());
+                    }
+                }
                 s.apply_result(job, result, before);
                 s.mark_selected_seen();
                 s.queue_auto_reviews();

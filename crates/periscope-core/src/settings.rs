@@ -26,6 +26,11 @@ pub struct Settings {
     /// The command that opens a worktree; the worktree's path is added as its
     /// last argument.
     pub editor: String,
+    /// Automatic reviews pause while the plan's 5-hour usage is at or over
+    /// this percentage; `None` never pauses.
+    pub pause_at_five_hour: Option<u8>,
+    /// The same for the 7-day (weekly) usage.
+    pub pause_at_seven_day: Option<u8>,
 }
 
 impl Default for Settings {
@@ -39,7 +44,22 @@ impl Default for Settings {
             max_auto_reviews: DEFAULT_MAX_AUTO_REVIEWS,
             agent_pane: true,
             editor: "code".into(),
+            pause_at_five_hour: None,
+            pause_at_seven_day: None,
         }
+    }
+}
+
+/// A usage limit as typed in Settings: blank is `Some(None)` (off), a
+/// percentage from 1 to 100 is `Some(Some(n))`, anything else `None`.
+pub fn parse_usage_limit(text: &str) -> Option<Option<u8>> {
+    let text = text.trim().trim_end_matches('%').trim();
+    if text.is_empty() {
+        return Some(None);
+    }
+    match text.parse::<u8>() {
+        Ok(n @ 1..=100) => Some(Some(n)),
+        _ => None,
     }
 }
 
@@ -114,6 +134,17 @@ impl Locale {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn usage_limits_are_blank_or_a_percentage() {
+        assert_eq!(parse_usage_limit(" "), Some(None));
+        assert_eq!(parse_usage_limit("80"), Some(Some(80)));
+        assert_eq!(parse_usage_limit("80 %"), Some(Some(80)));
+        assert_eq!(parse_usage_limit("100"), Some(Some(100)));
+        assert_eq!(parse_usage_limit("0"), None);
+        assert_eq!(parse_usage_limit("101"), None);
+        assert_eq!(parse_usage_limit("lots"), None);
+    }
+
     #[test]
     fn editor_commands_split_without_a_shell() {
         use super::editor_command;
