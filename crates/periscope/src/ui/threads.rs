@@ -16,6 +16,7 @@ use rust_i18n::t;
 use crate::app_state::{AppState, ReplyTarget, ThreadsBody};
 use crate::github::{Reaction, ReactionTarget};
 use crate::theme::{Palette, c, palette};
+use crate::ui::details;
 
 const REACTIONS: [(Reaction, &str); 4] = [
     (Reaction::ThumbsUp, "👍"),
@@ -43,6 +44,8 @@ pub struct ThreadsView {
     state: Entity<AppState>,
     pub input: Entity<TextareaState>,
     pub replying: Option<ReplyTarget>,
+    /// Folded sections of comments the user opened or closed.
+    details: details::Toggled,
 }
 
 impl ThreadsView {
@@ -57,6 +60,7 @@ impl ThreadsView {
             state,
             input,
             replying: None,
+            details: details::Toggled::new(),
         }
     }
 
@@ -141,12 +145,18 @@ fn target_id(target: &ReplyTarget) -> String {
     }
 }
 
+struct Folding<'a> {
+    toggled: &'a details::Toggled,
+    on_toggle: &'a details::OnToggle,
+}
+
 fn comment_view(
     id: u64,
     author: &str,
     created_at: &str,
     body: &str,
     reactions: AnyElement,
+    folding: &Folding,
     p: &'static Palette,
 ) -> impl IntoElement {
     v_flex()
@@ -164,14 +174,18 @@ fn comment_view(
                 )
                 .child(div().text_color(c(p.muted)).child(created_at.to_string())),
         )
-        .child(
-            TextView::markdown(
-                SharedString::from(format!("comment-{id}")),
-                body.to_string(),
-            )
-            .image_source(crate::images::source)
-            .selectable(true),
-        )
+        .child(details::render(
+            &format!("comment-{id}"),
+            body,
+            folding.toggled,
+            folding.on_toggle,
+            &|id, text| {
+                TextView::markdown(SharedString::from(id), text)
+                    .image_source(crate::images::source)
+                    .selectable(true)
+            },
+            p,
+        ))
         .child(reactions)
 }
 
@@ -210,6 +224,19 @@ fn section(title: String, p: &Palette) -> impl IntoElement {
 impl Render for ThreadsView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
+        let view = cx.entity().downgrade();
+        let on_toggle: details::OnToggle = std::rc::Rc::new(move |id, cx| {
+            view.update(cx, |this, cx| {
+                details::flip(&mut this.details, id);
+                cx.notify();
+            })
+            .ok();
+        });
+        let toggled = self.details.clone();
+        let folding = Folding {
+            toggled: &toggled,
+            on_toggle: &on_toggle,
+        };
         let root = v_flex()
             .id("threads")
             .debug_selector(|| "threads".into())
@@ -310,6 +337,7 @@ impl Render for ThreadsView {
                         ReactionTarget::ReviewComment(comment.id),
                         &state_entity,
                     ),
+                    &folding,
                     p,
                 ));
             }
@@ -342,6 +370,7 @@ impl Render for ThreadsView {
                         &comment.created_at,
                         &comment.body,
                         reaction_row(&key, ReactionTarget::IssueComment(id), &state_entity),
+                        &folding,
                         p,
                     ))
                     .child(self.reply_box(ReplyTarget::Issue(comment.clone()), cx))

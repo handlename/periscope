@@ -105,6 +105,7 @@ note:
   rereview: "PR #%{n} を再レビュー"
   footer: ノートは Claude Code が差分から書いたものです。指摘は検討の起点とし、判断はご自身で行ってください。
 pr:
+  details: 詳細
   open_editor: エディタで開く
   comments: コメント
   stacked_on: "この PR の土台:"

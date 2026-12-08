@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -23,9 +24,9 @@ use rust_i18n::t;
 use crate::app_state::{AppState, Draft, PrBody};
 use crate::github::DraftComment;
 use crate::theme::{Palette, c, palette};
-use crate::ui::diff_view;
 use crate::ui::review_form::ReviewForm;
 use crate::ui::threads::ThreadsView;
+use crate::ui::{details, diff_view};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrTab {
@@ -43,6 +44,8 @@ pub struct PrPane {
     pub editor: Option<DraftEditor>,
     pub review_form: Option<Entity<ReviewForm>>,
     pub threads: Entity<ThreadsView>,
+    /// Folded sections of descriptions the user opened or closed.
+    details: details::Toggled,
     _form_subscription: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
@@ -112,6 +115,7 @@ impl PrPane {
             review_form: None,
             _form_subscription: None,
             threads,
+            details: details::Toggled::new(),
             _subscriptions: subscriptions,
         }
     }
@@ -533,18 +537,33 @@ impl Render for PrPane {
                     .size_full()
                     .overflow_y_scrollbar()
                     .p_4()
-                    .child(
-                        TextView::markdown(
-                            SharedString::from(format!("md-{}", key.file_stem())),
-                            if meta.body.trim().is_empty() {
-                                t!("pr.no_description").to_string()
-                            } else {
-                                meta.body.clone()
+                    .child({
+                        let pane = cx.entity().downgrade();
+                        let on_toggle: details::OnToggle = Rc::new(move |id, cx| {
+                            pane.update(cx, |this, cx| {
+                                details::flip(&mut this.details, id);
+                                cx.notify();
+                            })
+                            .ok();
+                        });
+                        let body = if meta.body.trim().is_empty() {
+                            t!("pr.no_description").to_string()
+                        } else {
+                            meta.body.clone()
+                        };
+                        details::render(
+                            &format!("md-{}", key.file_stem()),
+                            &body,
+                            &self.details,
+                            &on_toggle,
+                            &|id, text| {
+                                TextView::markdown(SharedString::from(id), text)
+                                    .image_source(crate::images::source)
+                                    .selectable(true)
                             },
+                            p,
                         )
-                        .image_source(crate::images::source)
-                        .selectable(true),
-                    )
+                    })
                     .into_any_element(),
                 PrTab::Diff => {
                     let diff = self
