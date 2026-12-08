@@ -1,0 +1,179 @@
+//! The command palette (cmd-k): every command with its shortcut, or, after
+//! `#`, the PRs in the list.
+
+use std::rc::Rc;
+
+use gpui::{
+    Action, AppContext, Context, DismissEvent, Entity, EventEmitter, InteractiveElement,
+    IntoElement, ParentElement, Render, Styled, Window, div, px,
+};
+use gpui_component::command::{Command, CommandItem, CommandState};
+use rust_i18n::t;
+
+use crate::app_state::AppState;
+use crate::theme::{c, palette};
+use crate::ui::root::*;
+
+/// How well `query` matches `text` as a subsequence, ignoring case and the
+/// spaces in `query`; `None` when it does not. Runs of consecutive letters and
+/// matches at the start of a word count more.
+pub fn fuzzy_score(query: &str, text: &str) -> Option<i32> {
+    let text: Vec<char> = text.to_lowercase().chars().collect();
+    let mut score = 0;
+    let mut from = 0;
+    let mut prev: Option<usize> = None;
+    for q in query.to_lowercase().chars().filter(|c| !c.is_whitespace()) {
+        let i = (from..text.len()).find(|&i| text[i] == q)?;
+        score += 1;
+        if prev.is_some_and(|p| p + 1 == i) {
+            score += 4;
+        }
+        if i == 0 || !text[i - 1].is_alphanumeric() {
+            score += 3;
+        }
+        prev = Some(i);
+        from = i + 1;
+    }
+    Some(score)
+}
+
+/// The indexes of `texts` that match `query`, best first.
+/// An empty query keeps the order of `texts`.
+pub fn rank<'a>(query: &str, texts: impl IntoIterator<Item = &'a str>) -> Vec<usize> {
+    if query.trim().is_empty() {
+        return texts.into_iter().enumerate().map(|(i, _)| i).collect();
+    }
+    let mut scored: Vec<(i32, usize, usize)> = texts
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, t)| fuzzy_score(query, t).map(|s| (s, t.len(), i)))
+        .collect();
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    scored.into_iter().map(|(_, _, i)| i).collect()
+}
+
+/// The palette's commands: a label and the action it dispatches.
+pub fn commands() -> Vec<(String, Box<dyn Action>)> {
+    vec![
+        (t!("cmd.settings").into(), Box::new(OpenSettings)),
+        (t!("cmd.prev_pr").into(), Box::new(SelectPrevPr)),
+        (t!("cmd.next_pr").into(), Box::new(SelectNextPr)),
+        (t!("cmd.review").into(), Box::new(Rereview)),
+        (t!("cmd.refresh").into(), Box::new(RefreshList)),
+        (t!("cmd.open_editor").into(), Box::new(OpenInEditor)),
+        (t!("cmd.open_github").into(), Box::new(OpenOnGitHub)),
+        (t!("cmd.open_review").into(), Box::new(OpenReviewForm)),
+        (t!("cmd.description").into(), Box::new(ShowDescription)),
+        (t!("cmd.diff").into(), Box::new(ShowDiff)),
+        (t!("cmd.comments").into(), Box::new(ShowComments)),
+        (t!("cmd.toggle_files").into(), Box::new(ToggleFileTree)),
+        (t!("cmd.prev_step").into(), Box::new(PrevStep)),
+        (t!("cmd.next_step").into(), Box::new(NextStep)),
+        (t!("cmd.toggle_pr").into(), Box::new(ToggleRightPane)),
+        (t!("cmd.toggle_agents").into(), Box::new(ToggleAgentPane)),
+        (t!("cmd.quit").into(), Box::new(Quit)),
+    ]
+}
+
+pub struct CommandPalette {
+    state: Entity<AppState>,
+    command: Entity<CommandState>,
+}
+
+impl EventEmitter<DismissEvent> for CommandPalette {}
+
+impl CommandPalette {
+    pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let command = cx.new(|cx| CommandState::new(window, cx));
+        command.update(cx, |c, cx| c.focus(window, cx));
+        cx.observe(&command, |_, _, cx| cx.notify()).detach();
+        Self { state, command }
+    }
+}
+
+impl Render for CommandPalette {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = palette(cx);
+        let query = self.command.read(cx).query(cx).to_string();
+        let dismiss = {
+            let this = cx.entity().downgrade();
+            move |cx: &mut gpui::App| {
+                this.update(cx, |_, cx| cx.emit(DismissEvent)).ok();
+            }
+        };
+        let mut palette_view = Command::new(&self.command)
+            .filterable(false)
+            .bordered(false)
+            .max_h(px(420.))
+            .on_cancel({
+                let dismiss = dismiss.clone();
+                move |_, cx| dismiss(cx)
+            });
+        if let Some(pr_query) = query.strip_prefix('#') {
+            let state = self.state.read(cx);
+            let texts: Vec<String> = state
+                .prs
+                .iter()
+                .map(|pr| format!("{} {} {}", pr.key.number, pr.title, pr.key))
+                .collect();
+            let order = rank(pr_query, texts.iter().map(String::as_str));
+            let keys: Rc<Vec<_>> =
+                Rc::new(order.iter().map(|&i| state.prs[i].key.clone()).collect());
+            palette_view = palette_view
+                .placeholder(t!("palette.pr_placeholder").to_string())
+                .items(order.iter().map(|&i| {
+                    let pr = &state.prs[i];
+                    CommandItem::new().label(format!(
+                        "#{}  {}  ·  {}/{}",
+                        pr.key.number, pr.title, pr.key.owner, pr.key.repo
+                    ))
+                }))
+                .on_confirm({
+                    let state = self.state.clone();
+                    let dismiss = dismiss.clone();
+                    move |ix, _, cx| {
+                        if let Some(key) = keys.get(ix.row).cloned() {
+                            state.update(cx, |s, cx| s.select(key, cx));
+                        }
+                        dismiss(cx)
+                    }
+                });
+        } else {
+            let commands = commands();
+            let order = rank(&query, commands.iter().map(|(l, _)| l.as_str()));
+            let mut commands: Vec<_> = commands.into_iter().map(Some).collect();
+            palette_view = palette_view
+                .placeholder(t!("palette.placeholder").to_string())
+                .items(order.into_iter().filter_map(|i| {
+                    let (label, action) = commands[i].take()?;
+                    Some(CommandItem::new().label(label).action(action))
+                }))
+                .on_confirm(move |_, _, cx| dismiss(cx));
+        }
+        div()
+            .debug_selector(|| "command-palette".into())
+            .w(px(560.))
+            .bg(c(p.bg))
+            .border_1()
+            .border_color(c(p.line))
+            .rounded_lg()
+            .shadow_lg()
+            .overflow_hidden()
+            .child(palette_view)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn subsequences_match_and_word_starts_rank_first() {
+        assert!(fuzzy_score("opgh", "Open on GitHub").is_some());
+        assert!(fuzzy_score("xyz", "Open on GitHub").is_none());
+        let texts = ["Show diff", "Toggle file list", "Diff"];
+        assert_eq!(rank("dif", texts), vec![2, 0]);
+        assert_eq!(rank("", texts), vec![0, 1, 2]);
+        assert_eq!(rank("tfl", texts), vec![1]);
+    }
+}

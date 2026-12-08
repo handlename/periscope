@@ -1,8 +1,8 @@
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AppContext, Bounds, Context, DispatchPhase, Entity, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, MouseDownEvent, ParentElement, Pixels, Render, Styled, Subscription, Window,
-    actions, canvas, div, px,
+    AppContext, Bounds, Context, DismissEvent, DispatchPhase, Entity, FocusHandle, Focusable,
+    InteractiveElement, IntoElement, MouseDownEvent, ParentElement, Pixels, Render, Styled,
+    Subscription, Window, actions, canvas, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::resizable::{ResizableState, h_resizable, resizable_panel};
@@ -13,6 +13,7 @@ use crate::app_state::AppState;
 use crate::theme::{c, palette};
 use crate::ui::agent_pane::AgentPane;
 use crate::ui::note_pane::NotePane;
+use crate::ui::palette::CommandPalette;
 use crate::ui::pr_list::{PrListView, grouped};
 use crate::ui::pr_pane::{PrPane, PrTab};
 use crate::ui::settings_view::SettingsView;
@@ -35,6 +36,10 @@ actions!(
         NextStep,
         CloseSettings,
         Quit,
+        ToggleCommandPalette,
+        OpenOnGitHub,
+        OpenReviewForm,
+        ToggleFileTree,
     ]
 );
 
@@ -48,6 +53,8 @@ pub fn set_menus(cx: &mut gpui::App) {
             MenuItem::action(t!("menu.quit").to_string(), Quit),
         ]),
         Menu::new(t!("menu.view").to_string()).items([
+            MenuItem::action(t!("menu.palette").to_string(), ToggleCommandPalette),
+            MenuItem::separator(),
             MenuItem::action(t!("menu.toggle_agents").to_string(), ToggleAgentPane),
             MenuItem::action(t!("menu.toggle_pr").to_string(), ToggleRightPane),
             MenuItem::action(t!("pr.description").to_string(), ShowDescription),
@@ -108,8 +115,10 @@ pub struct RootView {
     pub settings: Option<Entity<SettingsView>>,
     pub right_open: bool,
     pub panes: Entity<ResizableState>,
+    pub palette: Option<Entity<CommandPalette>>,
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
+    _palette_subscription: Option<Subscription>,
 }
 
 impl RootView {
@@ -130,9 +139,29 @@ impl RootView {
             settings: None,
             right_open: true,
             panes: cx.new(|_| ResizableState::default()),
+            palette: None,
             focus,
             _subscriptions: subscriptions,
+            _palette_subscription: None,
         }
+    }
+
+    pub fn toggle_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.palette.take().is_some() {
+            window.focus(&self.focus, cx);
+        } else {
+            let palette = cx.new(|cx| CommandPalette::new(self.state.clone(), window, cx));
+            self._palette_subscription =
+                Some(
+                    cx.subscribe_in(&palette, window, |this, _, _: &DismissEvent, window, cx| {
+                        this.palette = None;
+                        window.focus(&this.focus, cx);
+                        cx.notify();
+                    }),
+                );
+            self.palette = Some(palette);
+        }
+        cx.notify();
     }
 
     pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -402,7 +431,47 @@ impl Render for RootView {
             .on_action(cx.listener(|this, _: &NextStep, _, cx| {
                 this.note.update(cx, |n, cx| n.step_by(1, cx))
             }))
+            .on_action(cx.listener(|this, _: &ToggleCommandPalette, window, cx| {
+                this.toggle_palette(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &OpenOnGitHub, _, cx| {
+                if let Some(key) = &this.state.read(cx).selected {
+                    cx.open_url(&format!(
+                        "https://github.com/{}/pull/{}",
+                        key.repo_full_name(),
+                        key.number
+                    ));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &OpenReviewForm, window, cx| {
+                this.pr_pane
+                    .update(cx, |p, cx| p.open_review_form(window, cx))
+            }))
+            .on_action(cx.listener(|this, _: &ToggleFileTree, _, cx| {
+                this.pr_pane.update(cx, |p, cx| p.toggle_files(cx))
+            }))
             .child(toolbar)
             .child(div().flex_1().min_h_0().child(body))
+            .when_some(self.palette.clone(), |el, palette| {
+                el.child(
+                    div()
+                        .absolute()
+                        .top(px(48.))
+                        .left_0()
+                        .right_0()
+                        .flex()
+                        .justify_center()
+                        .child(
+                            div()
+                                .occlude()
+                                .on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                                    if this.palette.is_some() {
+                                        this.toggle_palette(window, cx)
+                                    }
+                                }))
+                                .child(palette),
+                        ),
+                )
+            })
     }
 }

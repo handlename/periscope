@@ -220,6 +220,11 @@ impl PrPane {
         )
     }
 
+    pub fn toggle_files(&mut self, cx: &mut Context<Self>) {
+        self.show_files = !self.show_files;
+        cx.notify();
+    }
+
     pub fn open_review_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = self.state.read(cx).selected.clone() else {
             return;
