@@ -4,6 +4,7 @@ diagram:
 diff:
   no_patch: 差分なし
 facts:
+  files: ファイル
   author: 作成者
   base: ベース
   effort: 工数

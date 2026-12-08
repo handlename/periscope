@@ -4,6 +4,7 @@ diagram:
 diff:
   no_patch: no diff
 facts:
+  files: Files
   author: Author
   base: Base
   effort: Effort
