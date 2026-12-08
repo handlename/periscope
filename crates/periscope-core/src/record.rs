@@ -63,6 +63,37 @@ impl PrRecord {
     pub fn next_question_id(&self) -> u64 {
         self.questions.iter().map(|q| q.id + 1).max().unwrap_or(1)
     }
+
+    /// Questions with neither an answer nor an error: they were waiting or
+    /// running when the app quit.
+    pub fn pending_questions(&self) -> Vec<u64> {
+        self.questions
+            .iter()
+            .filter(|q| q.answer.is_none() && q.error.is_none())
+            .map(|q| q.id)
+            .collect()
+    }
+}
+
+/// `secs` since the Unix epoch as `YYYY-MM-DDTHH:MM:SSZ` (Hinnant's civil_from_days).
+pub fn utc_timestamp(secs: u64) -> String {
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +123,29 @@ mod tests {
             answer: Some("Because **writers** are rare.".into()),
             error: None,
         }
+    }
+
+    #[test]
+    fn utc_timestamps() {
+        assert_eq!(utc_timestamp(0), "1970-01-01T00:00:00Z");
+        assert_eq!(utc_timestamp(951_782_400), "2000-02-29T00:00:00Z");
+        assert_eq!(utc_timestamp(1_796_731_199), "2026-12-08T11:59:59Z");
+    }
+
+    #[test]
+    fn pending_questions_have_no_result() {
+        let mut answered = question(1);
+        answered.answer = Some("a".into());
+        let mut failed = question(2);
+        failed.answer = None;
+        failed.error = Some("e".into());
+        let mut pending = question(3);
+        pending.answer = None;
+        let record = PrRecord {
+            questions: vec![answered, failed, pending],
+            ..PrRecord::default()
+        };
+        assert_eq!(record.pending_questions(), [3]);
     }
 
     #[test]

@@ -53,6 +53,13 @@ pub fn build_threads(comments: &[ReviewComment]) -> Vec<CommentThread> {
     threads
 }
 
+/// The body of an issue comment that answers `body` by `author`, since the
+/// conversation tab has no reply API.
+pub fn quote_reply(author: &str, body: &str, reply: &str) -> String {
+    let quoted: Vec<String> = body.lines().map(|l| format!("> {l}")).collect();
+    format!("> @{author} wrote:\n{}\n\n{reply}", quoted.join("\n"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -68,6 +75,14 @@ mod tests {
             body: format!("comment {id}"),
             created_at: format!("2026-12-08T00:00:{id:02}Z"),
         }
+    }
+
+    #[test]
+    fn quote_reply_quotes_every_line() {
+        assert_eq!(
+            quote_reply("dev", "one\ntwo", "Agreed."),
+            "> @dev wrote:\n> one\n> two\n\nAgreed."
+        );
     }
 
     #[test]

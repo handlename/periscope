@@ -43,6 +43,7 @@ note:
   rereview: "Re-review PR #%{n}"
   footer: Notes written by Claude Code from the diff. Use the points as starting places and decide on them yourself.
 pr:
+  comments: Comments
   description: Description
   diff: Diff
   open_github: Open on GitHub
@@ -75,3 +76,40 @@ settings:
   not_found: not found
   save: Save settings
   saved: Settings saved.
+draft:
+  placeholder: Write a comment on this line
+  save: Save draft
+  cancel: Cancel
+  label: Draft
+  remove: Remove
+question:
+  title: Questions
+  placeholder: Ask Claude Code about this PR
+  hint: ⌘Enter to ask
+  ask: Ask
+  since: "Since the review of head %{head}"
+review:
+  open: "Submit review (%{n})"
+  title: Submit review
+  drafts: "Drafts: %{n}"
+  outdated: "A newer head is available. Drafts written on an older head: %{n}. They are sent against the newer head."
+  body_placeholder: Review summary (optional for Comment with drafts)
+  comment: Comment
+  approve: Approve
+  request_changes: Request changes
+  close: Close
+  sending: Sending…
+  failed: Submitting failed. The drafts are kept
+  sent: Review submitted.
+threads:
+  review: Review threads
+  conversation: Conversation
+  none: No comments yet.
+  resolved: Resolved
+  outdated: outdated
+  reply: Reply
+  reply_placeholder: Write a reply
+  send: Send reply
+  react: Add reaction
+  load_failed: Loading the comments failed
+  action_failed: Posting to GitHub failed

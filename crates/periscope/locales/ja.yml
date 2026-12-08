@@ -43,6 +43,7 @@ note:
   rereview: "PR #%{n} を再レビュー"
   footer: ノートは Claude Code が差分から書いたものです。指摘は検討の起点とし、判断はご自身で行ってください。
 pr:
+  comments: コメント
   description: 説明
   diff: 差分
   open_github: GitHub で開く
@@ -75,3 +76,40 @@ settings:
   not_found: 見つかりません
   save: 設定を保存
   saved: 設定を保存しました。
+draft:
+  placeholder: この行へのコメントを書く
+  save: 下書きを保存
+  cancel: キャンセル
+  label: 下書き
+  remove: 削除
+question:
+  title: 質問
+  placeholder: この PR について Claude Code に質問する
+  hint: ⌘Enter で質問
+  ask: 質問する
+  since: "head %{head} のレビュー以降"
+review:
+  open: "レビューを送信 (%{n})"
+  title: レビューを送信
+  drafts: "下書き %{n} 件"
+  outdated: "下書き %{n} 件は古い head で書かれました。新しい head があり、下書きはその head に対して送信されます。"
+  body_placeholder: レビューのまとめ (下書きのある Comment では省略可)
+  comment: コメント
+  approve: 承認
+  request_changes: 変更を依頼
+  close: 閉じる
+  sending: 送信中…
+  failed: 送信に失敗しました。下書きは残っています
+  sent: レビューを送信しました。
+threads:
+  review: レビュースレッド
+  conversation: 会話
+  none: コメントはまだありません。
+  resolved: 解決済み
+  outdated: 古い差分
+  reply: 返信
+  reply_placeholder: 返信を書く
+  send: 返信を送信
+  react: リアクションを付ける
+  load_failed: コメントの読み込みに失敗しました
+  action_failed: GitHub への投稿に失敗しました

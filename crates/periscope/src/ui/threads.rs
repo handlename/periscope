@@ -1,0 +1,386 @@
+use std::collections::HashSet;
+
+use gpui::{
+    AnyElement, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, Render, SharedString, Styled, Window, div, px,
+};
+use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::input::{Textarea, TextareaState};
+use gpui_component::scroll::ScrollableElement;
+use gpui_component::text::TextView;
+use gpui_component::{Sizable, h_flex, v_flex};
+use periscope_core::pr::PrKey;
+use periscope_core::thread::CommentThread;
+use rust_i18n::t;
+
+use crate::app_state::{AppState, ReplyTarget, ThreadsBody};
+use crate::github::{Reaction, ReactionTarget};
+use crate::theme::{Palette, c, palette};
+
+const REACTIONS: [(Reaction, &str); 4] = [
+    (Reaction::ThumbsUp, "👍"),
+    (Reaction::Heart, "❤️"),
+    (Reaction::Hooray, "🎉"),
+    (Reaction::Eyes, "👀"),
+];
+
+/// Unresolved threads first, each with whether it is resolved; order is kept otherwise.
+pub fn ordered<'a>(
+    review: &'a [CommentThread],
+    resolved: &HashSet<u64>,
+) -> Vec<(&'a CommentThread, bool)> {
+    let mut out: Vec<_> = review
+        .iter()
+        .map(|t| (t, resolved.contains(&t.root.id)))
+        .collect();
+    out.sort_by_key(|(_, r)| *r);
+    out
+}
+
+/// Review threads and conversation comments of the selected PR, with replies
+/// and reactions.
+pub struct ThreadsView {
+    state: Entity<AppState>,
+    pub input: Entity<TextareaState>,
+    pub replying: Option<ReplyTarget>,
+}
+
+impl ThreadsView {
+    pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        cx.observe(&state, |_, _, cx| cx.notify()).detach();
+        let input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .rows(3)
+                .placeholder(t!("threads.reply_placeholder").to_string())
+        });
+        Self {
+            state,
+            input,
+            replying: None,
+        }
+    }
+
+    pub fn start_reply(
+        &mut self,
+        target: ReplyTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.input.update(cx, |s, cx| {
+            s.set_value("", window, cx);
+            s.focus(window, cx);
+        });
+        self.replying = Some(target);
+        cx.notify();
+    }
+
+    pub fn send_reply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(key) = self.state.read(cx).selected.clone() else {
+            return;
+        };
+        let body = self.input.read(cx).value().trim().to_string();
+        let Some(target) = self.replying.take().filter(|_| !body.is_empty()) else {
+            return;
+        };
+        self.state
+            .update(cx, |s, cx| s.reply(key, target, body, cx));
+        self.input.update(cx, |s, cx| s.set_value("", window, cx));
+        cx.notify();
+    }
+
+    fn reply_box(&self, target: ReplyTarget, cx: &mut Context<Self>) -> AnyElement {
+        if self.replying.as_ref() != Some(&target) {
+            return h_flex()
+                .child(
+                    Button::new(SharedString::from(format!("reply-{}", target_id(&target))))
+                        .ghost()
+                        .xsmall()
+                        .label(t!("threads.reply").to_string())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.start_reply(target.clone(), window, cx)
+                        })),
+                )
+                .into_any_element();
+        }
+        v_flex()
+            .id("reply-box")
+            .debug_selector(|| "reply-box".into())
+            .gap_1()
+            .child(Textarea::new(&self.input).h(px(64.)))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        Button::new("reply-send")
+                            .primary()
+                            .xsmall()
+                            .label(t!("threads.send").to_string())
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.send_reply(window, cx)),
+                            ),
+                    )
+                    .child(
+                        Button::new("reply-cancel")
+                            .ghost()
+                            .xsmall()
+                            .label(t!("draft.cancel").to_string())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.replying = None;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .into_any_element()
+    }
+}
+
+fn target_id(target: &ReplyTarget) -> String {
+    match target {
+        ReplyTarget::Thread(id) => format!("thread-{id}"),
+        ReplyTarget::Issue(c) => format!("issue-{}", c.id),
+    }
+}
+
+fn comment_view(
+    id: u64,
+    author: &str,
+    created_at: &str,
+    body: &str,
+    reactions: AnyElement,
+    p: &Palette,
+) -> impl IntoElement {
+    v_flex()
+        .gap_1()
+        .child(
+            h_flex()
+                .gap_2()
+                .text_size(px(12.))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(c(p.fg))
+                        .child(author.to_string()),
+                )
+                .child(div().text_color(c(p.muted)).child(created_at.to_string())),
+        )
+        .child(
+            TextView::markdown(
+                SharedString::from(format!("comment-{id}")),
+                body.to_string(),
+            )
+            .selectable(true),
+        )
+        .child(reactions)
+}
+
+fn reaction_row(key: &PrKey, target: ReactionTarget, state: &Entity<AppState>) -> AnyElement {
+    let id = match target {
+        ReactionTarget::ReviewComment(id) => format!("r{id}"),
+        ReactionTarget::IssueComment(id) => format!("i{id}"),
+    };
+    h_flex()
+        .gap_1()
+        .children(REACTIONS.iter().map(|(reaction, emoji)| {
+            let key = key.clone();
+            let state = state.clone();
+            let reaction = *reaction;
+            Button::new(SharedString::from(format!("react-{id}-{emoji}")))
+                .ghost()
+                .xsmall()
+                .label(*emoji)
+                .tooltip(t!("threads.react").to_string())
+                .on_click(move |_, _, cx| {
+                    state.update(cx, |s, cx| s.react(key.clone(), target, reaction, cx));
+                })
+        }))
+        .into_any_element()
+}
+
+fn section(title: String, p: &Palette) -> impl IntoElement {
+    div()
+        .mt_3()
+        .text_size(px(11.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(c(p.muted))
+        .child(title.to_uppercase())
+}
+
+impl Render for ThreadsView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = palette(cx);
+        let root = v_flex()
+            .id("threads")
+            .debug_selector(|| "threads".into())
+            .size_full()
+            .overflow_y_scrollbar()
+            .p_4()
+            .gap_2()
+            .text_size(px(13.));
+        let state = self.state.read(cx);
+        let Some(key) = state.selected.clone() else {
+            return root;
+        };
+        let error = state.thread_errors.get(&key).cloned();
+        let body = state.threads.get(&key).cloned();
+        let has_pat = state.has_pat;
+        let (review, resolved, issue) = match body {
+            Some(ThreadsBody::Loaded {
+                review,
+                resolved,
+                issue,
+            }) => (review, resolved, issue),
+            Some(ThreadsBody::Failed(reason)) => {
+                return root.child(
+                    div()
+                        .text_color(c(p.severity[0].0))
+                        .child(format!("{}: {reason}", t!("threads.load_failed"))),
+                );
+            }
+            _ => {
+                let msg = if has_pat {
+                    t!("pr.loading")
+                } else {
+                    t!("list.no_pat")
+                };
+                return root.child(div().text_color(c(p.muted)).child(msg.to_string()));
+            }
+        };
+        let state_entity = self.state.clone();
+        let mut items: Vec<AnyElement> = Vec::new();
+        if let Some(e) = error {
+            items.push(
+                div()
+                    .text_color(c(p.severity[0].0))
+                    .child(format!("{}: {e}", t!("threads.action_failed")))
+                    .into_any_element(),
+            );
+        }
+        items.push(section(t!("threads.review").to_string(), p).into_any_element());
+        if review.is_empty() {
+            items.push(
+                div()
+                    .text_color(c(p.muted))
+                    .child(t!("threads.none").to_string())
+                    .into_any_element(),
+            );
+        }
+        for (thread, is_resolved) in ordered(&review, &resolved) {
+            let root_id = thread.root.id;
+            let location = match thread.root.line {
+                Some(l) => format!("{}:{l}", thread.root.path),
+                None => format!("{} ({})", thread.root.path, t!("threads.outdated")),
+            };
+            let selector = format!(
+                "thread-{root_id}{}",
+                if is_resolved { "-resolved" } else { "" }
+            );
+            let mut card = v_flex()
+                .id(SharedString::from(selector.clone()))
+                .debug_selector(move || selector)
+                .gap_2()
+                .p_3()
+                .rounded(px(6.))
+                .border_1()
+                .border_color(c(p.line))
+                .bg(c(if is_resolved { p.bg } else { p.surface }))
+                .child(
+                    h_flex()
+                        .justify_between()
+                        .text_size(px(11.5))
+                        .child(div().text_color(c(p.muted)).child(location))
+                        .children(is_resolved.then(|| {
+                            div()
+                                .px_2()
+                                .rounded(px(4.))
+                                .bg(c(p.severity[3].1))
+                                .text_color(c(p.ok))
+                                .child(t!("threads.resolved").to_string())
+                        })),
+                );
+            if is_resolved {
+                card = card.opacity(0.75);
+            }
+            for comment in std::iter::once(&thread.root).chain(&thread.replies) {
+                card = card.child(comment_view(
+                    comment.id,
+                    &comment.author,
+                    &comment.created_at,
+                    &comment.body,
+                    reaction_row(
+                        &key,
+                        ReactionTarget::ReviewComment(comment.id),
+                        &state_entity,
+                    ),
+                    p,
+                ));
+            }
+            card = card.child(self.reply_box(ReplyTarget::Thread(root_id), cx));
+            items.push(card.into_any_element());
+        }
+        items.push(section(t!("threads.conversation").to_string(), p).into_any_element());
+        if issue.is_empty() {
+            items.push(
+                div()
+                    .text_color(c(p.muted))
+                    .child(t!("threads.none").to_string())
+                    .into_any_element(),
+            );
+        }
+        for comment in issue {
+            let id = comment.id;
+            items.push(
+                v_flex()
+                    .id(SharedString::from(format!("issue-{id}")))
+                    .gap_2()
+                    .p_3()
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(c(p.line))
+                    .bg(c(p.surface))
+                    .child(comment_view(
+                        id,
+                        &comment.author,
+                        &comment.created_at,
+                        &comment.body,
+                        reaction_row(&key, ReactionTarget::IssueComment(id), &state_entity),
+                        p,
+                    ))
+                    .child(self.reply_box(ReplyTarget::Issue(comment.clone()), cx))
+                    .into_any_element(),
+            );
+        }
+        root.children(items)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use periscope_core::thread::ReviewComment;
+
+    fn thread(id: u64) -> CommentThread {
+        CommentThread {
+            root: ReviewComment {
+                id,
+                in_reply_to_id: None,
+                path: "a.rs".into(),
+                line: Some(1),
+                side: None,
+                author: "dev".into(),
+                body: String::new(),
+                created_at: String::new(),
+            },
+            replies: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn unresolved_threads_first() {
+        let review = [thread(1), thread(2), thread(3)];
+        let order: Vec<_> = ordered(&review, &HashSet::from([1]))
+            .iter()
+            .map(|(t, r)| (t.root.id, *r))
+            .collect();
+        assert_eq!(order, [(2, false), (3, false), (1, true)]);
+    }
+}

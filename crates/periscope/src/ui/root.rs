@@ -25,6 +25,7 @@ actions!(
         Rereview,
         ShowDescription,
         ShowDiff,
+        ShowComments,
         PrevStep,
         NextStep,
         CloseSettings,
@@ -45,6 +46,7 @@ pub fn set_menus(cx: &mut gpui::App) {
             MenuItem::action(t!("menu.toggle_pr").to_string(), ToggleRightPane),
             MenuItem::action(t!("pr.description").to_string(), ShowDescription),
             MenuItem::action(t!("pr.diff").to_string(), ShowDiff),
+            MenuItem::action(t!("pr.comments").to_string(), ShowComments),
             MenuItem::separator(),
             MenuItem::action(t!("menu.prev_pr").to_string(), SelectPrevPr),
             MenuItem::action(t!("menu.next_pr").to_string(), SelectNextPr),
@@ -65,6 +67,7 @@ pub fn bind_keys(cx: &mut gpui::App) {
         KeyBinding::new("cmd-r", Rereview, None),
         KeyBinding::new("cmd-1", ShowDescription, None),
         KeyBinding::new("cmd-2", ShowDiff, None),
+        KeyBinding::new("cmd-3", ShowComments, None),
         KeyBinding::new("left", PrevStep, Some("Panes")),
         KeyBinding::new("right", NextStep, Some("Panes")),
         KeyBinding::new("escape", CloseSettings, Some("Settings")),
@@ -85,8 +88,8 @@ pub struct RootView {
 impl RootView {
     pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let pr_list = cx.new(|cx| PrListView::new(state.clone(), window, cx));
-        let note = cx.new(|cx| NotePane::new(state.clone(), cx));
-        let pr_pane = cx.new(|cx| PrPane::new(state.clone(), cx));
+        let note = cx.new(|cx| NotePane::new(state.clone(), window, cx));
+        let pr_pane = cx.new(|cx| PrPane::new(state.clone(), window, cx));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let subscriptions = vec![cx.observe(&state, |_, _, cx| cx.notify())];
@@ -273,6 +276,10 @@ impl Render for RootView {
             }))
             .on_action(cx.listener(|this, _: &ShowDiff, _, cx| {
                 this.pr_pane.update(cx, |p, cx| p.set_tab(PrTab::Diff, cx))
+            }))
+            .on_action(cx.listener(|this, _: &ShowComments, _, cx| {
+                this.pr_pane
+                    .update(cx, |p, cx| p.set_tab(PrTab::Comments, cx))
             }))
             .on_action(cx.listener(|this, _: &PrevStep, _, cx| {
                 this.note.update(cx, |n, cx| n.step_by(-1, cx))
