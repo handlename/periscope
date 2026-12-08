@@ -4,6 +4,9 @@ call:
   added: Added
   changed: Changed
   existing: Existing
+editor:
+  no_worktree: This PR has no worktree yet. It gets one with its first-pass review.
+  no_command: Set the editor command in Settings.
 diagram:
   prev: Previous step
   next: Next step
@@ -47,6 +50,7 @@ list:
   no_hits: "No PRs match the query. GitHub search leaves out repositories the token cannot read: a fine-grained token sees only the repositories of its resource owner that it was granted (an organization may also need to approve it), and a classic token needs SSO authorization for organizations that use SAML."
   unconfigured: Clone path not set
 menu:
+  open_editor: Open the worktree in the editor
   toggle_agents: Show or hide the agent conversations pane
   refresh: Refresh list
   review: Review the selected PR
@@ -73,6 +77,7 @@ note:
   rereview: "Re-review PR #%{n}"
   footer: Notes written by Claude Code from the diff. Use the points as starting places and decide on them yourself.
 pr:
+  open_editor: Open in editor
   comments: Comments
   stacked_on: "Stacked on"
   stacked_above: "Stacked on this:"
@@ -92,6 +97,8 @@ root:
   hide_pr: Hide PR pane
   show_pr: Show PR pane
 settings:
+  editor: Editor command
+  editor_hint: 'Run with the worktree path as its last argument, without a shell. Examples: code, cursor, zed, open -a Xcode, open -a "Visual Studio Code"'
   title: Settings
   pat: Personal access token
   pat_placeholder: ghp_…

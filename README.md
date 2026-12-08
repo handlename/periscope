@@ -65,6 +65,7 @@ Open **Settings** (⌘,) and fill in:
 - **Automatic first-pass reviews**: how many first-pass reviews periscope queues by itself at a time (default 3, 0 for none). It starts with the most recently updated PRs and queues the next ones as these finish. PRs not reviewed yet are listed as "Not reviewed"; **Review** in the list, **Start the first-pass review** in the note pane or ⌘R starts one right away.
 - **Repositories and clone paths**: **Add repository…** asks for the folder of a local clone and takes `owner/repo` from its git remote on github.com (`origin` first). PRs from a repository without a clone path are listed as "Clone path not set" and are not reviewed; **Set clone path…** on such a PR asks for the clone in Finder.
 - **Language**: English or Japanese. Review notes and answers are written in this language.
+- **Editor command**: what **Open in editor** (⌘O) in the PR pane runs on the PR's worktree, with the worktree's path added as the last argument (default `code`). The command is split at spaces, with double quotes keeping a word together, and run without a shell, for example `cursor`, `zed`, `open -a Xcode` or `open -a "Visual Studio Code"`. It is looked up in the same `PATH` as `claude` and `git`. A PR has a worktree once its first-pass review has run.
 
 Every build is a new ad-hoc signature, so after an update macOS asks again whether Periscope may read its Keychain item. Choose **Always Allow**.
 
@@ -77,6 +78,7 @@ Every build is a new ad-hoc signature, so after an update macOS asks again wheth
 | ↑ / ↓ | Previous / next PR |
 | ← / → | Previous / next diagram step |
 | ⌘R | Review the selected PR (first or again) |
+| ⌘O | Open the selected PR's worktree in the editor |
 | ⇧⌘R | Refresh the PR list now |
 | ⌘1 / ⌘2 / ⌘3 | Description / Diff / Comments tab |
 | ⌘\\ | Show or hide the PR pane |

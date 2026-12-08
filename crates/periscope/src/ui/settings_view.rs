@@ -28,6 +28,7 @@ pub struct SettingsView {
     prompt: Entity<TextareaState>,
     interval: Entity<InputState>,
     max_auto_reviews: Entity<InputState>,
+    editor: Entity<InputState>,
     repos: Vec<RepoRow>,
     next_row: u64,
     locale: Locale,
@@ -71,6 +72,11 @@ impl SettingsView {
         let max_auto_reviews = cx.new(|cx| {
             InputState::new(window, cx).default_value(settings.max_auto_reviews.to_string())
         });
+        let editor = cx.new(|cx| {
+            InputState::new(window, cx)
+                .default_value(settings.editor.clone())
+                .placeholder("code")
+        });
         let round = cx.subscribe_in(&interval, window, |_, input, event, window, cx| {
             if let InputEvent::Blur = event {
                 let text = input.read(cx).value();
@@ -88,6 +94,7 @@ impl SettingsView {
             prompt,
             interval,
             max_auto_reviews,
+            editor,
             repos: Vec::new(),
             next_row: 0,
             locale: settings.locale,
@@ -162,6 +169,7 @@ impl SettingsView {
             return;
         };
         settings.max_auto_reviews = max_auto_reviews;
+        settings.editor = self.editor.read(cx).value().trim().to_string();
         settings.repos = self
             .repos
             .iter()
@@ -334,6 +342,14 @@ impl Render for SettingsView {
                                     .text_color(c(p.muted))
                                     .child(t!("settings.max_auto_reviews_hint").to_string()),
                             ),
+                    ))
+                    .child(field(
+                        t!("settings.editor").into(),
+                        v_flex().gap_1().child(Input::new(&self.editor)).child(
+                            div()
+                                .text_color(c(p.muted))
+                                .child(t!("settings.editor_hint").to_string()),
+                        ),
                     ))
                     .child(field(
                         t!("settings.repos").into(),

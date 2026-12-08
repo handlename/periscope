@@ -4,6 +4,9 @@ call:
   added: 追加
   changed: 変更
   existing: 既存
+editor:
+  no_worktree: この PR の worktree はまだありません。一次レビューで作られます。
+  no_command: 設定でエディタのコマンドを指定してください。
 diagram:
   prev: 前のステップ
   next: 次のステップ
@@ -47,6 +50,7 @@ list:
   no_hits: "クエリに一致する PR がありません。GitHub の検索は、トークンが読めないリポジトリを結果から除きます。fine-grained token はリソースオーナーのリポジトリのうち許可したものしか読めず、組織側の承認が要る場合もあります。classic token は SAML を使う組織に対して SSO の承認が必要です。"
   unconfigured: クローン先未設定
 menu:
+  open_editor: worktree をエディタで開く
   toggle_agents: エージェントとの対話ペインを表示 / 非表示
   refresh: 一覧を再取得
   review: 選択中の PR をレビュー
@@ -73,6 +77,7 @@ note:
   rereview: "PR #%{n} を再レビュー"
   footer: ノートは Claude Code が差分から書いたものです。指摘は検討の起点とし、判断はご自身で行ってください。
 pr:
+  open_editor: エディタで開く
   comments: コメント
   stacked_on: "この PR の土台:"
   stacked_above: "この PR の上に積まれている:"
@@ -92,6 +97,8 @@ root:
   hide_pr: PR ペインを隠す
   show_pr: PR ペインを表示
 settings:
+  editor: エディタのコマンド
+  editor_hint: 'worktree のパスを最後の引数に足して、シェルを通さずに実行します。例: code、cursor、zed、open -a Xcode、open -a "Visual Studio Code"'
   title: 設定
   pat: Personal access token
   pat_placeholder: ghp_…
