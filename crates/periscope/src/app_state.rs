@@ -19,7 +19,7 @@ use crate::claude::ClaudeCodeRunner;
 use crate::env::Tools;
 use crate::git::Git;
 use crate::github::{
-    API_URL, DraftComment, GitHubClient, IssueComment, PrSearch, Reaction, ReactionTarget,
+    API_URL, DraftComment, GitHubClient, IssueComment, PrSearch, PrStack, Reaction, ReactionTarget,
     ReviewEvent,
 };
 use crate::poller::{JobOutcome, JobResult, Jobs, confirm_closed};
@@ -82,6 +82,10 @@ pub struct AppState {
     pub bodies: HashMap<PrKey, PrBody>,
     pub poll_error: Option<String>,
     pub save_error: Option<String>,
+    /// Stacks of the PRs whose body was loaded.
+    pub stacks: HashMap<PrKey, PrStack>,
+    /// PRs opened from a stack that the query does not list.
+    pub opened: Vec<PrSummary>,
     /// Why the last clone path picked from a PR could not be used.
     pub clone_error: Option<String>,
     pub tools: Tools,
@@ -129,6 +133,8 @@ impl AppState {
             poll_error: None,
             save_error: None,
             clone_error: None,
+            stacks: HashMap::new(),
+            opened: Vec::new(),
             tools,
             has_pat: jobs.is_some(),
             threads: HashMap::new(),
@@ -339,13 +345,24 @@ impl AppState {
                 .background_spawn(async move {
                     let detail = github.pr_detail(&fetch_key)?;
                     let files = github.pr_files(&fetch_key)?;
-                    Ok::<_, crate::github::GitHubError>(PrBody::Loaded {
-                        meta: Box::new(detail.meta),
-                        files,
-                    })
+                    // A stack is extra; a failure to read it leaves the PR shown.
+                    let stack = github.pr_stack(&fetch_key).unwrap_or_default();
+                    Ok::<_, crate::github::GitHubError>((
+                        PrBody::Loaded {
+                            meta: Box::new(detail.meta),
+                            files,
+                        },
+                        stack,
+                    ))
                 })
-                .await
-                .unwrap_or_else(|e| PrBody::Failed(e.to_string()));
+                .await;
+            let body = match body {
+                Ok((body, stack)) => {
+                    let _ = this.update(cx, |s, _| s.stacks.insert(key.clone(), stack));
+                    body
+                }
+                Err(e) => PrBody::Failed(e.to_string()),
+            };
             let _ = this.update(cx, |s, cx| {
                 s.bodies.insert(key, body);
                 cx.notify();
@@ -437,17 +454,24 @@ impl AppState {
     }
 
     pub fn selected_summary(&self) -> Option<&PrSummary> {
-        let key = self.selected.as_ref()?;
-        self.prs.iter().find(|p| &p.key == key)
+        self.summary(self.selected.as_ref()?)
+    }
+
+    /// A listed PR, or one opened from a stack.
+    pub fn summary(&self, key: &PrKey) -> Option<&PrSummary> {
+        self.prs.iter().chain(&self.opened).find(|p| &p.key == key)
+    }
+
+    /// Selects `pr`, keeping it at hand when the query does not list it.
+    pub fn open_pr(&mut self, pr: PrSummary, cx: &mut Context<Self>) {
+        if self.summary(&pr.key).is_none() {
+            self.opened.push(pr.clone());
+        }
+        self.select(pr.key, cx);
     }
 
     pub fn rereview(&mut self, key: &PrKey, cx: &mut Context<Self>) {
-        let Some(head) = self
-            .prs
-            .iter()
-            .find(|p| &p.key == key)
-            .map(|p| p.head_sha.clone())
-        else {
+        let Some(head) = self.summary(key).map(|p| p.head_sha.clone()) else {
             return;
         };
         self.queue.push_review(key.clone(), head, true);

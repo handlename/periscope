@@ -150,6 +150,52 @@ impl PrPane {
             .update(cx, |s, cx| s.add_draft(key, comment, head, cx));
     }
 
+    /// "Stacked on #N" and "#M is stacked on this", each opening that PR.
+    fn stack_line(&self, key: &PrKey, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
+        let p = palette(cx);
+        let stack = self.state.read(cx).stacks.get(key)?;
+        if stack.below.is_empty() && stack.above.is_empty() {
+            return None;
+        }
+        let link = |pr: &periscope_core::pr::PrSummary| {
+            let state = self.state.clone();
+            let summary = pr.clone();
+            let id = format!("stack-{}", pr.key.file_stem());
+            div()
+                .debug_selector({
+                    let id = id.clone();
+                    move || id
+                })
+                .child(
+                    Button::new(SharedString::from(id))
+                        .link()
+                        .xsmall()
+                        .label(format!("#{} {}", pr.key.number, pr.title))
+                        .on_click(move |_, _, cx: &mut gpui::App| {
+                            state.update(cx, |s, cx| s.open_pr(summary.clone(), cx));
+                        }),
+                )
+        };
+        let row = |label: String, prs: &[periscope_core::pr::PrSummary]| {
+            (!prs.is_empty()).then(|| {
+                h_flex()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(div().text_color(c(p.muted)).child(label))
+                    .children(prs.iter().map(link))
+            })
+        };
+        Some(
+            v_flex()
+                .id("pr-stack")
+                .debug_selector(|| "pr-stack".into())
+                .py_1()
+                .text_size(px(12.))
+                .children(row(t!("pr.stacked_on").to_string(), &stack.below))
+                .children(row(t!("pr.stacked_above").to_string(), &stack.above)),
+        )
+    }
+
     pub fn open_review_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = self.state.read(cx).selected.clone() else {
             return;
@@ -367,6 +413,7 @@ impl Render for PrPane {
                             .child(t!("pr.open_github").to_string()),
                     ),
             )
+            .when_some(self.stack_line(&key, cx), |el, line| el.child(line))
             .child(
                 h_flex().justify_between().child(tabs).child(
                     h_flex()
