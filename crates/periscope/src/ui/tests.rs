@@ -1030,3 +1030,12 @@ fn draft_is_marked(cx: &mut TestAppContext) {
     assert!(bounds(cx, format!("draft-{}", key(1).file_stem())).is_some());
     assert!(bounds(cx, format!("draft-{}", key(2).file_stem())).is_none());
 }
+
+#[gpui::test]
+fn last_update_is_shown_as_an_age(cx: &mut TestAppContext) {
+    let mut s = state();
+    s.prs[1].updated_at = "not a time".into();
+    let (_root, cx) = setup_with(cx, s);
+    assert!(bounds(cx, format!("age-{}", key(1).file_stem())).is_some());
+    assert!(bounds(cx, format!("age-{}", key(2).file_stem())).is_none());
+}

@@ -18,6 +18,12 @@ job:
   done: Done
   not_reviewed: Not reviewed
 list:
+  updated_on: "Updated %{time} (UTC)"
+  age:
+    now: "just now"
+    minutes: "%{n}m ago"
+    hours: "%{n}h ago"
+    days: "%{n}d ago"
   draft: Draft
   truncated: "Showing %{shown} of %{total} PRs: GitHub search returns at most 1,000. Narrow the query to see the rest."
   files: "%{count} files changed"

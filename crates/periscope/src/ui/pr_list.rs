@@ -8,7 +8,7 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{ActiveTheme, Disableable, Sizable, h_flex, v_flex};
 use periscope_core::note::Severity;
-use periscope_core::pr::{CiState, PrKey, PrSummary, ReviewerState};
+use periscope_core::pr::{Age, CiState, PrKey, PrSummary, ReviewerState, age};
 use rust_i18n::t;
 use std::time::SystemTime;
 
@@ -45,6 +45,12 @@ impl PrListView {
 }
 
 /// `HH:MM:SS` in the local time zone.
+fn now_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
 pub fn local_time(t: SystemTime) -> String {
     let secs = t
         .duration_since(SystemTime::UNIX_EPOCH)
@@ -306,6 +312,25 @@ impl PrListView {
         let rereview_entity = self.state.clone();
         let rereview_key = key.clone();
         let mut meta = h_flex().gap_2().text_size(px(11.)).text_color(c(p.muted));
+        if let Some(a) = age(&pr.updated_at, now_secs()) {
+            let stem = key.file_stem();
+            let label = match a {
+                Age::Now => t!("list.age.now"),
+                Age::Minutes(n) => t!("list.age.minutes", n = n),
+                Age::Hours(n) => t!("list.age.hours", n = n),
+                Age::Days(n) => t!("list.age.days", n = n),
+            };
+            let tip = t!("list.updated_on", time = pr.updated_at).to_string();
+            meta = meta.child(
+                div()
+                    .id(SharedString::from(format!("age-{stem}")))
+                    .debug_selector(move || format!("age-{stem}"))
+                    .tooltip(move |window, cx| {
+                        gpui_component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                    })
+                    .child(label.to_string()),
+            );
+        }
         if pr.is_draft {
             let stem = key.file_stem();
             meta = meta.child(
