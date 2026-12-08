@@ -1,3 +1,7 @@
+call:
+  added: Added
+  changed: Changed
+  existing: Existing
 diagram:
   prev: Previous step
   next: Next step
@@ -50,6 +54,7 @@ menu:
   prev_pr: Previous PR
   next_pr: Next PR
 note:
+  call_tree: Call tree
   no_selection: Select a PR from the list.
   none: This PR has no note yet.
   running: Reviewing this PR…

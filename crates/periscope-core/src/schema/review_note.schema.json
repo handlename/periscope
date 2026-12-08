@@ -73,6 +73,13 @@
     },
     "diagram": {
       "$ref": "#/definitions/Diagram"
+    },
+    "call_tree": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/CallNode"
+      },
+      "description": "The call tree of the functions this PR adds or changes: each entry point first, then what it calls, parents before their children. Include the existing functions that connect them. When asked for a call tree, give it here rather than in Markdown. Leave it empty when no function is added or changed."
     }
   },
   "definitions": {
@@ -326,6 +333,45 @@
             "type": "string"
           },
           "description": "New sub text per node id."
+        }
+      }
+    },
+    "CallNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "change"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique within call_tree."
+        },
+        "parent": {
+          "type": "string",
+          "description": "The id of the caller; leave out for an entry point."
+        },
+        "name": {
+          "type": "string",
+          "description": "The function, e.g. pkg.Type.Method or a route like GET /alarms."
+        },
+        "location": {
+          "type": "string",
+          "description": "path:line of the definition."
+        },
+        "change": {
+          "type": "string",
+          "enum": [
+            "added",
+            "changed",
+            "existing"
+          ]
+        },
+        "note": {
+          "type": "string",
+          "description": "A few words on what it does here or what changed."
         }
       }
     }

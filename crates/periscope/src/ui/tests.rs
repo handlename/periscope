@@ -1113,3 +1113,25 @@ fn double_clicking_a_divider_restores_the_default_width(cx: &mut TestAppContext)
     assert_eq!(after[0], crate::ui::root::PANE_WIDTHS[0]);
     assert_eq!(after[2], pr_before, "only the list's split moves");
 }
+
+#[gpui::test]
+fn call_tree_draws_boxes_that_fold(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let handler = bounds(cx, "call-h".into()).expect("entry point");
+    let cache = bounds(cx, "call-c".into()).expect("callee");
+    assert!(
+        cache.left() > handler.left(),
+        "a callee is indented under its caller"
+    );
+    assert!(bounds(cx, "call-l".into()).is_some());
+
+    let toggle = bounds(cx, "call-toggle-h".into()).expect("fold control");
+    cx.simulate_click(toggle.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(bounds(cx, "call-h".into()).is_some());
+    assert!(bounds(cx, "call-c".into()).is_none());
+    assert!(bounds(cx, "call-l".into()).is_none());
+}

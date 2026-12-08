@@ -175,5 +175,29 @@
         ]
       }
     ]
-  }
+  },
+  "call_tree": [
+    {
+      "id": "h",
+      "name": "handler::get_config",
+      "location": "src/handler.rs:12",
+      "change": "changed",
+      "note": "reads through the cache"
+    },
+    {
+      "id": "c",
+      "parent": "h",
+      "name": "Cache::get",
+      "location": "src/cache.rs:30",
+      "change": "added",
+      "note": "new LRU lookup"
+    },
+    {
+      "id": "l",
+      "parent": "c",
+      "name": "load_config",
+      "location": "src/config.rs:8",
+      "change": "existing"
+    }
+  ]
 }

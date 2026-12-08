@@ -20,6 +20,32 @@ pub struct ReviewNote {
     pub open_threads: Vec<OpenThread>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diagram: Option<Diagram>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub call_tree: Vec<CallNode>,
+}
+
+/// One function of the call tree. The tree is flat: each node names its
+/// caller, and callers come before the functions they call.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CallNode {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
+    pub change: CallChange,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CallChange {
+    Added,
+    Changed,
+    Existing,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -152,6 +178,69 @@ pub enum NoteError {
 }
 
 /// Parses agent output into a note. Rejects anything the UI could not render, so a stored note is always drawable.
+/// One line of the call tree as it is drawn.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CallRow<'a> {
+    pub node: &'a CallNode,
+    pub depth: usize,
+    /// For each ancestor level above this row, whether its line runs on past
+    /// this row to a later sibling.
+    pub rails: Vec<bool>,
+    /// Whether this is the last child of its parent.
+    pub last: bool,
+    pub children: usize,
+}
+
+/// The rows of the call tree, depth first, leaving out what is under a
+/// collapsed node. A node whose parent is unknown is drawn as an entry point,
+/// and a node is drawn once even if the parents form a cycle.
+pub fn call_rows<'a>(nodes: &'a [CallNode], collapsed: &HashSet<String>) -> Vec<CallRow<'a>> {
+    let ids: HashSet<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
+    let children = |id: Option<&str>| -> Vec<&'a CallNode> {
+        nodes
+            .iter()
+            .filter(|n| match (n.parent.as_deref(), id) {
+                (Some(p), Some(id)) => p == id && n.id != id,
+                (Some(p), None) => !ids.contains(p),
+                (None, None) => true,
+                (None, Some(_)) => false,
+            })
+            .collect()
+    };
+    let mut rows = Vec::new();
+    let mut seen = HashSet::new();
+    let mut stack: Vec<(&CallNode, usize, Vec<bool>, bool)> = Vec::new();
+    let roots = children(None);
+    let n = roots.len();
+    for (i, root) in roots.into_iter().enumerate().rev() {
+        stack.push((root, 0, vec![], i + 1 == n));
+    }
+    while let Some((node, depth, rails, last)) = stack.pop() {
+        if !seen.insert(node.id.as_str()) {
+            continue;
+        }
+        let kids = children(Some(&node.id));
+        if !collapsed.contains(&node.id) {
+            let mut below = rails.clone();
+            if depth > 0 {
+                below.push(!last);
+            }
+            let n = kids.len();
+            for (i, kid) in kids.iter().enumerate().rev() {
+                stack.push((kid, depth + 1, below.clone(), i + 1 == n));
+            }
+        }
+        rows.push(CallRow {
+            node,
+            depth,
+            rails,
+            last,
+            children: kids.len(),
+        });
+    }
+    rows
+}
+
 pub fn parse_note(json: &serde_json::Value) -> Result<ReviewNote, NoteError> {
     let note: ReviewNote =
         serde_json::from_value(json.clone()).map_err(|e| NoteError::Schema(e.to_string()))?;
@@ -253,6 +342,55 @@ pub(crate) mod tests {
         assert!(matches!(parse_note(&v), Err(NoteError::UnknownId { .. })));
     }
 
+    fn call(id: &str, parent: Option<&str>) -> CallNode {
+        CallNode {
+            id: id.into(),
+            parent: parent.map(Into::into),
+            name: id.into(),
+            location: None,
+            change: CallChange::Existing,
+            note: None,
+        }
+    }
+
+    #[test]
+    fn call_rows_walk_depth_first() {
+        let nodes = [
+            call("a", None),
+            call("b", Some("a")),
+            call("c", Some("b")),
+            call("d", Some("a")),
+            call("e", Some("gone")),
+            call("x", Some("y")),
+            call("y", Some("x")),
+        ];
+        let rows = call_rows(&nodes, &HashSet::new());
+        let shape: Vec<_> = rows
+            .iter()
+            .map(|r| (r.node.id.as_str(), r.depth, r.rails.clone(), r.last))
+            .collect();
+        assert_eq!(
+            shape,
+            vec![
+                ("a", 0, vec![], false),
+                ("b", 1, vec![], false),
+                ("c", 2, vec![true], true),
+                ("d", 1, vec![], true),
+                ("e", 0, vec![], true),
+            ],
+            "x and y only call each other, so neither is reachable"
+        );
+        assert_eq!(rows[0].children, 2);
+
+        let collapsed = HashSet::from(["a".to_string()]);
+        let rows = call_rows(&nodes, &collapsed);
+        assert_eq!(
+            rows.iter().map(|r| r.node.id.as_str()).collect::<Vec<_>>(),
+            ["a", "e"]
+        );
+        assert_eq!(rows[0].children, 2);
+    }
+
     fn keys(v: &Value) -> Vec<String> {
         let mut k: Vec<String> = v.as_object().unwrap().keys().cloned().collect();
         k.sort();
@@ -276,6 +414,7 @@ pub(crate) mod tests {
             ("Node", &scene["nodes"][0]),
             ("Edge", &scene["edges"][0]),
             ("Step", &scene["steps"][0]),
+            ("CallNode", &note["call_tree"][1]),
         ];
         for (name, value) in cases {
             let def = if name == "#" {
@@ -298,6 +437,10 @@ pub(crate) mod tests {
         assert_eq!(
             schema["properties"]["effort"]["enum"],
             json!(["S", "M", "L"])
+        );
+        assert_eq!(
+            enum_of("CallNode", "change"),
+            json!(["added", "changed", "existing"])
         );
         assert_eq!(
             enum_of("Node", "kind"),

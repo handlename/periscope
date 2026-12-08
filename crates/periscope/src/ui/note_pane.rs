@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -18,10 +18,10 @@ use std::time::Duration;
 
 use crate::app_state::{AppState, PrBody, ReviewDisplay};
 use crate::theme::{Palette, c, palette, severity_colors};
-use crate::ui::diagram;
 use crate::ui::pr_list::severity_label;
 use crate::ui::question::QuestionBox;
 use crate::ui::root::OpenSettings;
+use crate::ui::{call_tree, diagram};
 
 const SEVERITIES: [Severity; 4] = [
     Severity::Must,
@@ -37,6 +37,8 @@ pub struct NotePane {
     pub scene: usize,
     /// `None` shows the diagram without step emphasis.
     pub step: Option<usize>,
+    /// Call tree nodes folded shut.
+    pub collapsed: HashSet<String>,
     /// The PR and reviewed head the diagram position belongs to; a new
     /// selection or a new note starts the diagram over.
     shown_for: Option<(PrKey, Option<String>)>,
@@ -63,6 +65,7 @@ impl NotePane {
                 this.shown_for = selected;
                 this.scene = 0;
                 this.step = None;
+                this.collapsed.clear();
             }
             cx.notify();
         })];
@@ -71,6 +74,7 @@ impl NotePane {
             shown: SEVERITIES.into_iter().collect(),
             scene: 0,
             step: None,
+            collapsed: HashSet::new(),
             shown_for: None,
             question,
             log: None,
@@ -128,6 +132,13 @@ impl NotePane {
             self.shown.insert(severity);
         } else {
             self.shown.remove(&severity);
+        }
+        cx.notify();
+    }
+
+    pub fn toggle_call(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !self.collapsed.remove(id) {
+            self.collapsed.insert(id.to_string());
         }
         cx.notify();
     }
@@ -257,6 +268,20 @@ impl Render for NotePane {
                             .p_3()
                             .child(md("note-focus", &note.focus)),
                     )
+                    .when(!note.call_tree.is_empty(), |el| {
+                        el.child(section(t!("note.call_tree").into(), p))
+                            .child(call_tree::render(
+                                &note.call_tree,
+                                &self.collapsed,
+                                p,
+                                &mono,
+                                std::rc::Rc::new(
+                                    cx.listener(|this, id: &String, _, cx| {
+                                        this.toggle_call(id, cx)
+                                    }),
+                                ),
+                            ))
+                    })
                     .child(section(t!("note.review_points").into(), p))
                     .child(self.filters(note, p, cx))
                     .children(

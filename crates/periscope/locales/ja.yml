@@ -1,3 +1,7 @@
+call:
+  added: 追加
+  changed: 変更
+  existing: 既存
 diagram:
   prev: 前のステップ
   next: 次のステップ
@@ -50,6 +54,7 @@ menu:
   prev_pr: 前の PR
   next_pr: 次の PR
 note:
+  call_tree: 呼び出しツリー
   no_selection: 一覧から PR を選んでください。
   none: この PR のノートはまだありません。
   running: この PR を一次レビュー中です…
