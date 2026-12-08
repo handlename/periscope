@@ -1252,6 +1252,14 @@ fn palette_runs_commands_and_finds_prs(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes("cmd-k");
     cx.run_until_parked();
+    cx.simulate_input("periscope.pr.showComments");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let tab = cx.update(|_, cx| root.read(cx).pr_pane.read(cx).tab);
+    assert_eq!(tab, PrTab::Comments);
+
+    cx.simulate_keystrokes("cmd-k");
+    cx.run_until_parked();
     cx.simulate_input(&format!("#{}", key(2).number));
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();

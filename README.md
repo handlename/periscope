@@ -92,41 +92,78 @@ Every build is a new ad-hoc signature, so after an update macOS asks again wheth
 
 ### Command palette
 
-⌘K opens the command palette. It lists every command with its current shortcut; type to narrow it down (letters only have to appear in order, so `opgh` finds "Open on GitHub"), then press Enter. Start with `#` to find a PR in the list by number, title or repository instead.
+⌘K opens the command palette. It lists every command with its command ID and current shortcut; type to narrow it down by title or ID (letters only have to appear in order, so `opgh` finds "Open on GitHub" and `pr.diff` finds `periscope.pr.showDiff`), then press Enter. Start with `#` to find a PR in the list by number, title or repository instead.
 
 ### Changing the shortcuts
 
-Put a `keymap.json` next to `settings.json` (in `~/.config/periscope`, or `$XDG_CONFIG_HOME/periscope`). It is a list of sections in the same shape as Zed's keymap. Each section has an optional `context` and a `bindings` object that maps keystrokes to action names:
+Put a `keymap.json` next to `settings.json` (in `~/.config/periscope`, or `$XDG_CONFIG_HOME/periscope`). It is a list of sections in the same shape as Zed's keymap. Each section has an optional `context` and a `bindings` object that maps keystrokes to command IDs:
 
 ```json
 [
-  { "bindings": { "cmd-r": "periscope::RefreshList", "cmd-k cmd-o": "periscope::OpenInEditor" } },
-  { "context": "Panes", "bindings": { "j": "periscope::SelectNextPr", "k": "periscope::SelectPrevPr", "down": null } }
+  { "bindings": { "cmd-r": "periscope.list.refresh", "cmd-k cmd-o": "periscope.pr.openInEditor" } },
+  { "context": "Panes", "bindings": { "j": "periscope.list.selectNext", "k": "periscope.list.selectPrevious", "down": null } }
 ]
 ```
 
-An entry replaces the default with the same keystroke and context; `null` removes the default. Modifiers are `cmd`, `ctrl`, `alt`, `shift` and `fn`, joined with `-`; a space separates the keystrokes of a sequence. Entries that cannot be used (an unknown action, an unreadable keystroke or context) are skipped and listed at the top of the PR list. The file is read at start-up.
+An entry replaces the default with the same keystroke and context; `null` removes the default. Modifiers are `cmd`, `ctrl`, `alt`, `shift` and `fn`, joined with `-`; a space separates the keystrokes of a sequence. Entries that cannot be used (an unknown command, an unreadable keystroke or context) are skipped and listed at the top of the PR list. The file is read at start-up.
 
-| Action | Default | Context |
-|---|---|---|
-| `periscope::OpenSettings` | `cmd-,` | |
-| `periscope::CloseSettings` | `escape` | `Settings` |
-| `periscope::SelectPrevPr` / `periscope::SelectNextPr` | `up` / `down` | `Panes` |
-| `periscope::PrevStep` / `periscope::NextStep` | `left` / `right` | `Panes` |
-| `periscope::Rereview` | `cmd-r` | |
-| `periscope::OpenInEditor` | `cmd-o` | |
-| `periscope::RefreshList` | `shift-cmd-r` | |
-| `periscope::ShowDescription` / `periscope::ShowDiff` / `periscope::ShowComments` | `cmd-1` / `cmd-2` / `cmd-3` | |
-| `periscope::ToggleRightPane` | `cmd-\` | |
-| `periscope::ToggleAgentPane` | `alt-cmd-\` | |
-| `periscope::ToggleCommandPalette` | `cmd-k` | |
-| `periscope::OpenOnGitHub` | | |
-| `periscope::OpenReviewForm` | | |
-| `periscope::ToggleFileTree` | | |
-| `periscope::Hide` / `periscope::HideOthers` / `periscope::ShowAll` | `cmd-h` / `alt-cmd-h` / | |
-| `periscope::Minimize` / `periscope::Zoom` | `cmd-m` / | |
-| `periscope::OpenHelp` | | |
-| `periscope::Quit` | `cmd-q` | |
+| Command ID | Command | Default | Context |
+|---|---|---|---|
+| `periscope.view.showCommands` | Command palette | `cmd-k` |  |
+| `periscope.settings.open` | Open Settings | `cmd-,` |  |
+| `periscope.settings.close` | Close Settings | `escape` | `Settings` |
+| `periscope.list.selectPrevious` | Previous PR | `up` | `Panes` |
+| `periscope.list.selectNext` | Next PR | `down` | `Panes` |
+| `periscope.list.refresh` | Refresh the PR list | `shift-cmd-r` |  |
+| `periscope.review.start` | Review the selected PR | `cmd-r` |  |
+| `periscope.review.openForm` | Open the review form |  |  |
+| `periscope.pr.openInEditor` | Open the worktree in the editor | `cmd-o` |  |
+| `periscope.pr.openOnGitHub` | Open the PR on GitHub |  |  |
+| `periscope.pr.showDescription` | Description tab | `cmd-1` |  |
+| `periscope.pr.showDiff` | Diff tab | `cmd-2` |  |
+| `periscope.pr.showComments` | Comments tab | `cmd-3` |  |
+| `periscope.note.previousStep` | Previous diagram step | `left` | `Panes` |
+| `periscope.note.nextStep` | Next diagram step | `right` | `Panes` |
+| `periscope.view.togglePrPane` | Show or hide the PR pane | `cmd-\` |  |
+| `periscope.view.toggleAgentPane` | Show or hide the agent conversations pane | `alt-cmd-\` |  |
+| `periscope.view.toggleFileTree` | Show or hide the file list |  |  |
+| `periscope.app.hide` | Hide periscope | `cmd-h` |  |
+| `periscope.app.hideOthers` | Hide the other apps | `alt-cmd-h` |  |
+| `periscope.app.showAll` | Show all apps |  |  |
+| `periscope.app.openHelp` | Open the help |  |  |
+| `periscope.window.minimize` | Minimize the window | `cmd-m` |  |
+| `periscope.window.zoom` | Zoom the window |  |  |
+| `periscope.app.quit` | Quit | `cmd-q` |  |
+
+The action names used before command IDs still work in keymap.json but are deprecated:
+
+| Deprecated action name | Command ID |
+|---|---|
+| `periscope::ToggleCommandPalette` | `periscope.view.showCommands` |
+| `periscope::OpenSettings` | `periscope.settings.open` |
+| `periscope::CloseSettings` | `periscope.settings.close` |
+| `periscope::SelectPrevPr` | `periscope.list.selectPrevious` |
+| `periscope::SelectNextPr` | `periscope.list.selectNext` |
+| `periscope::RefreshList` | `periscope.list.refresh` |
+| `periscope::Rereview` | `periscope.review.start` |
+| `periscope::OpenReviewForm` | `periscope.review.openForm` |
+| `periscope::OpenInEditor` | `periscope.pr.openInEditor` |
+| `periscope::OpenOnGitHub` | `periscope.pr.openOnGitHub` |
+| `periscope::ShowDescription` | `periscope.pr.showDescription` |
+| `periscope::ShowDiff` | `periscope.pr.showDiff` |
+| `periscope::ShowComments` | `periscope.pr.showComments` |
+| `periscope::PrevStep` | `periscope.note.previousStep` |
+| `periscope::NextStep` | `periscope.note.nextStep` |
+| `periscope::ToggleRightPane` | `periscope.view.togglePrPane` |
+| `periscope::ToggleAgentPane` | `periscope.view.toggleAgentPane` |
+| `periscope::ToggleFileTree` | `periscope.view.toggleFileTree` |
+| `periscope::Hide` | `periscope.app.hide` |
+| `periscope::HideOthers` | `periscope.app.hideOthers` |
+| `periscope::ShowAll` | `periscope.app.showAll` |
+| `periscope::OpenHelp` | `periscope.app.openHelp` |
+| `periscope::Minimize` | `periscope.window.minimize` |
+| `periscope::Zoom` | `periscope.window.zoom` |
+| `periscope::Quit` | `periscope.app.quit` |
 
 `Panes` is the main window outside text fields; `Settings` is the settings panel, which floats above the panes. A binding without a context works everywhere.
 
