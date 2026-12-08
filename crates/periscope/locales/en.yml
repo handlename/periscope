@@ -51,6 +51,7 @@ list:
   no_hits: "No PRs match the query. GitHub search leaves out repositories the token cannot read: a fine-grained token sees only the repositories of its resource owner that it was granted (an organization may also need to approve it), and a classic token needs SSO authorization for organizations that use SAML."
   unconfigured: Clone path not set
 menu:
+  palette: Command Palette…
   open_editor: Open the worktree in the editor
   toggle_agents: Show or hide the agent conversations pane
   refresh: Refresh list
@@ -170,3 +171,24 @@ ci:
   passed: CI passed
   failed: CI failed
   running: CI running
+cmd:
+  settings: "periscope: Open settings"
+  prev_pr: "PR list: Select previous PR"
+  next_pr: "PR list: Select next PR"
+  review: "PR: Review (first or again)"
+  refresh: "PR list: Refresh"
+  open_editor: "PR: Open the worktree in the editor"
+  open_github: "PR: Open on GitHub"
+  open_review: "PR: Review changes…"
+  description: "PR pane: Show description"
+  diff: "PR pane: Show diff"
+  comments: "PR pane: Show comments"
+  toggle_files: "PR pane: Show or hide the file list"
+  prev_step: "Note: Previous diagram step"
+  next_step: "Note: Next diagram step"
+  toggle_pr: "View: Show or hide the PR pane"
+  toggle_agents: "View: Show or hide the agent conversations pane"
+  quit: "periscope: Quit"
+palette:
+  placeholder: "Type a command, or # to find a PR"
+  pr_placeholder: "Find a PR by number, title or repository"

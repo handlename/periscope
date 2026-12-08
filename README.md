@@ -73,6 +73,7 @@ Every build is a new ad-hoc signature, so after an update macOS asks again wheth
 
 | Keys | Action |
 |---|---|
+| ⌘K | Command palette |
 | ⌘, | Settings |
 | Esc | Close settings |
 | ↑ / ↓ | Previous / next PR |
@@ -85,6 +86,10 @@ Every build is a new ad-hoc signature, so after an update macOS asks again wheth
 | ⌥⌘\\ | Show or hide the agent conversations pane |
 | ⌘Enter | Ask the question you typed |
 | ⌘Q | Quit |
+
+### Command palette
+
+⌘K opens the command palette. It lists every command with its current shortcut; type to narrow it down (letters only have to appear in order, so `opgh` finds "Open on GitHub"), then press Enter. Start with `#` to find a PR in the list by number, title or repository instead.
 
 ### Changing the shortcuts
 
@@ -111,6 +116,10 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope::ShowDescription` / `periscope::ShowDiff` / `periscope::ShowComments` | `cmd-1` / `cmd-2` / `cmd-3` | |
 | `periscope::ToggleRightPane` | `cmd-\` | |
 | `periscope::ToggleAgentPane` | `alt-cmd-\` | |
+| `periscope::ToggleCommandPalette` | `cmd-k` | |
+| `periscope::OpenOnGitHub` | | |
+| `periscope::OpenReviewForm` | | |
+| `periscope::ToggleFileTree` | | |
 | `periscope::Quit` | `cmd-q` | |
 
 `Panes` is the main window outside text fields; `Settings` is the settings screen. A binding without a context works everywhere.

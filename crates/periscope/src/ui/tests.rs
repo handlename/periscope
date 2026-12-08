@@ -1206,3 +1206,33 @@ fn a_selection_of_lines_becomes_a_range_draft(cx: &mut TestAppContext) {
     let id = cx.update(|_, cx| state.read(cx).drafts[&key(1)][0].id);
     assert!(bounds(cx, format!("draft-{id}")).is_some());
 }
+
+#[gpui::test]
+fn palette_runs_commands_and_finds_prs(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    cx.simulate_keystrokes("cmd-k");
+    cx.run_until_parked();
+    assert!(bounds(cx, "command-palette".into()).is_some());
+
+    cx.simulate_input("show diff");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let tab = cx.update(|_, cx| root.read(cx).pr_pane.read(cx).tab);
+    assert_eq!(tab, PrTab::Diff);
+    assert!(bounds(cx, "command-palette".into()).is_none());
+
+    cx.simulate_keystrokes("cmd-k");
+    cx.run_until_parked();
+    cx.simulate_input(&format!("#{}", key(2).number));
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let selected = cx.update(|_, cx| root.read(cx).state.read(cx).selected.clone());
+    assert_eq!(selected, Some(key(2)));
+    assert!(bounds(cx, "command-palette".into()).is_none());
+
+    cx.simulate_keystrokes("cmd-k");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(bounds(cx, "command-palette".into()).is_none());
+}

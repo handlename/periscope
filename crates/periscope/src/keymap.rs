@@ -20,6 +20,7 @@ use serde::Deserialize;
 /// (context, keystrokes, action)
 pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
     (None, "cmd-q", "periscope::Quit"),
+    (None, "cmd-k", "periscope::ToggleCommandPalette"),
     (None, "cmd-,", "periscope::OpenSettings"),
     (None, "cmd-\\", "periscope::ToggleRightPane"),
     (None, "alt-cmd-\\", "periscope::ToggleAgentPane"),
