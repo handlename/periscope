@@ -74,7 +74,8 @@ pub fn build_review_prompt(
         out,
         "Write a first-pass review note for pull request {} that matches the JSON Schema you were given.\n\
          The working directory is a checkout of the PR head ({}). Read files there for context.\n\
-         Write every prose field of the note in {}. Keep code, identifiers and paths as they are.\n",
+         Write every prose field of the note in {}. Keep code, identifiers and paths as they are.\n\
+         summary, key_changes, focus, review point details and open thread summaries are rendered as GitHub-flavored Markdown.\n",
         pr.key,
         pr.head_sha,
         language(locale)
