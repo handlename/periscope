@@ -1,5 +1,9 @@
 # Changelog
 
+## [v0.1.1](https://github.com/handlename/periscope/compare/v0.1.0...v0.1.1) - 2026-12-08
+
+- Refresh the PR list on demand and document PAT permissions by @handlename in https://github.com/handlename/periscope/pull/9
+
 ## [v0.1.0](https://github.com/handlename/periscope/commits/v0.1.0) - 2026-12-08
 
 - M0: repository foundation by @handlename in https://github.com/handlename/periscope/pull/1
