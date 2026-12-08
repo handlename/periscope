@@ -979,14 +979,21 @@ fn reviewers_are_listed_with_their_state(cx: &mut TestAppContext) {
         Reviewer {
             login: "alice".into(),
             state: ReviewerState::Approved,
+            team: false,
         },
         Reviewer {
-            login: "bob".into(),
+            login: "core".into(),
             state: ReviewerState::Pending,
+            team: true,
         },
     ];
     let (_root, cx) = setup_with(cx, s);
     assert!(bounds(cx, format!("reviewers-{}", key(1).file_stem())).is_some());
+    assert!(bounds(cx, "avatar-alice".into()).is_some());
+    assert!(
+        bounds(cx, "avatar-core".into()).is_none(),
+        "a team has no avatar to fetch"
+    );
     assert!(bounds(cx, format!("reviewers-{}", key(2).file_stem())).is_none());
 }
 

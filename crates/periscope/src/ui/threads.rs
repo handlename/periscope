@@ -147,7 +147,7 @@ fn comment_view(
     created_at: &str,
     body: &str,
     reactions: AnyElement,
-    p: &Palette,
+    p: &'static Palette,
 ) -> impl IntoElement {
     v_flex()
         .gap_1()
@@ -155,6 +155,7 @@ fn comment_view(
             h_flex()
                 .gap_2()
                 .text_size(px(12.))
+                .child(crate::ui::avatar::avatar(author, false, 20., p))
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)

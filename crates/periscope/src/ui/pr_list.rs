@@ -439,7 +439,7 @@ fn ci_mark(ci: CiState, key: &PrKey, p: &Palette) -> impl IntoElement + use<> {
         .child(mark)
 }
 
-fn reviewers(pr: &PrSummary, p: &Palette) -> impl IntoElement + use<> {
+fn reviewers(pr: &PrSummary, p: &'static Palette) -> impl IntoElement + use<> {
     let stem = pr.key.file_stem();
     h_flex()
         .debug_selector({
@@ -461,12 +461,12 @@ fn reviewers(pr: &PrSummary, p: &Palette) -> impl IntoElement + use<> {
             let tip = format!("{}: {label}", r.login);
             h_flex()
                 .id(SharedString::from(format!("reviewer-{stem}-{}", r.login)))
-                .gap_1()
+                .gap_0p5()
                 .tooltip(move |window, cx| {
                     gpui_component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                 })
+                .child(crate::ui::avatar::avatar(&r.login, r.team, 18., p))
                 .child(div().text_color(c(color)).child(mark))
-                .child(div().text_color(c(p.muted)).child(r.login.clone()))
         }))
 }
 

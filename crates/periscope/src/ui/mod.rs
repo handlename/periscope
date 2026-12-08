@@ -1,4 +1,5 @@
 pub mod agent_pane;
+pub mod avatar;
 pub mod call_tree;
 pub mod diagram;
 pub mod diff_view;
