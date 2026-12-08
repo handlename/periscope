@@ -569,7 +569,7 @@ fn point_view(r: &ReviewPoint, ix: usize, p: &Palette, mono: &SharedString) -> i
 }
 
 fn md(id: impl Into<SharedString>, text: &str) -> TextView {
-    TextView::markdown(id.into(), text.to_string()).selectable(true)
+    super::markdown(id, text)
 }
 
 fn excerpt(code: &CodeExcerpt, p: &Palette, mono: &SharedString) -> impl IntoElement {

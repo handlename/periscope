@@ -4,7 +4,6 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
-use gpui_component::text::TextView;
 use gpui_component::{Sizable, h_flex, v_flex};
 use periscope_core::pr::PrKey;
 use periscope_core::record::Question;
@@ -163,9 +162,7 @@ fn question_view(
     let id = format!("question-{}-{}", key.file_stem(), q.id);
     let answer = match status {
         QuestionStatus::Answered(md) => {
-            TextView::markdown(SharedString::from(format!("{id}-answer")), md)
-                .selectable(true)
-                .into_any_element()
+            super::markdown(format!("{id}-answer"), md).into_any_element()
         }
         QuestionStatus::Failed(reason) => div()
             .text_color(c(p.severity[0].0))
