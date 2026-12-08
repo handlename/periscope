@@ -3,8 +3,8 @@
 //!
 //! ```json
 //! [
-//!   { "bindings": { "cmd-r": "periscope::Rereview" } },
-//!   { "context": "Panes", "bindings": { "j": "periscope::SelectNextPr", "down": null } }
+//!   { "bindings": { "cmd-r": "periscope.review.start" } },
+//!   { "context": "Panes", "bindings": { "j": "periscope.list.selectNext", "down": null } }
 //! ]
 //! ```
 //!
@@ -17,27 +17,80 @@ use std::rc::Rc;
 use gpui::{App, KeyBinding, KeyBindingContextPredicate};
 use serde::Deserialize;
 
-/// (context, keystrokes, action)
+/// Command IDs and the actions they dispatch. The ID names a command in
+/// keymap.json and the command palette; the action name
+/// (`periscope::Quit`) is still accepted in keymap.json as a deprecated alias.
+pub const COMMANDS: &[(&str, &str)] = &[
+    ("periscope.app.quit", "periscope::Quit"),
+    ("periscope.app.hide", "periscope::Hide"),
+    ("periscope.app.hideOthers", "periscope::HideOthers"),
+    ("periscope.app.showAll", "periscope::ShowAll"),
+    ("periscope.app.openHelp", "periscope::OpenHelp"),
+    ("periscope.window.minimize", "periscope::Minimize"),
+    ("periscope.window.zoom", "periscope::Zoom"),
+    (
+        "periscope.view.showCommands",
+        "periscope::ToggleCommandPalette",
+    ),
+    ("periscope.view.togglePrPane", "periscope::ToggleRightPane"),
+    (
+        "periscope.view.toggleAgentPane",
+        "periscope::ToggleAgentPane",
+    ),
+    ("periscope.view.toggleFileTree", "periscope::ToggleFileTree"),
+    ("periscope.settings.open", "periscope::OpenSettings"),
+    ("periscope.settings.close", "periscope::CloseSettings"),
+    ("periscope.list.refresh", "periscope::RefreshList"),
+    ("periscope.list.selectPrevious", "periscope::SelectPrevPr"),
+    ("periscope.list.selectNext", "periscope::SelectNextPr"),
+    ("periscope.review.start", "periscope::Rereview"),
+    ("periscope.review.openForm", "periscope::OpenReviewForm"),
+    ("periscope.pr.openInEditor", "periscope::OpenInEditor"),
+    ("periscope.pr.openOnGitHub", "periscope::OpenOnGitHub"),
+    ("periscope.pr.showDescription", "periscope::ShowDescription"),
+    ("periscope.pr.showDiff", "periscope::ShowDiff"),
+    ("periscope.pr.showComments", "periscope::ShowComments"),
+    ("periscope.note.previousStep", "periscope::PrevStep"),
+    ("periscope.note.nextStep", "periscope::NextStep"),
+];
+
+/// The action a command ID names; anything else is taken as an action name.
+pub fn action_name(name: &str) -> &str {
+    COMMANDS
+        .iter()
+        .find(|(id, _)| *id == name)
+        .map_or(name, |(_, action)| action)
+}
+
+/// The command ID of an action name such as `periscope::Quit`.
+pub fn command_id(action: &str) -> Option<&'static str> {
+    COMMANDS
+        .iter()
+        .find(|(_, a)| *a == action)
+        .map(|(id, _)| *id)
+}
+
+/// (context, keystrokes, command ID)
 pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
-    (None, "cmd-q", "periscope::Quit"),
-    (None, "cmd-k", "periscope::ToggleCommandPalette"),
-    (None, "cmd-h", "periscope::Hide"),
-    (None, "alt-cmd-h", "periscope::HideOthers"),
-    (None, "cmd-m", "periscope::Minimize"),
-    (None, "cmd-,", "periscope::OpenSettings"),
-    (None, "cmd-\\", "periscope::ToggleRightPane"),
-    (None, "alt-cmd-\\", "periscope::ToggleAgentPane"),
-    (None, "cmd-r", "periscope::Rereview"),
-    (None, "cmd-o", "periscope::OpenInEditor"),
-    (None, "shift-cmd-r", "periscope::RefreshList"),
-    (None, "cmd-1", "periscope::ShowDescription"),
-    (None, "cmd-2", "periscope::ShowDiff"),
-    (None, "cmd-3", "periscope::ShowComments"),
-    (Some("Panes"), "up", "periscope::SelectPrevPr"),
-    (Some("Panes"), "down", "periscope::SelectNextPr"),
-    (Some("Panes"), "left", "periscope::PrevStep"),
-    (Some("Panes"), "right", "periscope::NextStep"),
-    (Some("Settings"), "escape", "periscope::CloseSettings"),
+    (None, "cmd-q", "periscope.app.quit"),
+    (None, "cmd-k", "periscope.view.showCommands"),
+    (None, "cmd-h", "periscope.app.hide"),
+    (None, "alt-cmd-h", "periscope.app.hideOthers"),
+    (None, "cmd-m", "periscope.window.minimize"),
+    (None, "cmd-,", "periscope.settings.open"),
+    (None, "cmd-\\", "periscope.view.togglePrPane"),
+    (None, "alt-cmd-\\", "periscope.view.toggleAgentPane"),
+    (None, "cmd-r", "periscope.review.start"),
+    (None, "cmd-o", "periscope.pr.openInEditor"),
+    (None, "shift-cmd-r", "periscope.list.refresh"),
+    (None, "cmd-1", "periscope.pr.showDescription"),
+    (None, "cmd-2", "periscope.pr.showDiff"),
+    (None, "cmd-3", "periscope.pr.showComments"),
+    (Some("Panes"), "up", "periscope.list.selectPrevious"),
+    (Some("Panes"), "down", "periscope.list.selectNext"),
+    (Some("Panes"), "left", "periscope.note.previousStep"),
+    (Some("Panes"), "right", "periscope.note.nextStep"),
+    (Some("Settings"), "escape", "periscope.settings.close"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,7 +148,7 @@ pub fn apply(user: Option<&str>, cx: &mut App) -> Vec<String> {
     let (bindings, mut errors) = merge(user);
     let mut loaded = Vec::new();
     for b in bindings {
-        let action = match cx.build_action(&b.action, None) {
+        let action = match cx.build_action(action_name(&b.action), None) {
             Ok(a) => a,
             Err(e) => {
                 errors.push(format!("{}: {e}", b.keys));
@@ -133,12 +186,12 @@ mod tests {
     fn user_entries_replace_and_remove_defaults() {
         let (b, errors) = merge(Some(
             r#"[
-                { "bindings": { "cmd-r": "periscope::RefreshList", "cmd-k  cmd-o": "periscope::OpenInEditor" } },
+                { "bindings": { "cmd-r": "periscope.list.refresh", "cmd-k  cmd-o": "periscope::OpenInEditor" } },
                 { "context": "Panes", "bindings": { "j": "periscope::SelectNextPr", "down": null } }
             ]"#,
         ));
         assert!(errors.is_empty());
-        assert_eq!(find(&b, None, "cmd-r"), Some("periscope::RefreshList"));
+        assert_eq!(find(&b, None, "cmd-r"), Some("periscope.list.refresh"));
         assert_eq!(
             find(&b, None, "cmd-k cmd-o"),
             Some("periscope::OpenInEditor")
@@ -150,7 +203,7 @@ mod tests {
         assert_eq!(find(&b, Some("Panes"), "down"), None);
         assert_eq!(
             find(&b, Some("Panes"), "up"),
-            Some("periscope::SelectPrevPr")
+            Some("periscope.list.selectPrevious")
         );
         assert_eq!(b.iter().filter(|b| b.keys == "cmd-r").count(), 1);
     }
@@ -160,6 +213,21 @@ mod tests {
         let (b, errors) = merge(Some("{ not json"));
         assert_eq!(b.len(), DEFAULTS.len());
         assert_eq!(errors.len(), 1);
+    }
+
+    #[gpui::test]
+    fn command_ids_and_action_names_both_bind(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            for (id, action) in COMMANDS {
+                assert_eq!(cx.build_action(action_name(id), None).unwrap().name(), *action);
+                assert_eq!(command_id(action), Some(*id));
+            }
+            let errors = apply(
+                Some(r#"[{ "bindings": { "cmd-y": "periscope.pr.openOnGitHub", "cmd-u": "periscope::OpenOnGitHub" } }]"#),
+                cx,
+            );
+            assert!(errors.is_empty(), "{errors:?}");
+        });
     }
 
     #[gpui::test]

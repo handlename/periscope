@@ -8,9 +8,12 @@ use gpui::{
     IntoElement, ParentElement, Render, Styled, Window, div, px,
 };
 use gpui_component::command::{Command, CommandItem, CommandState};
+use gpui_component::kbd::Kbd;
+use gpui_component::{ActiveTheme, h_flex};
 use rust_i18n::t;
 
 use crate::app_state::AppState;
+use crate::keymap::command_id;
 use crate::theme::{c, palette};
 use crate::ui::root::*;
 
@@ -37,16 +40,25 @@ pub fn fuzzy_score(query: &str, text: &str) -> Option<i32> {
     Some(score)
 }
 
-/// The indexes of `texts` that match `query`, best first.
-/// An empty query keeps the order of `texts`.
-pub fn rank<'a>(query: &str, texts: impl IntoIterator<Item = &'a str>) -> Vec<usize> {
+/// The indexes of `items` that match `query`, best first. An item is one or
+/// more texts and scores as its best-matching one.
+/// An empty query keeps the order of `items`.
+pub fn rank<'a, T: IntoIterator<Item = &'a str>>(
+    query: &str,
+    items: impl IntoIterator<Item = T>,
+) -> Vec<usize> {
+    let items = items.into_iter().enumerate();
     if query.trim().is_empty() {
-        return texts.into_iter().enumerate().map(|(i, _)| i).collect();
+        return items.map(|(i, _)| i).collect();
     }
-    let mut scored: Vec<(i32, usize, usize)> = texts
-        .into_iter()
-        .enumerate()
-        .filter_map(|(i, t)| fuzzy_score(query, t).map(|s| (s, t.len(), i)))
+    let mut scored: Vec<(i32, usize, usize)> = items
+        .filter_map(|(i, texts)| {
+            texts
+                .into_iter()
+                .filter_map(|t| fuzzy_score(query, t).map(|s| (s, t.len())))
+                .max_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)))
+                .map(|(s, len)| (s, len, i))
+        })
         .collect();
     scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
     scored.into_iter().map(|(_, _, i)| i).collect()
@@ -116,7 +128,7 @@ impl Render for CommandPalette {
                 .iter()
                 .map(|pr| format!("{} {} {}", pr.key.number, pr.title, pr.key))
                 .collect();
-            let order = rank(pr_query, texts.iter().map(String::as_str));
+            let order = rank(pr_query, texts.iter().map(|t| [t.as_str()]));
             let keys: Rc<Vec<_>> =
                 Rc::new(order.iter().map(|&i| state.prs[i].key.clone()).collect());
             palette_view = palette_view
@@ -140,15 +152,49 @@ impl Render for CommandPalette {
                 });
         } else {
             let commands = commands();
-            let order = rank(&query, commands.iter().map(|(l, _)| l.as_str()));
+            let order = rank(
+                &query,
+                commands.iter().map(|(label, action)| {
+                    [label.as_str(), command_id(action.name()).unwrap_or("")]
+                }),
+            );
             let mut commands: Vec<_> = commands.into_iter().map(Some).collect();
-            palette_view = palette_view
-                .placeholder(t!("palette.placeholder").to_string())
-                .items(order.into_iter().filter_map(|i| {
-                    let (label, action) = commands[i].take()?;
-                    Some(CommandItem::new().label(label).action(action))
-                }))
-                .on_confirm(move |_, _, cx| dismiss(cx));
+            let mono = cx.theme().mono_font_family.clone();
+            palette_view =
+                palette_view
+                    .placeholder(t!("palette.placeholder").to_string())
+                    .items(order.into_iter().filter_map(|i| {
+                        let (label, action) = commands[i].take()?;
+                        let id = command_id(action.name()).unwrap_or_default();
+                        let row_action = action.boxed_clone();
+                        let mono = mono.clone();
+                        let muted = c(p.muted);
+                        let row_label = label.clone();
+                        Some(CommandItem::new().label(label).action(action).child(
+                            move |window, _| {
+                                h_flex()
+                                    .w_full()
+                                    .gap_2()
+                                    .child(div().flex_none().child(row_label.clone()))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .truncate()
+                                            .font_family(mono.clone())
+                                            .text_xs()
+                                            .text_color(muted)
+                                            .child(id),
+                                    )
+                                    .children(Kbd::binding_for_action(
+                                        row_action.as_ref(),
+                                        None,
+                                        window,
+                                    ))
+                            },
+                        ))
+                    }))
+                    .on_confirm(move |_, _, cx| dismiss(cx));
         }
         div()
             .debug_selector(|| "command-palette".into())
@@ -171,9 +217,19 @@ mod tests {
     fn subsequences_match_and_word_starts_rank_first() {
         assert!(fuzzy_score("opgh", "Open on GitHub").is_some());
         assert!(fuzzy_score("xyz", "Open on GitHub").is_none());
-        let texts = ["Show diff", "Toggle file list", "Diff"];
+        let texts = ["Show diff", "Toggle file list", "Diff"].map(|t| [t]);
         assert_eq!(rank("dif", texts), vec![2, 0]);
         assert_eq!(rank("", texts), vec![0, 1, 2]);
         assert_eq!(rank("tfl", texts), vec![1]);
+    }
+
+    #[test]
+    fn either_the_title_or_the_command_id_matches() {
+        let items = [
+            ["Open settings", "periscope.settings.open"],
+            ["Show diff", "periscope.pr.showDiff"],
+        ];
+        assert_eq!(rank("pr.show", items), vec![1]);
+        assert_eq!(rank("settings", items), vec![0]);
     }
 }

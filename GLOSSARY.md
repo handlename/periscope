@@ -72,6 +72,7 @@ Code, documentation, ADRs, and UI copy in periscope use the terms in these table
 | Worktree | `Worktree` | — | — | One git worktree per PR, placed under Application Support with a detached HEAD |
 | Settings | `Settings` | Settings | 設定 | Query, prompt, poll interval, repository settings, and UI locale. Does not include the PAT |
 | UI locale | `locale` (`en` / `ja`) | Language | 言語 | The UI language. Default `en` |
+| Command ID | `COMMANDS` / `command_id` | — | — | A command's stable name, such as `periscope.pr.showDiff`. keymap.json binds keys to it and the command palette shows it |
 | PR record | `PrRecord` | — | — | Stored per PR: review note, session_id, reviewed head, attempted head, whether a worktree exists, question history, last error |
 | Reviewed head | `reviewed_head_sha` | — | — | The head SHA of the last successful first-pass review |
 | Attempted head | `attempted_head_sha` | — | — | The head SHA the last first-pass review started on. Only PRs whose current head differs from it are queued automatically |
@@ -117,6 +118,6 @@ The figure was taken from a debug build with one-off tooling and is not generate
 | — | Unread badge | `PrRecord::seen`, `unread-{stem}` | — | — | A dot before the PR key: the PR has activity on GitHub or a new note since it was last opened |
 | — | Title bar | `TitleBar` | — | — | The top of the window, drawn by the app beside the traffic lights: the selected PR, the command palette button and the Settings button |
 | — | Status bar | `StatusBar` | — | — | The bottom of the window: the pane toggles and the poll status |
-| — | Command palette | `CommandPalette` | Command Palette | コマンドパレット | Every command with its shortcut (⌘K); after `#`, the PRs in the list |
+| — | Command palette | `CommandPalette` | Command Palette | コマンドパレット | Every command with its command ID and shortcut (⌘K); after `#`, the PRs in the list |
 | — | Agent conversations pane | `AgentPane` | Agent conversations | エージェントとの対話 | The pane between the PR list and the note pane: the session log of the latest review and the questions to the agent with their answers. Hidden and shown with ⌥⌘\\; whether it is shown is saved in the settings |
 | — | Call tree | `ReviewNote::call_tree`, `CallNode` | Call tree / Added / Changed / Existing | 呼び出しツリー / 追加 / 変更 / 既存 | The functions the PR adds or changes and the calls between them, drawn as boxes. Each box with callees folds |
