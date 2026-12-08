@@ -61,7 +61,7 @@ Open **Settings** (⌘,) and fill in:
 - **Query**: a GitHub search query, for example `is:open review-requested:@me`. `is:pr` is added for you. periscope does not search with an empty query.
 - **Review prompt**: extra instructions for the first-pass review (optional).
 - **Poll interval**: in seconds, 60 or more (default 300).
-- **Automatic first-pass reviews**: how many first-pass reviews periscope queues by itself at a time (default 3, 0 for none). It starts with the most recently updated PRs and queues the next ones as these finish. PRs not reviewed yet are listed as "Not reviewed"; **Review** in the list starts one right away.
+- **Automatic first-pass reviews**: how many first-pass reviews periscope queues by itself at a time (default 3, 0 for none). It starts with the most recently updated PRs and queues the next ones as these finish. PRs not reviewed yet are listed as "Not reviewed"; **Review** in the list, **Start the first-pass review** in the note pane or ⌘R starts one right away.
 - **Repositories and clone paths**: **Add repository…** asks for the folder of a local clone and takes `owner/repo` from its git remote on github.com (`origin` first). PRs from a repository without a clone path are listed as "Clone path not set" and are not reviewed; **Set clone path…** on such a PR asks for the clone in Finder.
 - **Language**: English or Japanese. Review notes and answers are written in this language.
 
