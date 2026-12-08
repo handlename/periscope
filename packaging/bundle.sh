@@ -10,7 +10,7 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 
 cargo build --release -p periscope
 # The development MCP server (feature dev-mcp) must never ship.
-if grep -q periscope-dev-mcp target/release/periscope; then
+if strings target/release/periscope | grep -q periscope-dev-mcp; then
   echo "the release binary contains the dev MCP server" >&2
   exit 1
 fi
