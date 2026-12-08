@@ -2,7 +2,7 @@ use gpui::prelude::FluentBuilder;
 use gpui::{
     AppContext, Bounds, Context, DismissEvent, DispatchPhase, Entity, FocusHandle, Focusable,
     InteractiveElement, IntoElement, MouseDownEvent, ParentElement, Pixels, Render, Styled,
-    Subscription, Window, actions, canvas, div, px,
+    Subscription, Window, actions, canvas, div, px, relative,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::resizable::{ResizableState, h_resizable, resizable_panel};
@@ -491,69 +491,61 @@ impl Render for RootView {
                         cx.notify();
                     })),
             );
-        let body = match &self.settings {
-            Some(settings) => div()
-                .key_context("Settings")
-                .size_full()
-                .child(settings.clone())
-                .into_any_element(),
-            None => div()
-                .relative()
-                .size_full()
-                .child(
-                    h_resizable("panes")
-                        .with_state(&self.panes)
-                        .child(
-                            resizable_panel()
-                                .size(px(PANE_WIDTHS[0]))
-                                .size_range(px(200.)..px(420.))
-                                .child(
-                                    div()
-                                        .debug_selector(|| "pane-list".into())
-                                        .size_full()
-                                        .border_r_1()
-                                        .border_color(c(p.line))
-                                        .child(self.pr_list.clone()),
-                                ),
-                        )
-                        .child(
-                            resizable_panel()
-                                .visible(agents_open)
-                                .size(px(PANE_WIDTHS[1]))
-                                .child(
-                                    div()
-                                        .debug_selector(|| "pane-agents".into())
-                                        .size_full()
-                                        .border_r_1()
-                                        .border_color(c(p.line))
-                                        .child(self.agents.clone()),
-                                ),
-                        )
-                        .child(
-                            resizable_panel().size(px(PANE_WIDTHS[2])).child(
+        let body = div()
+            .relative()
+            .size_full()
+            .child(
+                h_resizable("panes")
+                    .with_state(&self.panes)
+                    .child(
+                        resizable_panel()
+                            .size(px(PANE_WIDTHS[0]))
+                            .size_range(px(200.)..px(420.))
+                            .child(
                                 div()
-                                    .debug_selector(|| "pane-note".into())
+                                    .debug_selector(|| "pane-list".into())
                                     .size_full()
-                                    .child(self.note.clone()),
+                                    .border_r_1()
+                                    .border_color(c(p.line))
+                                    .child(self.pr_list.clone()),
                             ),
-                        )
-                        .child(
-                            resizable_panel()
-                                .visible(self.right_open)
-                                .size(px(PANE_WIDTHS[3]))
-                                .child(
-                                    div()
-                                        .debug_selector(|| "pane-pr".into())
-                                        .size_full()
-                                        .border_l_1()
-                                        .border_color(c(p.line))
-                                        .child(self.pr_pane.clone()),
-                                ),
+                    )
+                    .child(
+                        resizable_panel()
+                            .visible(agents_open)
+                            .size(px(PANE_WIDTHS[1]))
+                            .child(
+                                div()
+                                    .debug_selector(|| "pane-agents".into())
+                                    .size_full()
+                                    .border_r_1()
+                                    .border_color(c(p.line))
+                                    .child(self.agents.clone()),
+                            ),
+                    )
+                    .child(
+                        resizable_panel().size(px(PANE_WIDTHS[2])).child(
+                            div()
+                                .debug_selector(|| "pane-note".into())
+                                .size_full()
+                                .child(self.note.clone()),
                         ),
-                )
-                .child(divider_reset(self.panes.clone()))
-                .into_any_element(),
-        };
+                    )
+                    .child(
+                        resizable_panel()
+                            .visible(self.right_open)
+                            .size(px(PANE_WIDTHS[3]))
+                            .child(
+                                div()
+                                    .debug_selector(|| "pane-pr".into())
+                                    .size_full()
+                                    .border_l_1()
+                                    .border_color(c(p.line))
+                                    .child(self.pr_pane.clone()),
+                            ),
+                    ),
+            )
+            .child(divider_reset(self.panes.clone()));
         v_flex()
             .key_context("Panes")
             .track_focus(&self.focus)
@@ -627,6 +619,40 @@ impl Render for RootView {
             .child(title_bar)
             .child(div().flex_1().min_h_0().child(body))
             .child(status_bar)
+            .when_some(self.settings.clone(), |el, settings| {
+                el.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(gpui::black().opacity(0.3))
+                        .id("settings-backdrop")
+                        .occlude()
+                        .on_mouse_down(
+                            gpui::MouseButton::Left,
+                            cx.listener(|this, _, window, cx| this.close_settings(window, cx)),
+                        )
+                        .child(
+                            div()
+                                .id("settings-floating")
+                                .debug_selector(|| "settings-floating".into())
+                                .key_context("Settings")
+                                .occlude()
+                                .w(px(800.))
+                                .h(relative(0.85))
+                                .border_1()
+                                .border_color(c(p.line))
+                                .rounded(px(10.))
+                                .shadow_lg()
+                                .overflow_hidden()
+                                .child(settings),
+                        ),
+                )
+            })
             .when_some(self.palette.clone(), |el, palette| {
                 el.child(
                     div()
