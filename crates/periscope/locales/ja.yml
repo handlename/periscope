@@ -134,3 +134,8 @@ threads:
   react: リアクションを付ける
   load_failed: コメントの読み込みに失敗しました
   action_failed: GitHub への投稿に失敗しました
+reviewer:
+  pending: レビュー依頼中
+  commented: コメント済み
+  changes_requested: 変更を要求
+  approved: 承認済み
