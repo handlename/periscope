@@ -1061,3 +1061,55 @@ fn step_buttons_stay_put_while_stepping(cx: &mut TestAppContext) {
         assert_eq!(bounds(cx, "step-next".into()), Some(at_start));
     }
 }
+
+#[test]
+fn dividers_are_found_within_their_band() {
+    use crate::ui::root::divider_at;
+    let sizes = [260., 520., 600.];
+    assert_eq!(divider_at(262., 0., &sizes), Some(0));
+    assert_eq!(divider_at(776., 0., &sizes), Some(1));
+    assert_eq!(divider_at(400., 0., &sizes), None);
+    assert_eq!(divider_at(1380., 0., &sizes), None);
+}
+
+#[gpui::test]
+fn double_clicking_a_divider_restores_the_default_width(cx: &mut TestAppContext) {
+    use gpui::{MouseButton, MouseDownEvent, MouseUpEvent, point};
+    let (root, cx) = setup(cx);
+    let panes = cx.update(|_, cx| root.read(cx).panes.clone());
+    let widths = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|_, cx| {
+            panes
+                .read(cx)
+                .sizes()
+                .iter()
+                .map(|w| f32::from(*w))
+                .collect::<Vec<_>>()
+        })
+    };
+    cx.update(|window, cx| panes.update(cx, |s, cx| s.resize_panel(0, px(380.), window, cx)));
+    let pr_before = widths(cx)[2];
+    assert_eq!(widths(cx)[0], 380.);
+
+    let at = point(px(381.), px(300.));
+    for click_count in [1, 2] {
+        cx.simulate_event(MouseDownEvent {
+            position: at,
+            modifiers: Modifiers::default(),
+            button: MouseButton::Left,
+            click_count,
+            first_mouse: false,
+        });
+        cx.simulate_event(MouseUpEvent {
+            position: at,
+            modifiers: Modifiers::default(),
+            button: MouseButton::Left,
+            click_count,
+        });
+    }
+    cx.run_until_parked();
+    let after = widths(cx);
+    assert_eq!(after[0], crate::ui::root::PANE_WIDTHS[0]);
+    assert_eq!(after[2], pr_before, "only the list's split moves");
+}
