@@ -27,38 +27,42 @@ fn main() {
     });
     let jobs = AppState::make_jobs(pat, &tools, &store);
 
-    gpui_platform::application().run(move |cx: &mut App| {
-        gpui_component::init(cx);
-        rust_i18n::set_locale(settings.locale.code());
-        ui::root::bind_keys(cx);
-        ui::root::set_menus(cx);
-        let state = cx.new(|cx| {
-            let mut state = AppState::new(settings, records, store, tools, jobs);
-            state.start(cx);
-            state
+    // Without an asset source every icon, such as the diff's add-comment "+",
+    // draws blank.
+    gpui_platform::application()
+        .with_assets(gpui_kit_assets::Assets)
+        .run(move |cx: &mut App| {
+            gpui_component::init(cx);
+            rust_i18n::set_locale(settings.locale.code());
+            ui::root::bind_keys(cx);
+            ui::root::set_menus(cx);
+            let state = cx.new(|cx| {
+                let mut state = AppState::new(settings, records, store, tools, jobs);
+                state.start(cx);
+                state
+            });
+            #[cfg(all(feature = "dev-mcp", debug_assertions))]
+            periscope::dev_mcp::start(state.clone(), cx);
+            cx.on_app_quit(|_| {
+                process::kill_running();
+                async {}
+            })
+            .detach();
+            let bounds = Bounds::centered(None, size(px(1400.), px(900.)), cx);
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    window_min_size: Some(size(px(900.), px(600.))),
+                    ..Default::default()
+                },
+                |window, cx| {
+                    theme::apply(window, cx);
+                    window.observe_window_appearance(theme::apply).detach();
+                    let view = cx.new(|cx| ui::root::RootView::new(state, window, cx));
+                    cx.new(|cx| Root::new(view, window, cx))
+                },
+            )
+            .detach_and_log_err(cx);
+            cx.activate(true);
         });
-        #[cfg(all(feature = "dev-mcp", debug_assertions))]
-        periscope::dev_mcp::start(state.clone(), cx);
-        cx.on_app_quit(|_| {
-            process::kill_running();
-            async {}
-        })
-        .detach();
-        let bounds = Bounds::centered(None, size(px(1400.), px(900.)), cx);
-        cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(900.), px(600.))),
-                ..Default::default()
-            },
-            |window, cx| {
-                theme::apply(window, cx);
-                window.observe_window_appearance(theme::apply).detach();
-                let view = cx.new(|cx| ui::root::RootView::new(state, window, cx));
-                cx.new(|cx| Root::new(view, window, cx))
-            },
-        )
-        .detach_and_log_err(cx);
-        cx.activate(true);
-    });
 }
