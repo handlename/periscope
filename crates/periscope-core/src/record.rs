@@ -17,6 +17,16 @@ pub struct PrRecord {
     pub worktree_present: bool,
     pub questions: Vec<Question>,
     pub last_error: Option<String>,
+    /// What the PR looked like when the user last had it open.
+    pub seen: Option<Seen>,
+}
+
+/// The PR's `updated_at` and the review session of the note, as last seen.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Seen {
+    pub updated_at: String,
+    pub note_session: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +38,27 @@ pub enum ReviewStatus {
 }
 
 impl PrRecord {
+    /// What the user sees of `updated_at` and the note right now.
+    pub fn seen_now(&self, updated_at: &str) -> Seen {
+        Seen {
+            updated_at: updated_at.to_string(),
+            note_session: self.note.as_ref().and(self.session_id.clone()),
+        }
+    }
+
+    /// Whether the PR changed on GitHub (commits, comments, reviews) or got a
+    /// new first-pass note since the user last opened it. A PR never opened
+    /// counts as unread.
+    pub fn is_unread(&self, updated_at: &str) -> bool {
+        match &self.seen {
+            None => true,
+            Some(seen) => {
+                updated_at > seen.updated_at.as_str()
+                    || (self.note.is_some() && self.session_id != seen.note_session)
+            }
+        }
+    }
+
     pub fn start_review(&mut self, head_sha: &str) {
         self.attempted_head_sha = Some(head_sha.to_string());
         self.last_error = Some(INTERRUPTED.to_string());
@@ -113,6 +144,28 @@ pub struct Question {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unread_until_opened_and_again_after_activity_or_a_new_note() {
+        let note: serde_json::Value =
+            serde_json::from_str(include_str!("../fixtures/review_note.json")).unwrap();
+        let note = crate::note::parse_note(&note).unwrap();
+        let mut r = PrRecord::default();
+        assert!(r.is_unread("2026-12-08T10:00:00Z"));
+        r.seen = Some(r.seen_now("2026-12-08T10:00:00Z"));
+        assert!(!r.is_unread("2026-12-08T10:00:00Z"));
+        assert!(r.is_unread("2026-12-08T11:00:00Z"));
+
+        r.finish_review_ok("abc", note.clone(), "s1".into());
+        assert!(r.is_unread("2026-12-08T10:00:00Z"), "a new note");
+        r.seen = Some(r.seen_now("2026-12-08T10:00:00Z"));
+        assert!(!r.is_unread("2026-12-08T10:00:00Z"));
+        r.finish_review_ok("abc", note, "s2".into());
+        assert!(
+            r.is_unread("2026-12-08T10:00:00Z"),
+            "a re-review of the same head"
+        );
+    }
 
     fn question(id: u64) -> Question {
         Question {

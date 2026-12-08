@@ -27,6 +27,7 @@ job:
   done: Done
   not_reviewed: Not reviewed
 list:
+  unread: New activity since you last opened it
   updated_on: "Updated %{time} (UTC)"
   age:
     now: "just now"

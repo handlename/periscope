@@ -396,6 +396,23 @@ impl PrListView {
                             .font_family(cx.theme().mono_font_family.clone())
                             .text_size(px(11.))
                             .text_color(c(p.muted))
+                            .when(state.is_unread(pr), |el| {
+                                let id = format!("unread-{}", key.file_stem());
+                                el.child(
+                                    div()
+                                        .id(SharedString::from(id.clone()))
+                                        .debug_selector(move || id)
+                                        .size(px(7.))
+                                        .rounded_full()
+                                        .bg(c(p.accent))
+                                        .tooltip(|window, cx| {
+                                            gpui_component::tooltip::Tooltip::new(
+                                                t!("list.unread").to_string(),
+                                            )
+                                            .build(window, cx)
+                                        }),
+                                )
+                            })
                             .child(pr.key.to_string())
                             .children(pr.ci.map(|ci| ci_mark(ci, &key, p))),
                     )
