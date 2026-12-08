@@ -207,6 +207,42 @@ fn models_are_picked_from_a_menu_and_saved(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_review_point_opens_the_diff_at_its_lines(cx: &mut TestAppContext) {
+    let mut s = state();
+    let note = s.records.get_mut(&key(1)).unwrap().note.as_mut().unwrap();
+    for r in &mut note.review_points {
+        r.location = "src/lib.rs:1".into();
+    }
+    note.review_points[0].location = "the overall design".into();
+    note.review_points[0].code = None;
+    let (root, cx) = setup_with(cx, s);
+    cx.simulate_resize(size(px(1400.), px(2400.)));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    assert!(
+        bounds(cx, "point-open-0".into()).is_none(),
+        "no place, no link"
+    );
+
+    let link = bounds(cx, "point-open-1".into()).expect("link to the diff");
+    cx.simulate_click(link.center(), Modifiers::default());
+    cx.run_until_parked();
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    let (tab, highlight) = cx.update(|_, cx| {
+        let p = pane.read(cx);
+        (p.tab, p.highlight.clone())
+    });
+    assert_eq!(tab, PrTab::Diff);
+    let (k, range) = highlight.expect("marked lines");
+    assert_eq!(k, key(1));
+    assert_eq!(range.path().as_ref(), "src/lib.rs");
+    assert_eq!((range.start(), range.end()), (1, 1));
+    assert_eq!(range.side(), DiffSide::Modified);
+    assert!(bounds(cx, "pr-diff".into()).is_some());
+}
+
+#[gpui::test]
 fn select_pr_switches_panes(cx: &mut TestAppContext) {
     let (root, cx) = setup(cx);
     let row = bounds(cx, format!("pr-row-{}", key(2).file_stem())).expect("row of PR 2");

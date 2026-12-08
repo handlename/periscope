@@ -17,6 +17,7 @@ use gpui_component::tab::{Tab, TabBar};
 use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme, Sizable, h_flex, v_flex};
 use periscope_core::diff::Side;
+use periscope_core::note::PointTarget;
 use periscope_core::pr::PrKey;
 use rust_i18n::t;
 
@@ -39,6 +40,10 @@ pub struct PrPane {
     pub tab: PrTab,
     show_files: bool,
     diffs: HashMap<PrKey, Entity<DiffState>>,
+    /// The lines of the review point last opened in the diff.
+    pub(crate) highlight: Option<(PrKey, DiffLineRange)>,
+    /// Where the diff scrolls to once it is drawn.
+    scroll_to: Option<(PrKey, DiffLinePosition)>,
     /// The line a draft is being written on.
     pub editor: Option<DraftEditor>,
     pub review_form: Option<Entity<ReviewForm>>,
@@ -108,12 +113,32 @@ impl PrPane {
             tab: PrTab::Description,
             show_files: true,
             diffs: HashMap::new(),
+            highlight: None,
+            scroll_to: None,
             editor: None,
             review_form: None,
             _form_subscription: None,
             threads,
             _subscriptions: subscriptions,
         }
+    }
+
+    /// Shows the diff at a review point's lines on the new side and marks them.
+    pub fn reveal(&mut self, target: &PointTarget, cx: &mut Context<Self>) {
+        let Some(key) = self.state.read(cx).selected.clone() else {
+            return;
+        };
+        let (start, end) = (target.start as usize, target.end as usize);
+        self.highlight = Some((
+            key.clone(),
+            DiffLineRange::new(target.path.clone(), DiffSide::Modified, start, end),
+        ));
+        self.scroll_to = Some((
+            key,
+            DiffLinePosition::new(target.path.clone(), DiffSide::Modified, start),
+        ));
+        self.tab = PrTab::Diff;
+        cx.notify();
     }
 
     pub fn set_tab(&mut self, tab: PrTab, cx: &mut Context<Self>) {
@@ -272,6 +297,14 @@ impl PrPane {
                     .map(|e| e.range.clone()),
             )
             .map(|r| DiffDecoration::new(r).with_background(c(palette(cx).severity[1].1)))
+            .chain(
+                self.highlight
+                    .as_ref()
+                    .filter(|(k, _)| k == key)
+                    .map(|(_, r)| {
+                        DiffDecoration::new(r.clone()).with_background(c(palette(cx).accent_soft))
+                    }),
+            )
             .collect();
         let editor = editor.map(|e| e.input.clone());
         let pane = cx.entity();
@@ -552,6 +585,15 @@ impl Render for PrPane {
                         .entry(key.clone())
                         .or_insert_with(|| diff_view::new_state(&files, cx))
                         .clone();
+                    if let Some((_, position)) = self.scroll_to.take_if(|(k, _)| k == &key) {
+                        diff.update(cx, |d, cx| {
+                            if d.has_line(&position) {
+                                d.scroll_to_line(position, cx)
+                            } else {
+                                d.scroll_to_file(position.path(), cx)
+                            }
+                        });
+                    }
                     div()
                         .id("pr-diff")
                         .debug_selector(|| "pr-diff".into())

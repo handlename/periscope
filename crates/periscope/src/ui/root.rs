@@ -15,7 +15,7 @@ use rust_i18n::t;
 use crate::app_state::AppState;
 use crate::theme::{c, palette};
 use crate::ui::agent_pane::AgentPane;
-use crate::ui::note_pane::NotePane;
+use crate::ui::note_pane::{NotePane, RevealPoint};
 use crate::ui::palette::CommandPalette;
 use crate::ui::pr_list::{PrListView, grouped, local_time};
 use crate::ui::pr_pane::{PrPane, PrTab};
@@ -187,7 +187,14 @@ impl RootView {
         let pr_pane = cx.new(|cx| PrPane::new(state.clone(), window, cx));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        let subscriptions = vec![cx.observe(&state, |_, _, cx| cx.notify())];
+        let subscriptions = vec![
+            cx.observe(&state, |_, _, cx| cx.notify()),
+            cx.subscribe(&note, |this, _, RevealPoint(target), cx| {
+                this.right_open = true;
+                this.pr_pane.update(cx, |p, cx| p.reveal(target, cx));
+                cx.notify();
+            }),
+        ];
         Self {
             state,
             pr_list,

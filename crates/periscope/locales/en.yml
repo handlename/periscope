@@ -89,6 +89,7 @@ menu:
 code:
   copy: Copy code
 note:
+  open_in_diff: Show these lines in the diff
   call_tree: Call tree
   no_selection: Select a PR from the list.
   none: This PR has no note yet.

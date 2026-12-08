@@ -286,6 +286,52 @@ fn check_scene_ids(scene: &Scene) -> Result<(), NoteError> {
     Ok(())
 }
 
+/// Where a review point is in the PR: a file and a range of its lines on
+/// the new side.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PointTarget {
+    pub path: String,
+    pub start: u32,
+    pub end: u32,
+}
+
+/// Reads `path:line`, and the forms agents also write: `path:10-20`,
+/// `path:L10-L20` and `path#L10`.
+pub fn parse_location(location: &str) -> Option<PointTarget> {
+    let (path, lines) = location.trim().rsplit_once([':', '#'])?;
+    let line = |s: &str| {
+        s.trim()
+            .trim_start_matches('L')
+            .parse::<u32>()
+            .ok()
+            .filter(|n| *n > 0)
+    };
+    let (start, end) = match lines.split_once('-') {
+        Some((a, b)) => (line(a)?, line(b)?),
+        None => (line(lines)?, line(lines)?),
+    };
+    (!path.trim().is_empty()).then(|| PointTarget {
+        path: path.trim().to_string(),
+        start: start.min(end),
+        end: start.max(end),
+    })
+}
+
+impl ReviewPoint {
+    /// The lines the point is about: its location, or else its code excerpt.
+    pub fn target(&self) -> Option<PointTarget> {
+        parse_location(&self.location).or_else(|| {
+            let code = self.code.as_ref()?;
+            let start = code.highlight_line.unwrap_or(code.start_line);
+            Some(PointTarget {
+                path: code.path.clone(),
+                start,
+                end: start,
+            })
+        })
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -446,5 +492,56 @@ pub(crate) mod tests {
             enum_of("Node", "kind"),
             json!(["svc", "store", "ext", "note", "gate", "data"])
         );
+    }
+
+    #[test]
+    fn locations_become_targets() {
+        let t = |path: &str, start, end| {
+            Some(PointTarget {
+                path: path.into(),
+                start,
+                end,
+            })
+        };
+        assert_eq!(
+            parse_location("src/config.rs:42"),
+            t("src/config.rs", 42, 42)
+        );
+        assert_eq!(parse_location("src/a.rs:10-20"), t("src/a.rs", 10, 20));
+        assert_eq!(parse_location("src/a.rs:L20-L10"), t("src/a.rs", 10, 20));
+        assert_eq!(parse_location("src/a.rs#L7"), t("src/a.rs", 7, 7));
+        assert_eq!(parse_location("src/a.rs"), None);
+        assert_eq!(parse_location("overall design"), None);
+        assert_eq!(parse_location(":3"), None);
+        assert_eq!(parse_location("src/a.rs:0"), None);
+    }
+
+    #[test]
+    fn a_point_without_a_location_falls_back_to_its_excerpt() {
+        let point = ReviewPoint {
+            severity: Severity::Nit,
+            title: "t".into(),
+            detail: "d".into(),
+            location: "the cache".into(),
+            code: Some(CodeExcerpt {
+                path: "src/cache.rs".into(),
+                start_line: 28,
+                lines: vec!["a".into(), "b".into(), "c".into()],
+                highlight_line: Some(30),
+            }),
+        };
+        assert_eq!(
+            point.target(),
+            Some(PointTarget {
+                path: "src/cache.rs".into(),
+                start: 30,
+                end: 30
+            })
+        );
+        let point = ReviewPoint {
+            code: None,
+            ..point
+        };
+        assert_eq!(point.target(), None);
     }
 }

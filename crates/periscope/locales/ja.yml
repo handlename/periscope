@@ -89,6 +89,7 @@ menu:
 code:
   copy: コードをコピー
 note:
+  open_in_diff: 差分でこの行を表示
   call_tree: 呼び出しツリー
   no_selection: 一覧から PR を選んでください。
   none: この PR のノートはまだありません。
