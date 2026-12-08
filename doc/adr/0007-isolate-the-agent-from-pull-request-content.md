@@ -27,7 +27,7 @@ claude -p --restricted --strict-mcp-config --settings '{"disableAllHooks":true}'
 - `--disable-slash-commands` keeps the PR's skills and commands from loading.
 - `--bare` is not used because it skips OAuth/Keychain and breaks subscription auth.
 - Questions use the same flags with `--resume <session_id>` and without `--json-schema`.
-- After every job the app checks that `git status --porcelain --ignored` in the worktree is empty and marks the job failed otherwise.
+- Before a job the worktree is checked out at the head with `--force` and cleaned with `git clean -ffdx`, and git runs with `core.hooksPath=/dev/null` so the clone's hooks (for example one that copies local files into new worktrees) do not run. After the job the app checks that `git status --porcelain --ignored` is what it was just before the agent ran, and marks the job failed otherwise.
 - Argument building is fixed by tests in core.
 
 ## Consequences

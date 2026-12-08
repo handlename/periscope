@@ -72,12 +72,12 @@ impl Git {
         .map(drop)
     }
 
-    /// Creates the worktree at `sha`, or moves an existing one there.
+    /// Creates the worktree at `sha`, or moves an existing one there and drops
+    /// whatever an earlier job left in it.
     pub fn ensure_worktree(&self, clone: &Path, wt: &Path, sha: &str) -> Result<(), GitError> {
         if wt.join(".git").exists() {
-            return self
-                .run(wt, &["checkout", "--detach", sha], LOCAL_TIMEOUT)
-                .map(drop);
+            self.run(wt, &["checkout", "--force", "--detach", sha], LOCAL_TIMEOUT)?;
+            return self.run(wt, &["clean", "-ffdx"], LOCAL_TIMEOUT).map(drop);
         }
         if let Some(parent) = wt.parent() {
             std::fs::create_dir_all(parent).map_err(|e| GitError::Failed {
@@ -96,10 +96,9 @@ impl Git {
         .map(drop)
     }
 
-    /// True when the worktree has no changed, untracked or ignored files.
-    pub fn is_clean(&self, wt: &Path) -> Result<bool, GitError> {
-        let out = self.run(wt, &["status", "--porcelain", "--ignored"], LOCAL_TIMEOUT)?;
-        Ok(out.trim().is_empty())
+    /// The worktree's changed, untracked and ignored files, as `git status` lists them.
+    pub fn status(&self, wt: &Path) -> Result<String, GitError> {
+        self.run(wt, &["status", "--porcelain", "--ignored"], LOCAL_TIMEOUT)
     }
 
     pub fn remove_worktree(&self, clone: &Path, wt: &Path, number: u64) -> Result<(), GitError> {
@@ -122,8 +121,11 @@ impl Git {
 
     fn run(&self, dir: &Path, args: &[&str], timeout: Duration) -> Result<String, GitError> {
         let mut cmd = Command::new(&self.bin);
+        // The clone's hooks are the user's, for their own checkouts: one that
+        // copies local files into a new worktree would look like agent edits.
         cmd.arg("-C")
             .arg(dir)
+            .args(["-c", "core.hooksPath=/dev/null"])
             .args(args)
             .env("PATH", &self.path_env)
             .env("GIT_TERMINAL_PROMPT", "0");
@@ -251,14 +253,16 @@ pub(crate) mod tests {
 
         g.ensure_worktree(&clone, &wt, &head).unwrap();
         assert_eq!(std::fs::read_to_string(wt.join("a.txt")).unwrap(), "two\n");
-        assert!(g.is_clean(&wt).unwrap());
+        assert!(g.status(&wt).unwrap().is_empty());
 
         let base = sh(&clone, &["rev-parse", "main"]);
         g.ensure_worktree(&clone, &wt, &base).unwrap();
         assert_eq!(std::fs::read_to_string(wt.join("a.txt")).unwrap(), "one\n");
 
         std::fs::write(wt.join("ignored-or-not.txt"), "x").unwrap();
-        assert!(!g.is_clean(&wt).unwrap());
+        assert!(!g.status(&wt).unwrap().is_empty());
+        g.ensure_worktree(&clone, &wt, &head).unwrap();
+        assert!(g.status(&wt).unwrap().is_empty());
 
         g.remove_worktree(&clone, &wt, 1).unwrap();
         assert!(!wt.exists());
@@ -281,7 +285,23 @@ pub(crate) mod tests {
         g.ensure_worktree(&clone, &wt, &head).unwrap();
         std::fs::remove_dir_all(&wt).unwrap();
         g.ensure_worktree(&clone, &wt, &head).unwrap();
-        assert!(g.is_clean(&wt).unwrap());
+        assert!(g.status(&wt).unwrap().is_empty());
+    }
+
+    #[test]
+    fn clone_hooks_do_not_run_in_worktrees() {
+        use std::os::unix::fs::PermissionsExt;
+        let (root, clone, _bare, head) = fixture();
+        let hook = clone.join(".git/hooks/post-checkout");
+        std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        std::fs::write(&hook, "#!/bin/sh\ntouch .env.local\n").unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let g = git();
+        g.fetch_pr(&clone, "origin", 1).unwrap();
+        let wt = root.path().join("wt");
+        g.ensure_worktree(&clone, &wt, &head).unwrap();
+        assert!(!wt.join(".env.local").exists());
+        assert!(g.status(&wt).unwrap().is_empty());
     }
 
     #[test]
