@@ -23,20 +23,61 @@ pub enum StoreError {
     },
 }
 
-/// Settings, PR records and worktrees under one directory, by default
-/// `~/Library/Application Support/periscope`. Only `AppState` writes through it.
+/// PR records, logs and worktrees under a data directory, by default
+/// `~/Library/Application Support/periscope`, and the files the user may edit
+/// (`settings.json`, `keymap.json`) under a config directory, by default
+/// `~/.config/periscope`. Only `AppState` writes through it.
 #[derive(Debug, Clone)]
 pub struct Store {
     dir: PathBuf,
+    config: PathBuf,
 }
 
 impl Store {
+    /// One directory for both data and config, as tests use.
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into() }
+        let dir = dir.into();
+        Self {
+            config: dir.clone(),
+            dir,
+        }
+    }
+
+    pub fn with_config(dir: impl Into<PathBuf>, config: impl Into<PathBuf>) -> Self {
+        Self {
+            dir: dir.into(),
+            config: config.into(),
+        }
     }
 
     pub fn default_dir() -> Option<PathBuf> {
         dirs::data_dir().map(|d| d.join("periscope"))
+    }
+
+    /// `$XDG_CONFIG_HOME/periscope`, or `~/.config/periscope`.
+    pub fn default_config_dir() -> Option<PathBuf> {
+        config_dir_from(std::env::var_os("XDG_CONFIG_HOME"), dirs::home_dir())
+    }
+
+    /// Copies a settings file an older version kept in the data directory to
+    /// the config directory, once. The old file stays where it was.
+    pub fn migrate_settings(&self) -> Result<bool, StoreError> {
+        let old = self.dir.join("settings.json");
+        let new = self.settings_path();
+        if old == new || new.exists() || !old.exists() {
+            return Ok(false);
+        }
+        let io = |source| StoreError::Io {
+            path: new.clone(),
+            source,
+        };
+        fs::create_dir_all(&self.config).map_err(io)?;
+        fs::copy(&old, &new).map_err(io)?;
+        Ok(true)
+    }
+
+    pub fn keymap_path(&self) -> PathBuf {
+        self.config.join("keymap.json")
     }
 
     /// A missing file gives the defaults; a broken one is an error, and the caller
@@ -127,8 +168,8 @@ impl Store {
         self.dir.join("logs").join(key.file_stem())
     }
 
-    fn settings_path(&self) -> PathBuf {
-        self.dir.join("settings.json")
+    pub fn settings_path(&self) -> PathBuf {
+        self.config.join("settings.json")
     }
 
     fn records_dir(&self) -> PathBuf {
@@ -137,6 +178,13 @@ impl Store {
 
     fn record_path(&self, key: &PrKey) -> PathBuf {
         self.records_dir().join(format!("{}.json", key.file_stem()))
+    }
+}
+
+fn config_dir_from(xdg: Option<std::ffi::OsString>, home: Option<PathBuf>) -> Option<PathBuf> {
+    match xdg.filter(|x| Path::new(x).is_absolute()) {
+        Some(x) => Some(PathBuf::from(x).join("periscope")),
+        None => home.map(|h| h.join(".config").join("periscope")),
     }
 }
 
@@ -182,6 +230,47 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), StoreError> {
 mod tests {
     use super::*;
     use periscope_core::settings::Locale;
+
+    #[test]
+    fn config_dir_follows_xdg() {
+        let home = Some(PathBuf::from("/Users/u"));
+        assert_eq!(
+            config_dir_from(Some("/x".into()), home.clone()),
+            Some(PathBuf::from("/x/periscope"))
+        );
+        assert_eq!(
+            config_dir_from(Some("relative".into()), home.clone()),
+            Some(PathBuf::from("/Users/u/.config/periscope"))
+        );
+        assert_eq!(
+            config_dir_from(None, home),
+            Some(PathBuf::from("/Users/u/.config/periscope"))
+        );
+    }
+
+    #[test]
+    fn settings_move_to_the_config_dir_once() {
+        let data = tempfile::tempdir().unwrap();
+        let config = tempfile::tempdir().unwrap();
+        let store = Store::with_config(data.path(), config.path().join("periscope"));
+        assert!(!store.migrate_settings().unwrap(), "nothing to move");
+
+        let mut old = Settings::default();
+        old.query = "is:open author:@me".into();
+        Store::new(data.path()).save_settings(&old).unwrap();
+        assert!(store.migrate_settings().unwrap());
+        assert_eq!(store.load_settings().unwrap(), old);
+        assert!(
+            data.path().join("settings.json").exists(),
+            "the old file stays"
+        );
+
+        let mut newer = old.clone();
+        newer.query = "is:open".into();
+        store.save_settings(&newer).unwrap();
+        assert!(!store.migrate_settings().unwrap());
+        assert_eq!(store.load_settings().unwrap(), newer);
+    }
 
     #[test]
     fn latest_log_is_the_newest() {

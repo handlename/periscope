@@ -8,7 +8,15 @@ use periscope::{keychain, process, theme, ui};
 
 fn main() {
     let tools = Tools::resolve();
-    let store = Store::new(Store::default_dir().expect("no Application Support directory"));
+    let store = Store::with_config(
+        Store::default_dir().expect("no Application Support directory"),
+        Store::default_config_dir().expect("no home directory"),
+    );
+    match store.migrate_settings() {
+        Ok(true) => eprintln!("settings copied to {}", store.settings_path().display()),
+        Ok(false) => {}
+        Err(e) => eprintln!("settings could not be copied to the config directory: {e}"),
+    }
     let settings = store.load_settings().unwrap_or_else(|e| {
         eprintln!("settings could not be read, using defaults: {e}");
         Default::default()
