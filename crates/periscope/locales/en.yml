@@ -25,6 +25,7 @@ list:
   rereview: Re-review
   unconfigured: Clone path not set
 menu:
+  refresh: Refresh list
   settings: Settings…
   quit: Quit periscope
   view: View

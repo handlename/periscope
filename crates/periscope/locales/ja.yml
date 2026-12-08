@@ -25,6 +25,7 @@ list:
   rereview: 再レビュー
   unconfigured: クローン先未設定
 menu:
+  refresh: 一覧を再取得
   settings: 設定…
   quit: periscope を終了
   view: 表示

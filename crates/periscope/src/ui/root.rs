@@ -23,6 +23,7 @@ actions!(
         SelectPrevPr,
         SelectNextPr,
         Rereview,
+        RefreshList,
         ShowDescription,
         ShowDiff,
         ShowComments,
@@ -52,6 +53,7 @@ pub fn set_menus(cx: &mut gpui::App) {
             MenuItem::action(t!("menu.next_pr").to_string(), SelectNextPr),
             MenuItem::separator(),
             MenuItem::action(t!("list.rereview").to_string(), Rereview),
+            MenuItem::action(t!("menu.refresh").to_string(), RefreshList),
         ]),
     ]);
 }
@@ -65,6 +67,7 @@ pub fn bind_keys(cx: &mut gpui::App) {
         KeyBinding::new("up", SelectPrevPr, Some("Panes")),
         KeyBinding::new("down", SelectNextPr, Some("Panes")),
         KeyBinding::new("cmd-r", Rereview, None),
+        KeyBinding::new("shift-cmd-r", RefreshList, None),
         KeyBinding::new("cmd-1", ShowDescription, None),
         KeyBinding::new("cmd-2", ShowDiff, None),
         KeyBinding::new("cmd-3", ShowComments, None),
@@ -265,6 +268,9 @@ impl Render for RootView {
             }))
             .on_action(cx.listener(|this, _: &SelectPrevPr, _, cx| this.select_relative(-1, cx)))
             .on_action(cx.listener(|this, _: &SelectNextPr, _, cx| this.select_relative(1, cx)))
+            .on_action(cx.listener(|this, _: &RefreshList, _, cx| {
+                this.state.update(cx, |s, cx| s.refresh(cx))
+            }))
             .on_action(cx.listener(|this, _: &Rereview, _, cx| {
                 if let Some(key) = this.state.read(cx).selected.clone() {
                     this.state.update(cx, |s, cx| s.rereview(&key, cx));

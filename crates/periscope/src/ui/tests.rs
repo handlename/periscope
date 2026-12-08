@@ -24,7 +24,7 @@ use crate::poller::Jobs;
 use crate::store::Store;
 use crate::ui::pr_pane::PrTab;
 use crate::ui::question::{QuestionStatus, question_status};
-use crate::ui::root::{RootView, ShowComments, ShowDiff};
+use crate::ui::root::{RefreshList, RootView, ShowComments, ShowDiff};
 
 const NOTE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -552,4 +552,60 @@ fn draft_editor_stays_with_its_pr(cx: &mut TestAppContext) {
     assert!(bounds(cx, "review-form".into()).is_some());
     cx.update(|_, cx| state.update(cx, |s, cx| s.remove_draft(&key(1), id, cx)));
     assert!(cx.update(|_, cx| state.read(cx).drafts[&key(1)].is_empty()));
+}
+
+/// A search the mock refuses still counts as a poll; the list stays empty.
+fn search_mock(server: &mut mockito::Server, hits: usize) -> mockito::Mock {
+    server
+        .mock("POST", "/graphql")
+        .match_body(mockito::Matcher::Regex("search".into()))
+        .with_body(r#"{"data":null,"errors":[{"message":"refused"}]}"#)
+        .expect(hits)
+        .create()
+}
+
+#[gpui::test]
+fn changed_query_polls_again(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let search = search_mock(&mut server, 3);
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.start(cx)));
+    cx.run_until_parked();
+
+    let save = |cx: &mut VisualTestContext, query: &str, interval: u64| {
+        cx.update(|_, cx| {
+            state.update(cx, |s, cx| {
+                let mut settings = s.settings.clone();
+                settings.query = query.into();
+                settings.set_poll_interval_secs(interval);
+                s.save_settings(settings, cx).unwrap();
+            })
+        });
+        cx.run_until_parked();
+    };
+    let query = cx.update(|_, cx| state.read(cx).settings.query.clone());
+    save(cx, &query, 300);
+    save(cx, "is:open author:@me", 300);
+    save(cx, "is:open author:@me", 600);
+    search.assert();
+}
+
+#[gpui::test]
+fn refresh_list_polls_now(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let search = search_mock(&mut server, 2);
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    cx.dispatch_action(RefreshList);
+    cx.run_until_parked();
+    // A refresh while a search is in flight is dropped.
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| {
+        state.update(cx, |s, cx| {
+            s.refresh(cx);
+            s.refresh(cx);
+        })
+    });
+    cx.run_until_parked();
+    search.assert();
 }
