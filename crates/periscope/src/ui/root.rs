@@ -1,10 +1,11 @@
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    KeyBinding, ParentElement, Render, Styled, Subscription, Window, actions, div, px,
+    AppContext, Bounds, Context, DispatchPhase, Entity, FocusHandle, Focusable, InteractiveElement,
+    IntoElement, KeyBinding, MouseDownEvent, ParentElement, Pixels, Render, Styled, Subscription,
+    Window, actions, canvas, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::resizable::{h_resizable, resizable_panel};
+use gpui_component::resizable::{ResizableState, h_resizable, resizable_panel};
 use gpui_component::{Selectable, Sizable, h_flex, v_flex};
 use rust_i18n::t;
 
@@ -58,6 +59,34 @@ pub fn set_menus(cx: &mut gpui::App) {
     ]);
 }
 
+/// The default width of each pane, left to right; double-clicking a divider
+/// restores the pane beside it that is not the note pane.
+pub const PANE_WIDTHS: [f32; 3] = [260., 520., 600.];
+const NOTE_PANE: usize = 1;
+/// How far from a divider a double click still counts as on it: the width of
+/// the band that drags it.
+const DIVIDER_SLOP: f32 = 5.;
+
+/// The divider within reach of `x`, counted from the left. Panels are
+/// `sizes` wide and laid out from `left`.
+pub fn divider_at(x: f32, left: f32, sizes: &[f32]) -> Option<usize> {
+    let mut edge = left;
+    sizes[..sizes.len().saturating_sub(1)].iter().position(|w| {
+        edge += w;
+        (x - edge).abs() <= DIVIDER_SLOP
+    })
+}
+
+/// The pane a divider's double click restores, with its default width.
+fn reset_target(divider: usize) -> (usize, f32) {
+    let pane = if divider < NOTE_PANE {
+        divider
+    } else {
+        divider + 1
+    };
+    (pane, PANE_WIDTHS[pane])
+}
+
 pub fn bind_keys(cx: &mut gpui::App) {
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.bind_keys([
@@ -84,6 +113,7 @@ pub struct RootView {
     pub pr_pane: Entity<PrPane>,
     pub settings: Option<Entity<SettingsView>>,
     pub right_open: bool,
+    pub panes: Entity<ResizableState>,
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -103,6 +133,7 @@ impl RootView {
             pr_pane,
             settings: None,
             right_open: true,
+            panes: cx.new(|_| ResizableState::default()),
             focus,
             _subscriptions: subscriptions,
         }
@@ -142,6 +173,41 @@ impl RootView {
         let key = order[next].clone();
         self.state.update(cx, |s, cx| s.select(key, cx));
     }
+}
+
+/// Listens for double clicks on the dividers. The group draws its own
+/// dividers and takes no listeners for them, and a divider's band hides it
+/// from the elements behind, so this listens to the window's mouse events.
+fn divider_reset(panes: Entity<ResizableState>) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds: Bounds<Pixels>, _, window, _| {
+            window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
+                if phase != DispatchPhase::Bubble
+                    || e.click_count != 2
+                    || !bounds.contains(&e.position)
+                {
+                    return;
+                }
+                let sizes: Vec<f32> = panes
+                    .read(cx)
+                    .sizes()
+                    .iter()
+                    .map(|w| f32::from(*w))
+                    .collect();
+                let Some(divider) = divider_at(e.position.x.into(), bounds.left().into(), &sizes)
+                else {
+                    return;
+                };
+                let (pane, width) = reset_target(divider);
+                panes.update(cx, |s, cx| s.resize_panel(pane, px(width), window, cx));
+            });
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
 }
 
 impl Focusable for RootView {
@@ -213,41 +279,48 @@ impl Render for RootView {
                 .size_full()
                 .child(settings.clone())
                 .into_any_element(),
-            None => h_resizable("panes")
+            None => div()
+                .relative()
+                .size_full()
                 .child(
-                    resizable_panel()
-                        .size(px(260.))
-                        .size_range(px(200.)..px(420.))
+                    h_resizable("panes")
+                        .with_state(&self.panes)
                         .child(
-                            div()
-                                .debug_selector(|| "pane-list".into())
-                                .size_full()
-                                .border_r_1()
-                                .border_color(c(p.line))
-                                .child(self.pr_list.clone()),
+                            resizable_panel()
+                                .size(px(PANE_WIDTHS[0]))
+                                .size_range(px(200.)..px(420.))
+                                .child(
+                                    div()
+                                        .debug_selector(|| "pane-list".into())
+                                        .size_full()
+                                        .border_r_1()
+                                        .border_color(c(p.line))
+                                        .child(self.pr_list.clone()),
+                                ),
+                        )
+                        .child(
+                            resizable_panel().size(px(PANE_WIDTHS[1])).child(
+                                div()
+                                    .debug_selector(|| "pane-note".into())
+                                    .size_full()
+                                    .child(self.note.clone()),
+                            ),
+                        )
+                        .child(
+                            resizable_panel()
+                                .visible(self.right_open)
+                                .size(px(PANE_WIDTHS[2]))
+                                .child(
+                                    div()
+                                        .debug_selector(|| "pane-pr".into())
+                                        .size_full()
+                                        .border_l_1()
+                                        .border_color(c(p.line))
+                                        .child(self.pr_pane.clone()),
+                                ),
                         ),
                 )
-                .child(
-                    resizable_panel().size(px(520.)).child(
-                        div()
-                            .debug_selector(|| "pane-note".into())
-                            .size_full()
-                            .child(self.note.clone()),
-                    ),
-                )
-                .child(
-                    resizable_panel()
-                        .visible(self.right_open)
-                        .size(px(600.))
-                        .child(
-                            div()
-                                .debug_selector(|| "pane-pr".into())
-                                .size_full()
-                                .border_l_1()
-                                .border_color(c(p.line))
-                                .child(self.pr_pane.clone()),
-                        ),
-                )
+                .child(divider_reset(self.panes.clone()))
                 .into_any_element(),
         };
         v_flex()
