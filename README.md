@@ -184,6 +184,8 @@ The icons are from [Lucide](https://lucide.dev) (ISC License), bundled by gpui-k
 
 Avatars and images in PR descriptions and comments are fetched without your token.
 
+A `<details>` section in a PR description or comment is shown as its summary with an arrow; click it to unfold the rest. Sections start folded, except those whose tag has `open`, as on GitHub.
+
 ## How periscope finds `claude` and `git`
 
 An app opened from Finder does not get your shell's `PATH`. periscope looks for each tool in this order:

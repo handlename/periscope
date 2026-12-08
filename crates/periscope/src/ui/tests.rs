@@ -257,6 +257,44 @@ fn select_pr_switches_panes(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn details_in_a_description_start_folded_and_open_on_click(cx: &mut TestAppContext) {
+    let mut s = state();
+    if let Some(PrBody::Loaded { meta, .. }) = s.bodies.get_mut(&key(1)) {
+        meta.body = "Intro\n\n<details>\n<summary>Logs</summary>\n\nlong log\n</details>\n\n<details open><summary>Shown</summary>kept open</details>".into();
+    }
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let id = format!("md-{}", key(1).file_stem());
+    let row = bounds(cx, format!("details-{id}-1")).expect("summary row");
+    assert!(
+        bounds(cx, format!("details-body-{id}-1")).is_none(),
+        "folded"
+    );
+    assert!(
+        bounds(cx, format!("details-body-{id}-2")).is_some(),
+        "open attribute"
+    );
+
+    cx.simulate_click(row.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(
+        bounds(cx, format!("details-body-{id}-1")).is_some(),
+        "opened"
+    );
+
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    cx.dispatch_action(crate::ui::root::ShowDescription);
+    cx.run_until_parked();
+    assert!(
+        bounds(cx, format!("details-body-{id}-1")).is_some(),
+        "still open"
+    );
+}
+
+#[gpui::test]
 fn tab_switch_description_diff(cx: &mut TestAppContext) {
     let (root, cx) = setup(cx);
     let state = cx.update(|_, cx| root.read(cx).state.clone());
