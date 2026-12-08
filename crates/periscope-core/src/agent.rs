@@ -11,6 +11,8 @@ pub struct ReviewRequest {
     pub prompt: String,
     pub schema: String,
     pub timeout: Duration,
+    /// Where the session's stream is written as it arrives.
+    pub log: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -25,6 +27,7 @@ pub struct AskRequest {
     pub session_id: String,
     pub question: String,
     pub timeout: Duration,
+    pub log: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -77,8 +80,10 @@ fn isolation_args() -> Vec<String> {
         "--permission-mode",
         "dontAsk",
         "--disable-slash-commands",
+        // One JSON event per line, so a running session can be followed in its log.
         "--output-format",
-        "json",
+        "stream-json",
+        "--verbose",
     ]
     .map(String::from)
     .to_vec()
@@ -110,9 +115,16 @@ struct ClaudeResult {
     structured_output: Option<serde_json::Value>,
 }
 
+/// The `result` event, the last line of a `stream-json` run; a single `json`
+/// result is read too.
 fn parse_claude_result(stdout: &str) -> Result<ClaudeResult, AgentError> {
-    let r: ClaudeResult = serde_json::from_str(stdout.trim())
-        .map_err(|e| AgentError::InvalidOutput(e.to_string()))?;
+    let line = stdout
+        .lines()
+        .rev()
+        .find(|l| serde_json::from_str::<serde_json::Value>(l).is_ok_and(|v| v["type"] == "result"))
+        .unwrap_or(stdout.trim());
+    let r: ClaudeResult =
+        serde_json::from_str(line).map_err(|e| AgentError::InvalidOutput(e.to_string()))?;
     if r.subtype == "error_max_structured_output_retries" {
         return Err(AgentError::MaxStructuredOutputRetries);
     }
@@ -126,7 +138,7 @@ fn parse_claude_result(stdout: &str) -> Result<ClaudeResult, AgentError> {
     Ok(r)
 }
 
-/// Reads `claude -p --output-format json` stdout from a review run.
+/// Reads the stdout of a review run.
 pub fn parse_review_result(stdout: &str) -> Result<ReviewOutcome, AgentError> {
     let r = parse_claude_result(stdout)?;
     let output = r
@@ -138,7 +150,7 @@ pub fn parse_review_result(stdout: &str) -> Result<ReviewOutcome, AgentError> {
     })
 }
 
-/// Reads `claude -p --resume ... --output-format json` stdout from a question.
+/// Reads the stdout of a question (`claude -p --resume ...`).
 pub fn parse_ask_result(stdout: &str) -> Result<Answer, AgentError> {
     let r = parse_claude_result(stdout)?;
     let markdown = r
@@ -171,7 +183,8 @@ mod tests {
         assert_eq!(value("--allowedTools"), Some("Read,Grep,Glob"));
         assert_eq!(value("--permission-mode"), Some("dontAsk"));
         assert_eq!(value("--settings"), Some(r#"{"disableAllHooks":true}"#));
-        assert_eq!(value("--output-format"), Some("json"));
+        assert_eq!(value("--output-format"), Some("stream-json"));
+        assert!(pos("--verbose").is_some());
         assert!(!args.iter().any(|a| a.contains("Bash")));
         assert!(!args.iter().any(|a| a.contains("bypassPermissions")));
     }
@@ -203,6 +216,21 @@ mod tests {
 
     fn stdout(fields: &str) -> String {
         format!(r#"{{"type":"result","session_id":"s1",{fields}}}"#)
+    }
+
+    #[test]
+    fn parse_result_from_a_stream() {
+        let note = serde_json::from_str::<serde_json::Value>(SAMPLE).unwrap();
+        let out = format!(
+            "{}\n{}\n{}\n",
+            r#"{"type":"system","subtype":"init","session_id":"s1"}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Looking"}]}}"#,
+            stdout(&format!(
+                r#""subtype":"success","is_error":false,"structured_output":{note}"#
+            ))
+        );
+        let outcome = parse_review_result(&out).unwrap();
+        assert_eq!(outcome.session_id, "s1");
     }
 
     #[test]

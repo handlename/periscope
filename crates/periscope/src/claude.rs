@@ -33,6 +33,7 @@ impl ClaudeCodeRunner {
                 None,
                 Vec::new(),
                 Duration::from_secs(10),
+                None,
             )
             .ok()?;
         out.status.success().then(|| out.stdout.trim().to_string())
@@ -44,6 +45,7 @@ impl ClaudeCodeRunner {
         cwd: Option<&std::path::Path>,
         stdin: Vec<u8>,
         timeout: Duration,
+        log: Option<&std::path::Path>,
     ) -> Result<Output, AgentError> {
         let bin = self
             .bin
@@ -54,7 +56,7 @@ impl ClaudeCodeRunner {
         if let Some(cwd) = cwd {
             cmd.current_dir(cwd);
         }
-        process::run(cmd, stdin, timeout).map_err(|e| match e {
+        process::run_logged(cmd, stdin, timeout, log).map_err(|e| match e {
             ProcessError::Timeout(t) => AgentError::Timeout(t),
             ProcessError::Spawn { program, source } => {
                 AgentError::NotFound(format!("{program}: {source}"))
@@ -89,6 +91,7 @@ impl AgentRunner for ClaudeCodeRunner {
             Some(&req.cwd),
             req.prompt.clone().into_bytes(),
             req.timeout,
+            req.log.as_deref(),
         )?;
         parse_or_exit(out, parse_review_result)
     }
@@ -99,6 +102,7 @@ impl AgentRunner for ClaudeCodeRunner {
             Some(&req.cwd),
             req.question.clone().into_bytes(),
             req.timeout,
+            req.log.as_deref(),
         )?;
         parse_or_exit(out, parse_ask_result)
     }
@@ -153,9 +157,14 @@ mod tests {
                 prompt: "Review this".into(),
                 schema: REVIEW_NOTE_SCHEMA.into(),
                 timeout: Duration::from_secs(10),
+                log: Some(dir.path().join("logs/review.log")),
             })
             .unwrap();
         assert_eq!(outcome.session_id, "s9");
+        let log = std::fs::read_to_string(dir.path().join("logs/review.log")).unwrap();
+        let (ms, event) = log.lines().next().unwrap().split_once('\t').unwrap();
+        assert!(ms.parse::<u64>().is_ok());
+        assert!(event.contains(r#""session_id":"s9""#));
         let read = |f: &str| std::fs::read_to_string(dir.path().join(f)).unwrap();
         assert_eq!(read("stdin"), "Review this");
         assert!(read("args").lines().any(|a| a == "--restricted"));
@@ -176,6 +185,7 @@ mod tests {
                 session_id: "s1".into(),
                 question: "Why?".into(),
                 timeout: Duration::from_secs(10),
+                log: None,
             })
             .unwrap();
         assert_eq!(answer.markdown, "Because.");
@@ -191,6 +201,7 @@ mod tests {
             prompt: String::new(),
             schema: "{}".into(),
             timeout: Duration::from_secs(10),
+            log: None,
         };
         let runner = ClaudeCodeRunner::new(Some(stub(dir.path(), "not json", 0)), "/usr/bin:/bin");
         assert!(matches!(
@@ -214,6 +225,7 @@ mod tests {
             session_id: "s".into(),
             question: "q".into(),
             timeout: Duration::from_secs(1),
+            log: None,
         };
         assert!(matches!(runner.ask(&req), Err(AgentError::NotFound(_))));
         assert_eq!(runner.version(), None);

@@ -86,6 +86,7 @@ impl Jobs {
             prompt,
             schema: REVIEW_NOTE_SCHEMA.to_string(),
             timeout: REVIEW_TIMEOUT,
+            log: Some(self.store.new_log_path(key, "review")),
         });
         self.ensure_untouched(&wt)?;
         result
@@ -113,6 +114,7 @@ impl Jobs {
             session_id,
             question: question.text.clone(),
             timeout: ASK_TIMEOUT,
+            log: Some(self.store.new_log_path(key, "ask")),
         });
         self.ensure_untouched(&wt)?;
         result.map(JobOutcome::Answered).map_err(|e| e.to_string())

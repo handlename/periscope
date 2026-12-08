@@ -46,6 +46,9 @@ note:
   none: この PR のノートはまだありません。
   running: この PR を一次レビュー中です…
   start_review: 一次レビューを開始
+  show_log: セッションのログを表示
+  hide_log: セッションのログを隠す
+  log_empty: まだログはありません。
   summary: 概要
   focus: 注目点
   review_points: 指摘
