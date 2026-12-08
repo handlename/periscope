@@ -17,7 +17,8 @@ use crate::claude::ClaudeCodeRunner;
 use crate::env::Tools;
 use crate::git::Git;
 use crate::github::{
-    API_URL, DraftComment, GitHubClient, IssueComment, Reaction, ReactionTarget, ReviewEvent,
+    API_URL, DraftComment, GitHubClient, IssueComment, PrSearch, Reaction, ReactionTarget,
+    ReviewEvent,
 };
 use crate::poller::{JobOutcome, JobResult, Jobs, confirm_closed};
 use crate::store::Store;
@@ -172,7 +173,8 @@ impl AppState {
         self.poll_task = None;
         self.polling = false;
         self.refresh_pending = false;
-        if self.jobs.is_none() {
+        // An empty query would page through every PR on GitHub.
+        if self.jobs.is_none() || self.settings.query.trim().is_empty() {
             return;
         }
         self.polling = true;
@@ -187,12 +189,31 @@ impl AppState {
                 }) else {
                     return;
                 };
-                let fetched = cx
-                    .background_spawn({
-                        let github = github.clone();
-                        async move { github.list_prs(&query) }
-                    })
-                    .await;
+                let mut search = PrSearch::new(&query);
+                let fetched = loop {
+                    let (next, read) = cx
+                        .background_spawn({
+                            let github = github.clone();
+                            async move {
+                                let read = github.next_page(&mut search);
+                                (search, read)
+                            }
+                        })
+                        .await;
+                    search = next;
+                    if let Err(e) = read {
+                        break Err(e);
+                    }
+                    if search.is_done() {
+                        break Ok(search.into_list());
+                    }
+                    // The last page can be many seconds away on a broad query.
+                    let shown = search.items().to_vec();
+                    let _ = this.update(cx, |s, cx| {
+                        s.prs = shown;
+                        cx.notify();
+                    });
+                };
                 let _ = this.update(cx, |s, cx| {
                     s.polling = false;
                     cx.notify();

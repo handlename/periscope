@@ -21,6 +21,7 @@ list:
   updated: "%{time} に更新"
   search: PR を検索
   no_pat: 巡回を始めるには設定で Personal access token を入力してください。
+  no_query: PR を一覧するには設定で検索クエリを入力してください。
   other_group: その他
   poll_error: 巡回に失敗しました
   save_error: 保存に失敗しました

@@ -131,6 +131,15 @@ impl Render for PrListView {
                     .text_color(c(p.muted))
                     .child(t!("list.no_pat").to_string()),
             );
+        } else if state.settings.query.trim().is_empty() {
+            list = list.child(
+                div()
+                    .px_3()
+                    .py_2()
+                    .text_xs()
+                    .text_color(c(p.muted))
+                    .child(t!("list.no_query").to_string()),
+            );
         }
         if let Some(err) = &state.poll_error {
             list = list.child(

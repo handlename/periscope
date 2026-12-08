@@ -649,3 +649,63 @@ fn refresh_key_reaches_root_after_clicks(cx: &mut TestAppContext) {
     cx.run_until_parked();
     search.assert();
 }
+
+#[gpui::test]
+fn first_search_page_is_listed_before_the_last(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let page = |number: u64, cursor: Option<&str>| {
+        serde_json::json!({ "data": { "search": {
+            "issueCount": 2,
+            "pageInfo": { "hasNextPage": cursor.is_some(), "endCursor": cursor },
+            "nodes": [{
+                "number": number, "title": format!("PR {number}"),
+                "updatedAt": "2026-12-08T00:00:00Z", "headRefOid": "sha",
+                "author": { "login": "a" },
+                "repository": { "name": "elsewhere", "owner": { "login": "other" } }
+            }]
+        } } })
+        .to_string()
+    };
+    server
+        .mock("POST", "/graphql")
+        .match_body(mockito::Matcher::PartialJson(
+            serde_json::json!({ "variables": { "after": null } }),
+        ))
+        .with_body(page(1, Some("c1")))
+        .create();
+    server
+        .mock("POST", "/graphql")
+        .match_body(mockito::Matcher::PartialJson(
+            serde_json::json!({ "variables": { "after": "c1" } }),
+        ))
+        .with_body(page(2, None))
+        .create();
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let _watch = cx.update(|_, cx| {
+        let seen = seen.clone();
+        cx.observe(&state, move |s, cx| {
+            let s = s.read(cx);
+            seen.borrow_mut().push((s.polling, s.prs.len()));
+        })
+    });
+    cx.update(|_, cx| state.update(cx, |s, cx| s.start(cx)));
+    cx.run_until_parked();
+    assert!(seen.borrow().contains(&(true, 1)), "{:?}", seen.borrow());
+    assert_eq!(seen.borrow().last(), Some(&(false, 2)));
+}
+
+#[gpui::test]
+fn empty_query_does_not_search(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let search = search_mock(&mut server, 0);
+    let mut s = state_with_github(server.url());
+    s.settings.query = " ".into();
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.refresh(cx)));
+    cx.run_until_parked();
+    assert!(!cx.update(|_, cx| state.read(cx).polling));
+    search.assert();
+}

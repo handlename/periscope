@@ -21,6 +21,7 @@ list:
   updated: "Updated at %{time}"
   search: Search PRs
   no_pat: Set a Personal access token in Settings to start polling.
+  no_query: Set a search query in Settings to list PRs.
   other_group: Other
   poll_error: Poll failed
   save_error: Saving failed

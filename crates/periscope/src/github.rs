@@ -93,6 +93,49 @@ pub struct PrDetail {
     pub open: bool,
 }
 
+/// A PR search read a page at a time, so the list can be shown before the
+/// last page arrives.
+#[derive(Debug, Clone)]
+pub struct PrSearch {
+    query: String,
+    after: Option<String>,
+    items: Vec<PrSummary>,
+    count: u64,
+    done: bool,
+    pages_complete: bool,
+}
+
+impl PrSearch {
+    pub fn new(query: &str) -> Self {
+        Self {
+            query: with_is_pr(query),
+            after: None,
+            items: Vec::new(),
+            count: 0,
+            done: false,
+            pages_complete: true,
+        }
+    }
+
+    pub fn items(&self) -> &[PrSummary] {
+        &self.items
+    }
+
+    pub fn is_done(&self) -> bool {
+        self.done
+    }
+
+    /// `complete` is false when a page was missing or the count disagrees with
+    /// `issueCount` (search stops at 1000).
+    pub fn into_list(self) -> FetchedList {
+        let complete = self.pages_complete && self.count == self.items.len() as u64;
+        FetchedList {
+            items: self.items,
+            complete,
+        }
+    }
+}
+
 /// Blocking GitHub client; callers run it on the background executor.
 /// `base_url` is swapped for a mock server in tests.
 #[derive(Clone)]
@@ -116,9 +159,17 @@ impl GitHubClient {
         }
     }
 
-    /// Every PR matching `query`, 100 per page. `complete` is false when a page was
-    /// missing or the count disagrees with `issueCount` (search stops at 1000).
+    /// Every PR matching `query`, 100 per page.
     pub fn list_prs(&self, query: &str) -> Result<FetchedList, GitHubError> {
+        let mut search = PrSearch::new(query);
+        while !search.is_done() {
+            self.next_page(&mut search)?;
+        }
+        Ok(search.into_list())
+    }
+
+    /// Reads the next page of `search` into its items.
+    pub fn next_page(&self, search: &mut PrSearch) -> Result<(), GitHubError> {
         const GQL: &str = "query($q: String!, $after: String) {
   search(query: $q, type: ISSUE, first: 100, after: $after) {
     issueCount
@@ -130,27 +181,21 @@ impl GitHubClient {
     } }
   }
 }";
-        let q = with_is_pr(query);
-        let mut items = Vec::new();
-        let mut after: Option<String> = None;
-        let (count, complete_pages) = loop {
-            let data = self.graphql(GQL, json!({ "q": q, "after": after }))?;
-            let search = &data["search"];
-            for node in search["nodes"].as_array().into_iter().flatten() {
-                if let Some(pr) = pr_summary(node) {
-                    items.push(pr);
-                }
+        let data = self.graphql(GQL, json!({ "q": search.query, "after": search.after }))?;
+        let found = &data["search"];
+        for node in found["nodes"].as_array().into_iter().flatten() {
+            if let Some(pr) = pr_summary(node) {
+                search.items.push(pr);
             }
-            let page = &search["pageInfo"];
-            let count = search["issueCount"].as_u64().unwrap_or(0);
-            match (page["hasNextPage"].as_bool(), page["endCursor"].as_str()) {
-                (Some(true), Some(cursor)) => after = Some(cursor.to_string()),
-                (Some(true), None) => break (count, false),
-                _ => break (count, true),
-            }
-        };
-        let complete = complete_pages && count == items.len() as u64;
-        Ok(FetchedList { items, complete })
+        }
+        search.count = found["issueCount"].as_u64().unwrap_or(0);
+        let page = &found["pageInfo"];
+        match (page["hasNextPage"].as_bool(), page["endCursor"].as_str()) {
+            (Some(true), Some(cursor)) => search.after = Some(cursor.to_string()),
+            (Some(true), None) => (search.done, search.pages_complete) = (true, false),
+            _ => search.done = true,
+        }
+        Ok(())
     }
 
     pub fn pr_detail(&self, key: &PrKey) -> Result<PrDetail, GitHubError> {
