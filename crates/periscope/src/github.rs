@@ -128,6 +128,11 @@ impl PrSearch {
         self.done
     }
 
+    /// How many PRs GitHub found, which can be more than search returns.
+    pub fn total(&self) -> u64 {
+        self.count
+    }
+
     /// `complete` is false when a page was missing or the count disagrees with
     /// `issueCount` (search stops at 1000).
     pub fn into_list(self) -> FetchedList {

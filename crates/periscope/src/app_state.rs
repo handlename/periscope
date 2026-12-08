@@ -105,6 +105,8 @@ pub struct AppState {
     refresh_pending: bool,
     /// When the last search succeeded.
     pub last_polled: Option<SystemTime>,
+    /// What the last search found in all, when that is more than it listed.
+    pub unlisted_total: Option<u64>,
     job_task: Option<Task<()>>,
 }
 
@@ -148,6 +150,7 @@ impl AppState {
             polling: false,
             refresh_pending: false,
             last_polled: None,
+            unlisted_total: None,
             job_task: None,
         }
     }
@@ -216,7 +219,7 @@ impl AppState {
                         break Err(e);
                     }
                     if search.is_done() {
-                        break Ok(search.into_list());
+                        break Ok((search.total(), search.into_list()));
                     }
                     // The last page can be many seconds away on a broad query.
                     let shown = search.items().to_vec();
@@ -230,9 +233,10 @@ impl AppState {
                     cx.notify();
                 });
                 let plan = match fetched {
-                    Ok(list) => this
+                    Ok((total, list)) => this
                         .update(cx, |s, cx| {
                             s.last_polled = Some(SystemTime::now());
+                            s.unlisted_total = (total > list.items.len() as u64).then_some(total);
                             s.apply_list(list, cx)
                         })
                         .ok(),

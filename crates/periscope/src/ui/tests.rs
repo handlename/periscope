@@ -989,3 +989,31 @@ fn ci_and_size_are_listed(cx: &mut TestAppContext) {
     assert!(bounds(cx, format!("ci-{two}")).is_none());
     assert!(bounds(cx, format!("size-{two}")).is_none());
 }
+
+#[gpui::test]
+fn search_past_its_limit_is_reported(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    server
+        .mock("POST", "/graphql")
+        .with_body(
+            serde_json::json!({ "data": { "search": {
+                "issueCount": 1500,
+                "pageInfo": { "hasNextPage": false, "endCursor": null },
+                "nodes": [{
+                    "number": 1, "title": "PR 1",
+                    "updatedAt": "2026-12-08T00:00:00Z", "headRefOid": "sha",
+                    "author": { "login": "a" },
+                    "repository": { "name": "elsewhere", "owner": { "login": "other" } }
+                }]
+            } } })
+            .to_string(),
+        )
+        .create();
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    assert!(bounds(cx, "list-truncated".into()).is_none());
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.start(cx)));
+    cx.run_until_parked();
+    assert_eq!(cx.update(|_, cx| state.read(cx).unlisted_total), Some(1500));
+    assert!(bounds(cx, "list-truncated".into()).is_some());
+}

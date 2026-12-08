@@ -162,6 +162,19 @@ impl Render for PrListView {
                     .child(t!("list.no_hits").to_string()),
             );
         }
+        if let Some(total) = state.unlisted_total {
+            list = list.child(
+                div()
+                    .debug_selector(|| "list-truncated".into())
+                    .px_3()
+                    .py_2()
+                    .text_xs()
+                    .text_color(c(p.muted))
+                    .child(
+                        t!("list.truncated", shown = state.prs.len(), total = total).to_string(),
+                    ),
+            );
+        }
         if let Some(err) = &state.poll_error {
             list = list.child(
                 div()
