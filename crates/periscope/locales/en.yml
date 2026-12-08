@@ -199,7 +199,7 @@ threads:
   reply: Reply
   reply_placeholder: Write a reply
   send: Send reply
-  react: Add reaction
+  react: "React: %{reaction}"
   load_failed: Loading the comments failed
   action_failed: Posting to GitHub failed
 reviewer:
@@ -237,3 +237,12 @@ status:
   seven_day: 7d
   paused_five_hour: "Automatic reviews paused: 5-hour usage %{percent}% ≥ %{limit}%. Manual reviews still run."
   paused_seven_day: "Automatic reviews paused: weekly usage %{percent}% ≥ %{limit}%. Manual reviews still run."
+reaction:
+  thumbs_up: Thumbs up
+  thumbs_down: Thumbs down
+  laugh: Laugh
+  hooray: Hooray
+  confused: Confused
+  heart: Heart
+  rocket: Rocket
+  eyes: Eyes

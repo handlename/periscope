@@ -178,7 +178,9 @@ Clicking a review point's location (`src/config.rs:42`, or a range such as `src/
 
 A blue dot before a PR's key marks it unread: it has new commits, comments or reviews, or a new first-pass note, since you last opened it. Opening it clears the dot; a PR you have never opened counts as unread.
 
-Each PR in the list shows its reviewers as avatars, with the login in a tooltip (a team shows its initial), each followed by: ○ review requested, ✎ commented, ± changes requested, ✓ approved. A reviewer asked again after reviewing counts as requested. Next to the PR number are the head commit's checks (✓ passed, ✗ failed, ● running).
+Each PR in the list shows its reviewers as avatars, with the login in a tooltip (a team shows its initial), each followed by an icon: an open circle for review requested, a pencil for commented, a diff mark for changes requested, a check for approved. A reviewer asked again after reviewing counts as requested. Next to the PR number are the head commit's checks: a check when they passed, a cross when one failed, a dot while they run.
+
+The icons are from [Lucide](https://lucide.dev) (ISC License), bundled by gpui-kit-assets.
 
 Avatars and images in PR descriptions and comments are fetched without your token.
 

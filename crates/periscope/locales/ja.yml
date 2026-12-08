@@ -199,7 +199,7 @@ threads:
   reply: 返信
   reply_placeholder: 返信を書く
   send: 返信を送信
-  react: リアクションを付ける
+  react: "リアクション: %{reaction}"
   load_failed: コメントの読み込みに失敗しました
   action_failed: GitHub への投稿に失敗しました
 reviewer:
@@ -237,3 +237,12 @@ status:
   seven_day: 7日
   paused_five_hour: "自動レビュー停止中: 5 時間枠 %{percent}% ≥ %{limit}%。手動レビューは実行できます。"
   paused_seven_day: "自動レビュー停止中: 週間枠 %{percent}% ≥ %{limit}%。手動レビューは実行できます。"
+reaction:
+  thumbs_up: いいね
+  thumbs_down: よくないね
+  laugh: 笑い
+  hooray: お祝い
+  confused: 困惑
+  heart: ハート
+  rocket: ロケット
+  eyes: 注目
