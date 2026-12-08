@@ -7,7 +7,6 @@ facts:
   author: 作成者
   base: ベース
   effort: 工数
-  files: ファイル
   head: head
   review_state: レビュー状態
 job:
@@ -18,6 +17,14 @@ job:
   done: 完了
   not_reviewed: 未レビュー
 list:
+  updated_on: "%{time} (UTC) に更新"
+  age:
+    now: "たった今"
+    minutes: "%{n} 分前"
+    hours: "%{n} 時間前"
+    days: "%{n} 日前"
+  draft: ドラフト
+  truncated: "%{total} 件中 %{shown} 件を表示しています。GitHub の検索結果は最大 1,000 件です。残りを見るにはクエリを絞り込んでください。"
   refreshing: 一覧を取得中…
   updated: "%{time} に更新"
   search: PR を検索
@@ -134,3 +141,12 @@ threads:
   react: リアクションを付ける
   load_failed: コメントの読み込みに失敗しました
   action_failed: GitHub への投稿に失敗しました
+reviewer:
+  pending: レビュー依頼中
+  commented: コメント済み
+  changes_requested: 変更を要求
+  approved: 承認済み
+ci:
+  passed: CI 成功
+  failed: CI 失敗
+  running: CI 実行中

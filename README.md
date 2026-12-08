@@ -38,6 +38,7 @@ periscope talks to GitHub with the token only. Fetching a PR into a worktree use
 
 - `repo`, or `public_repo` if every repository is public.
 - For an organization that uses SAML SSO, authorize the token for that organization.
+- `read:org` to list teams among the requested reviewers. Without it the list shows requested users and reviews only.
 
 GitHub search leaves out repositories the token cannot read without an error, so a token without access to an organization finds no PRs there. When the query finds nothing, check the token's resource owner, repository access and SSO authorization.
 
@@ -83,6 +84,8 @@ Every build is a new ad-hoc signature, so after an update macOS asks again wheth
 | ⌘Q | Quit |
 
 Changing the query or the poll interval in Settings also refreshes the list right away.
+
+Each PR in the list shows its reviewers: ○ review requested, ✎ commented, ± changes requested, ✓ approved. A reviewer asked again after reviewing counts as requested. Next to the PR number are the head commit's checks (✓ passed, ✗ failed, ● running).
 
 ## How periscope finds `claude` and `git`
 

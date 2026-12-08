@@ -7,7 +7,6 @@ facts:
   author: Author
   base: Base
   effort: Effort
-  files: Files
   head: head
   review_state: Review state
 job:
@@ -18,6 +17,14 @@ job:
   done: Done
   not_reviewed: Not reviewed
 list:
+  updated_on: "Updated %{time} (UTC)"
+  age:
+    now: "just now"
+    minutes: "%{n}m ago"
+    hours: "%{n}h ago"
+    days: "%{n}d ago"
+  draft: Draft
+  truncated: "Showing %{shown} of %{total} PRs: GitHub search returns at most 1,000. Narrow the query to see the rest."
   refreshing: Refreshing the list…
   updated: "Updated at %{time}"
   search: Search PRs
@@ -134,3 +141,12 @@ threads:
   react: Add reaction
   load_failed: Loading the comments failed
   action_failed: Posting to GitHub failed
+reviewer:
+  pending: Review requested
+  commented: Commented
+  changes_requested: Changes requested
+  approved: Approved
+ci:
+  passed: CI passed
+  failed: CI failed
+  running: CI running

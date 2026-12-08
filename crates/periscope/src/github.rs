@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use periscope_core::diff::Side;
 use periscope_core::poll::FetchedList;
-use periscope_core::pr::{PrKey, PrSummary};
+use periscope_core::pr::{CiState, PrKey, PrSummary, reviewers};
 use periscope_core::prompt::{CommitInfo, FileChange, PrMeta, PrStatus, ThreadExcerpt};
 use periscope_core::thread::ReviewComment;
 use serde::Serialize;
@@ -103,6 +103,8 @@ pub struct PrSearch {
     count: u64,
     done: bool,
     pages_complete: bool,
+    /// Off once GitHub refuses team review requests to a token without `read:org`.
+    teams: bool,
 }
 
 impl PrSearch {
@@ -114,6 +116,7 @@ impl PrSearch {
             count: 0,
             done: false,
             pages_complete: true,
+            teams: true,
         }
     }
 
@@ -123,6 +126,11 @@ impl PrSearch {
 
     pub fn is_done(&self) -> bool {
         self.done
+    }
+
+    /// How many PRs GitHub found, which can be more than search returns.
+    pub fn total(&self) -> u64 {
+        self.count
     }
 
     /// `complete` is false when a page was missing or the count disagrees with
@@ -166,7 +174,7 @@ impl GitHubClient {
         }
     }
 
-    /// Every PR matching `query`, 100 per page.
+    /// Every PR matching `query`, 50 per page: with reviewers and checks a larger page can take GitHub past its timeout.
     pub fn list_prs(&self, query: &str) -> Result<FetchedList, GitHubError> {
         let mut search = PrSearch::new(query);
         while !search.is_done() {
@@ -178,17 +186,34 @@ impl GitHubClient {
     /// Reads the next page of `search` into its items.
     pub fn next_page(&self, search: &mut PrSearch) -> Result<(), GitHubError> {
         const GQL: &str = "query($q: String!, $after: String) {
-  search(query: $q, type: ISSUE, first: 100, after: $after) {
+  search(query: $q, type: ISSUE, first: 50, after: $after) {
     issueCount
     pageInfo { hasNextPage endCursor }
     nodes { ... on PullRequest {
       number title updatedAt headRefOid
       author { login }
       repository { name owner { login } }
+      reviewRequests(first: 20) { nodes { requestedReviewer {
+        ... on User { login } ... on Bot { login } TEAM
+      } } }
+      latestOpinionatedReviews(first: 20) { nodes { state author { login } } }
+      latestReviews(first: 20) { nodes { state author { login } } }
+      isDraft
+      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
     } }
   }
 }";
-        let data = self.graphql(GQL, json!({ "q": search.query, "after": search.after }))?;
+        let run = |teams: bool| {
+            let q = GQL.replace("TEAM", if teams { "... on Team { slug }" } else { "" });
+            self.graphql(&q, json!({ "q": search.query, "after": search.after }))
+        };
+        let data = match run(search.teams) {
+            Err(GitHubError::GraphQl(m)) if search.teams && m.contains("read:org") => {
+                search.teams = false;
+                run(false)?
+            }
+            r => r?,
+        };
         let found = &data["search"];
         for node in found["nodes"].as_array().into_iter().flatten() {
             if let Some(pr) = pr_summary(node) {
@@ -617,7 +642,32 @@ fn pr_summary(node: &Value) -> Option<PrSummary> {
             .unwrap_or("ghost")
             .to_string(),
         updated_at: str_of(&node["updatedAt"]),
+        reviewers: reviewers(
+            node["author"]["login"].as_str().unwrap_or("ghost"),
+            &nodes(&node["reviewRequests"])
+                .filter_map(|n| {
+                    let r = &n["requestedReviewer"];
+                    r["login"].as_str().or(r["slug"].as_str()).map(String::from)
+                })
+                .collect::<Vec<_>>(),
+            &reviews(&node["latestOpinionatedReviews"]),
+            &reviews(&node["latestReviews"]),
+        ),
+        ci: node["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"]
+            .as_str()
+            .and_then(CiState::from_rollup),
+        is_draft: node["isDraft"].as_bool().unwrap_or(false),
     })
+}
+
+fn nodes(v: &Value) -> impl Iterator<Item = &Value> {
+    v["nodes"].as_array().into_iter().flatten()
+}
+
+fn reviews(v: &Value) -> Vec<(String, String)> {
+    nodes(v)
+        .filter_map(|n| Some((n["author"]["login"].as_str()?.into(), str_of(&n["state"]))))
+        .collect()
 }
 
 fn str_of(v: &Value) -> String {
@@ -678,6 +728,58 @@ mod tests {
         assert_eq!(numbers, vec![1, 2, 3]);
         assert_eq!(list.items[2].head_sha, "sha3");
         assert!(list.complete);
+    }
+
+    #[test]
+    fn search_reads_reviewers() {
+        let mut pr = node(1);
+        pr["reviewRequests"] = json!({ "nodes": [
+            { "requestedReviewer": { "login": "alice" } },
+            { "requestedReviewer": { "slug": "core" } },
+        ] });
+        pr["latestOpinionatedReviews"] =
+            json!({ "nodes": [{ "state": "APPROVED", "author": { "login": "bob" } }] });
+        pr["latestReviews"] =
+            json!({ "nodes": [{ "state": "COMMENTED", "author": { "login": "bob" } }] });
+        pr["isDraft"] = json!(true);
+        pr["commits"] =
+            json!({ "nodes": [{ "commit": { "statusCheckRollup": { "state": "ERROR" } } }] });
+        let mut server = Server::new();
+        server
+            .mock("POST", "/graphql")
+            .with_body(search_page(1, vec![pr], None))
+            .create();
+        let list = GitHubClient::new(server.url(), "t").list_prs("x").unwrap();
+        let got: Vec<_> = list.items[0]
+            .reviewers
+            .iter()
+            .map(|r| (r.login.as_str(), r.state))
+            .collect();
+        use periscope_core::pr::ReviewerState::*;
+        assert_eq!(
+            got,
+            [("alice", Pending), ("core", Pending), ("bob", Approved)]
+        );
+    }
+
+    #[test]
+    fn search_drops_teams_without_read_org() {
+        let mut server = Server::new();
+        let refused = server
+            .mock("POST", "/graphql")
+            .match_body(Matcher::Regex("on Team".into()))
+            .with_body(r#"{"data":null,"errors":[{"type":"INSUFFICIENT_SCOPES","message":"The 'slug' field requires one of the following scopes: ['read:org']"}]}"#)
+            .expect(1)
+            .create();
+        let without = server
+            .mock("POST", "/graphql")
+            .with_body(search_page(1, vec![node(1)], None))
+            .expect(1)
+            .create();
+        let list = GitHubClient::new(server.url(), "t").list_prs("x").unwrap();
+        refused.assert();
+        without.assert();
+        assert_eq!(list.items.len(), 1);
     }
 
     #[test]

@@ -8,12 +8,12 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{ActiveTheme, Disableable, Sizable, h_flex, v_flex};
 use periscope_core::note::Severity;
-use periscope_core::pr::PrSummary;
+use periscope_core::pr::{Age, CiState, PrKey, PrSummary, ReviewerState, age};
 use rust_i18n::t;
 use std::time::SystemTime;
 
 use crate::app_state::{AppState, ReviewDisplay};
-use crate::theme::{c, palette, severity_colors};
+use crate::theme::{Palette, c, palette, severity_colors};
 use crate::ui::root::OpenSettings;
 
 pub struct PrListView {
@@ -45,6 +45,12 @@ impl PrListView {
 }
 
 /// `HH:MM:SS` in the local time zone.
+fn now_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
 pub fn local_time(t: SystemTime) -> String {
     let secs = t
         .duration_since(SystemTime::UNIX_EPOCH)
@@ -160,6 +166,19 @@ impl Render for PrListView {
                     .text_xs()
                     .text_color(c(p.muted))
                     .child(t!("list.no_hits").to_string()),
+            );
+        }
+        if let Some(total) = state.unlisted_total {
+            list = list.child(
+                div()
+                    .debug_selector(|| "list-truncated".into())
+                    .px_3()
+                    .py_2()
+                    .text_xs()
+                    .text_color(c(p.muted))
+                    .child(
+                        t!("list.truncated", shown = state.prs.len(), total = total).to_string(),
+                    ),
             );
         }
         if let Some(err) = &state.poll_error {
@@ -293,6 +312,37 @@ impl PrListView {
         let rereview_entity = self.state.clone();
         let rereview_key = key.clone();
         let mut meta = h_flex().gap_2().text_size(px(11.)).text_color(c(p.muted));
+        if let Some(a) = age(&pr.updated_at, now_secs()) {
+            let stem = key.file_stem();
+            let label = match a {
+                Age::Now => t!("list.age.now"),
+                Age::Minutes(n) => t!("list.age.minutes", n = n),
+                Age::Hours(n) => t!("list.age.hours", n = n),
+                Age::Days(n) => t!("list.age.days", n = n),
+            };
+            let tip = t!("list.updated_on", time = pr.updated_at).to_string();
+            meta = meta.child(
+                div()
+                    .id(SharedString::from(format!("age-{stem}")))
+                    .debug_selector(move || format!("age-{stem}"))
+                    .tooltip(move |window, cx| {
+                        gpui_component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                    })
+                    .child(label.to_string()),
+            );
+        }
+        if pr.is_draft {
+            let stem = key.file_stem();
+            meta = meta.child(
+                div()
+                    .debug_selector(move || format!("draft-{stem}"))
+                    .px_1()
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(c(p.line))
+                    .child(t!("list.draft").to_string()),
+            );
+        }
         if let Some((label, color, reason)) = status {
             let mut el = div().id(SharedString::from(format!("status-{}", key.file_stem())));
             if let Some(reason) = reason {
@@ -341,16 +391,21 @@ impl PrListView {
             .when(selected, |d| d.bg(c(p.surface)))
             .hover(|d| d.bg(c(p.surface)))
             .cursor_pointer()
-            .on_click(move |_, _, cx| entity.update(cx, |s, cx| s.select(key.clone(), cx)))
+            .on_click({
+                let key = key.clone();
+                move |_, _, cx| entity.update(cx, |s, cx| s.select(key.clone(), cx))
+            })
             .child(
                 h_flex()
                     .justify_between()
                     .child(
-                        div()
+                        h_flex()
+                            .gap_2()
                             .font_family(cx.theme().mono_font_family.clone())
                             .text_size(px(11.))
                             .text_color(c(p.muted))
-                            .child(pr.key.to_string()),
+                            .child(pr.key.to_string())
+                            .children(pr.ci.map(|ci| ci_mark(ci, &key, p))),
                     )
                     .child(badges),
             )
@@ -358,11 +413,61 @@ impl PrListView {
                 div()
                     .text_size(px(13.))
                     .line_clamp(2)
-                    .text_color(c(p.fg))
+                    .text_color(c(if pr.is_draft { p.muted } else { p.fg }))
                     .child(pr.title.clone()),
             )
             .child(meta)
+            .when(!pr.reviewers.is_empty(), |el| el.child(reviewers(pr, p)))
     }
+}
+
+fn ci_mark(ci: CiState, key: &PrKey, p: &Palette) -> impl IntoElement + use<> {
+    let (mark, color, label) = match ci {
+        CiState::Passed => ("✓", p.ok, t!("ci.passed")),
+        CiState::Failed => ("✗", p.severity[0].0, t!("ci.failed")),
+        CiState::Running => ("●", p.severity[1].0, t!("ci.running")),
+    };
+    let tip = label.to_string();
+    let stem = key.file_stem();
+    div()
+        .id(SharedString::from(format!("ci-{stem}")))
+        .debug_selector(move || format!("ci-{stem}"))
+        .tooltip(move |window, cx| {
+            gpui_component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+        })
+        .text_color(c(color))
+        .child(mark)
+}
+
+fn reviewers(pr: &PrSummary, p: &Palette) -> impl IntoElement + use<> {
+    let stem = pr.key.file_stem();
+    h_flex()
+        .debug_selector({
+            let stem = stem.clone();
+            move || format!("reviewers-{stem}")
+        })
+        .flex_wrap()
+        .gap_x_2()
+        .text_size(px(11.))
+        .children(pr.reviewers.iter().map(|r| {
+            let (mark, color, label) = match r.state {
+                ReviewerState::Pending => ("○", p.muted, t!("reviewer.pending")),
+                ReviewerState::Commented => ("✎", p.muted, t!("reviewer.commented")),
+                ReviewerState::ChangesRequested => {
+                    ("±", p.severity[0].0, t!("reviewer.changes_requested"))
+                }
+                ReviewerState::Approved => ("✓", p.ok, t!("reviewer.approved")),
+            };
+            let tip = format!("{}: {label}", r.login);
+            h_flex()
+                .id(SharedString::from(format!("reviewer-{stem}-{}", r.login)))
+                .gap_1()
+                .tooltip(move |window, cx| {
+                    gpui_component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                })
+                .child(div().text_color(c(color)).child(mark))
+                .child(div().text_color(c(p.muted)).child(r.login.clone()))
+        }))
 }
 
 pub fn severity_label(s: Severity) -> &'static str {
