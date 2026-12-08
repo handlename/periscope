@@ -6,7 +6,8 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::resizable::{ResizableState, h_resizable, resizable_panel};
-use gpui_component::{Selectable, Sizable, h_flex, v_flex};
+use gpui_component::status_bar::StatusBar;
+use gpui_component::{Disableable, IconName, Selectable, Sizable, TitleBar, h_flex, v_flex};
 use rust_i18n::t;
 
 use crate::app_state::AppState;
@@ -14,7 +15,7 @@ use crate::theme::{c, palette};
 use crate::ui::agent_pane::AgentPane;
 use crate::ui::note_pane::NotePane;
 use crate::ui::palette::CommandPalette;
-use crate::ui::pr_list::{PrListView, grouped};
+use crate::ui::pr_list::{PrListView, grouped, local_time};
 use crate::ui::pr_pane::{PrPane, PrTab};
 use crate::ui::settings_view::SettingsView;
 
@@ -40,34 +41,84 @@ actions!(
         OpenOnGitHub,
         OpenReviewForm,
         ToggleFileTree,
+        Minimize,
+        Zoom,
+        Hide,
+        HideOthers,
+        ShowAll,
+        OpenHelp,
     ]
 );
 
 /// The menu bar. Called again when the UI language changes.
 pub fn set_menus(cx: &mut gpui::App) {
-    use gpui::{Menu, MenuItem};
+    use gpui::{Menu, MenuItem, OsAction, SystemMenuType};
+    use gpui_component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
+    let item = |key: &str, action: Box<dyn gpui::Action>| MenuItem::Action {
+        name: t!(key).to_string().into(),
+        action,
+        os_action: None,
+        checked: false,
+        disabled: false,
+    };
     cx.set_menus([
         Menu::new("periscope").items([
-            MenuItem::action(t!("menu.settings").to_string(), OpenSettings),
+            item("menu.settings", Box::new(OpenSettings)),
             MenuItem::separator(),
-            MenuItem::action(t!("menu.quit").to_string(), Quit),
+            MenuItem::os_submenu(t!("menu.services").to_string(), SystemMenuType::Services),
+            MenuItem::separator(),
+            item("menu.hide", Box::new(Hide)),
+            item("menu.hide_others", Box::new(HideOthers)),
+            item("menu.show_all", Box::new(ShowAll)),
+            MenuItem::separator(),
+            item("menu.quit", Box::new(Quit)),
+        ]),
+        Menu::new(t!("menu.edit").to_string()).items([
+            MenuItem::os_action(t!("menu.undo").to_string(), Undo, OsAction::Undo),
+            MenuItem::os_action(t!("menu.redo").to_string(), Redo, OsAction::Redo),
+            MenuItem::separator(),
+            MenuItem::os_action(t!("menu.cut").to_string(), Cut, OsAction::Cut),
+            MenuItem::os_action(t!("menu.copy").to_string(), Copy, OsAction::Copy),
+            MenuItem::os_action(t!("menu.paste").to_string(), Paste, OsAction::Paste),
+            MenuItem::os_action(
+                t!("menu.select_all").to_string(),
+                SelectAll,
+                OsAction::SelectAll,
+            ),
         ]),
         Menu::new(t!("menu.view").to_string()).items([
-            MenuItem::action(t!("menu.palette").to_string(), ToggleCommandPalette),
+            item("menu.palette", Box::new(ToggleCommandPalette)),
             MenuItem::separator(),
-            MenuItem::action(t!("menu.toggle_agents").to_string(), ToggleAgentPane),
-            MenuItem::action(t!("menu.toggle_pr").to_string(), ToggleRightPane),
-            MenuItem::action(t!("pr.description").to_string(), ShowDescription),
-            MenuItem::action(t!("pr.diff").to_string(), ShowDiff),
-            MenuItem::action(t!("pr.comments").to_string(), ShowComments),
+            item("menu.toggle_agents", Box::new(ToggleAgentPane)),
+            item("menu.toggle_pr", Box::new(ToggleRightPane)),
+            item("menu.toggle_files", Box::new(ToggleFileTree)),
             MenuItem::separator(),
-            MenuItem::action(t!("menu.prev_pr").to_string(), SelectPrevPr),
-            MenuItem::action(t!("menu.next_pr").to_string(), SelectNextPr),
-            MenuItem::separator(),
-            MenuItem::action(t!("menu.review").to_string(), Rereview),
-            MenuItem::action(t!("menu.open_editor").to_string(), OpenInEditor),
-            MenuItem::action(t!("menu.refresh").to_string(), RefreshList),
+            item("pr.description", Box::new(ShowDescription)),
+            item("pr.diff", Box::new(ShowDiff)),
+            item("pr.comments", Box::new(ShowComments)),
         ]),
+        Menu::new(t!("menu.go").to_string()).items([
+            item("menu.prev_pr", Box::new(SelectPrevPr)),
+            item("menu.next_pr", Box::new(SelectNextPr)),
+            MenuItem::separator(),
+            item("menu.prev_step", Box::new(PrevStep)),
+            item("menu.next_step", Box::new(NextStep)),
+        ]),
+        Menu::new(t!("menu.pr").to_string()).items([
+            item("menu.review", Box::new(Rereview)),
+            item("menu.open_review", Box::new(OpenReviewForm)),
+            MenuItem::separator(),
+            item("menu.open_editor", Box::new(OpenInEditor)),
+            item("menu.open_github", Box::new(OpenOnGitHub)),
+            MenuItem::separator(),
+            item("menu.refresh", Box::new(RefreshList)),
+        ]),
+        Menu::new(t!("menu.window").to_string()).items([
+            item("menu.minimize", Box::new(Minimize)),
+            item("menu.zoom", Box::new(Zoom)),
+        ]),
+        Menu::new(t!("menu.help").to_string())
+            .items([item("menu.help_readme", Box::new(OpenHelp))]),
     ]);
 }
 
@@ -103,6 +154,10 @@ fn reset_target(divider: usize) -> (usize, f32) {
 /// and returns what in it could not be used.
 pub fn bind_keys(keymap: Option<&str>, cx: &mut gpui::App) -> Vec<String> {
     cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.on_action(|_: &Hide, cx| cx.hide());
+    cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
+    cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
+    cx.on_action(|_: &OpenHelp, cx| cx.open_url("https://github.com/handlename/periscope#readme"));
     crate::keymap::apply(keymap, cx)
 }
 
@@ -254,62 +309,63 @@ impl Render for RootView {
         let p = palette(cx);
         let in_settings = self.settings.is_some();
         let agents_open = self.state.read(cx).settings.agent_pane;
-        let toolbar = h_flex()
-            .h(px(40.))
-            .flex_none()
-            .px_3()
-            .justify_between()
-            .border_b_1()
-            .border_color(c(p.line))
-            .bg(c(p.surface))
+        let state = self.state.read(cx);
+        let title = state
+            .selected
+            .as_ref()
+            .and_then(|k| state.prs.iter().find(|p| &p.key == k))
+            .map(|pr| format!("{}  ·  {}", pr.key, pr.title));
+        let title_bar = TitleBar::new()
             .child(
-                div()
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_2()
                     .text_size(px(13.))
-                    .text_color(c(p.muted))
-                    .child("periscope"),
+                    .child(div().text_color(c(p.fg)).child("periscope"))
+                    .when_some(title, |el, title| {
+                        el.child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(c(p.muted))
+                                .child(title),
+                        )
+                    }),
             )
             .child(
                 h_flex()
+                    .pr_2()
                     .gap_1()
-                    .when(!in_settings, |el| {
-                        el.child(
-                            Button::new("toggle-agents")
-                                .ghost()
-                                .small()
-                                .selected(agents_open)
-                                .label(if agents_open {
-                                    t!("root.hide_agents").to_string()
-                                } else {
-                                    t!("root.show_agents").to_string()
-                                })
-                                .on_click(cx.listener(|this, _, _, cx| this.toggle_agent_pane(cx))),
-                        )
-                        .child(
-                            Button::new("toggle-right")
-                                .ghost()
-                                .small()
-                                .selected(self.right_open)
-                                .label(if self.right_open {
-                                    t!("root.hide_pr").to_string()
-                                } else {
-                                    t!("root.show_pr").to_string()
-                                })
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.right_open = !this.right_open;
-                                    cx.notify();
-                                })),
-                        )
-                    })
+                    .child(
+                        Button::new("open-palette")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::Search)
+                            .tooltip_with_action(
+                                t!("menu.palette").to_string(),
+                                &ToggleCommandPalette,
+                                None,
+                            )
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.toggle_palette(window, cx)),
+                            ),
+                    )
                     .child(
                         Button::new("open-settings")
                             .ghost()
-                            .small()
+                            .xsmall()
+                            .icon(IconName::Settings)
                             .selected(in_settings)
-                            .label(if in_settings {
-                                t!("root.close_settings").to_string()
-                            } else {
-                                t!("root.settings").to_string()
-                            })
+                            .tooltip_with_action(
+                                if in_settings {
+                                    t!("root.close_settings").to_string()
+                                } else {
+                                    t!("root.settings").to_string()
+                                },
+                                &OpenSettings,
+                                None,
+                            )
                             .on_click(cx.listener(|this, _, window, cx| {
                                 if this.settings.is_some() {
                                     this.close_settings(window, cx);
@@ -318,6 +374,80 @@ impl Render for RootView {
                                 }
                             })),
                     ),
+            );
+        let poll_status = if state.polling {
+            t!("list.refreshing").to_string()
+        } else if let Some(t) = state.last_polled {
+            t!("list.updated", time = local_time(t)).to_string()
+        } else {
+            String::new()
+        };
+        let has_pat = state.has_pat;
+        let status_bar = StatusBar::new()
+            .h(px(28.))
+            .px_1()
+            .border_t_1()
+            .border_color(c(p.line))
+            .bg(c(p.surface))
+            .text_xs()
+            .text_color(c(p.muted))
+            .left(
+                Button::new("toggle-agents")
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::Bot)
+                    .selected(agents_open && !in_settings)
+                    .disabled(in_settings)
+                    .tooltip_with_action(
+                        if agents_open {
+                            t!("root.hide_agents").to_string()
+                        } else {
+                            t!("root.show_agents").to_string()
+                        },
+                        &ToggleAgentPane,
+                        None,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_agent_pane(cx))),
+            )
+            .left(
+                h_flex()
+                    .id("poll-status")
+                    .debug_selector(|| "poll-status".into())
+                    .gap_1()
+                    .child(
+                        Button::new("refresh-list")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::RefreshCw)
+                            .loading(state.polling)
+                            .disabled(!has_pat)
+                            .tooltip_with_action(t!("menu.refresh").to_string(), &RefreshList, None)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.state.update(cx, |s, cx| s.refresh(cx))
+                            })),
+                    )
+                    .child(poll_status),
+            )
+            .right(
+                Button::new("toggle-right")
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::PanelRight)
+                    .selected(self.right_open && !in_settings)
+                    .disabled(in_settings)
+                    .tooltip_with_action(
+                        if self.right_open {
+                            t!("root.hide_pr").to_string()
+                        } else {
+                            t!("root.show_pr").to_string()
+                        },
+                        &ToggleRightPane,
+                        None,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.right_open = !this.right_open;
+                        cx.notify();
+                    })),
             );
         let body = match &self.settings {
             Some(settings) => div()
@@ -450,8 +580,11 @@ impl Render for RootView {
             .on_action(cx.listener(|this, _: &ToggleFileTree, _, cx| {
                 this.pr_pane.update(cx, |p, cx| p.toggle_files(cx))
             }))
-            .child(toolbar)
+            .on_action(|_: &Minimize, window, _| window.minimize_window())
+            .on_action(|_: &Zoom, window, _| window.zoom_window())
+            .child(title_bar)
             .child(div().flex_1().min_h_0().child(body))
+            .child(status_bar)
             .when_some(self.palette.clone(), |el, palette| {
                 el.child(
                     div()

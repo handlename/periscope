@@ -85,13 +85,13 @@ The names for the parts of the main window. Each number in the figure matches a 
 
 ![The main window of periscope, with the parts numbered](doc/images/screen-anatomy.png)
 
-The figure was taken from a debug build with one-off tooling and is not generated from the repository, so a part that moves keeps its old place in the figure until it is redrawn. The figure predates the agent conversations pane, which now sits between the PR list and the note pane; it has no number yet. Parts that appear only in some states are not in it: the call tree in the note pane, the draft editor in the diff, the review form, and the Settings view.
+The figure was taken from a debug build with one-off tooling and is not generated from the repository, so a part that moves keeps its old place in the figure until it is redrawn. The figure predates the agent conversations pane, which now sits between the PR list and the note pane, and the title bar and status bar, which took over the poll status (3) and the window buttons (25); those parts have no number or an old place yet. Parts that appear only in some states are not in it: the call tree in the note pane, the draft editor in the diff, the review form, and the Settings view.
 
 | # | Term | Identifier | UI label (en) | UI label (ja) | Definition |
 |---|---|---|---|---|---|
 | 1 | PR list | `PrListView` | — | — | The left pane: every PR the query found, grouped |
 | 2 | List filter | `PrListView::query` | Search PRs | PR を検索 | Narrows the list by PR key, title or author. It never changes the query |
-| 3 | Poll status | `poll-status` | Updated at … / Refresh list | … に更新 / 一覧を再取得 | When the list was last fetched, and the button that polls now (⇧⌘R) |
+| 3 | Poll status | `poll-status` | Updated at … / Refresh list | … に更新 / 一覧を再取得 | In the status bar: when the list was last fetched, and the button that polls now (⇧⌘R) |
 | 4 | Group | `grouped` | — | — | A heading over PRs whose review notes share a `group`. PRs without a note are under "Other" |
 | 5 | PR row | `pr-row-{stem}` | — | — | One PR in the list. Selecting it opens the note pane and the PR pane |
 | 6 | Severity badge | — | must 1 / should 1 | must 1 / should 1 | How many must and should review points the note has |
@@ -113,6 +113,9 @@ The figure was taken from a debug build with one-off tooling and is not generate
 | 22 | Submit review | `ReviewSubmission` | Submit review (N) | レビューを送信 (N) | Opens the review form; N is the number of draft comments |
 | 23 | Diff view | `diff` | — | — | The PR's diff, file by file. A draft comment starts from the "+" on a line |
 | 24 | File list | — | Hide file list | ファイル一覧を隠す | The changed files with their added and removed lines; selecting one scrolls the diff to it |
-| 25 | Window buttons | `RootView` | Hide agent pane / Hide PR pane / Settings | 対話ペインを隠す / PR ペインを隠す / 設定 | Toggles the agent conversations pane and the PR pane, and opens the Settings view |
+| 25 | Window buttons | `RootView` | Hide agent pane / Hide PR pane / Command Palette / Settings | 対話ペインを隠す / PR ペインを隠す / コマンドパレット / 設定 | Icon buttons. The status bar has the agent conversations pane toggle on the left and the PR pane toggle on the right; the title bar has the command palette and the Settings view |
+| — | Title bar | `TitleBar` | — | — | The top of the window, drawn by the app beside the traffic lights: the selected PR, the command palette button and the Settings button |
+| — | Status bar | `StatusBar` | — | — | The bottom of the window: the pane toggles and the poll status |
+| — | Command palette | `CommandPalette` | Command Palette | コマンドパレット | Every command with its shortcut (⌘K); after `#`, the PRs in the list |
 | — | Agent conversations pane | `AgentPane` | Agent conversations | エージェントとの対話 | The pane between the PR list and the note pane: the session log of the latest review and the questions to the agent with their answers. Hidden and shown with ⌥⌘\\; whether it is shown is saved in the settings |
 | — | Call tree | `ReviewNote::call_tree`, `CallNode` | Call tree / Added / Changed / Existing | 呼び出しツリー / 追加 / 変更 / 既存 | The functions the PR adds or changes and the calls between them, drawn as boxes. Each box with callees folds |

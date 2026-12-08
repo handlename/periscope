@@ -51,6 +51,29 @@ list:
   no_hits: "クエリに一致する PR がありません。GitHub の検索は、トークンが読めないリポジトリを結果から除きます。fine-grained token はリソースオーナーのリポジトリのうち許可したものしか読めず、組織側の承認が要る場合もあります。classic token は SAML を使う組織に対して SSO の承認が必要です。"
   unconfigured: クローン先未設定
 menu:
+  services: サービス
+  hide: periscope を隠す
+  hide_others: ほかを隠す
+  show_all: すべてを表示
+  edit: 編集
+  undo: 取り消す
+  redo: やり直す
+  cut: カット
+  copy: コピー
+  paste: ペースト
+  select_all: すべてを選択
+  toggle_files: ファイル一覧の表示を切り替え
+  go: 移動
+  prev_step: 図解の前のステップ
+  next_step: 図解の次のステップ
+  pr: PR
+  open_review: レビューを送信…
+  open_github: GitHub で開く
+  window: ウインドウ
+  minimize: しまう
+  zoom: 拡大／縮小
+  help: ヘルプ
+  help_readme: periscope の README
   palette: コマンドパレット…
   open_editor: worktree をエディタで開く
   toggle_agents: エージェントとの対話ペインを表示 / 非表示

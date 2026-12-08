@@ -51,6 +51,29 @@ list:
   no_hits: "No PRs match the query. GitHub search leaves out repositories the token cannot read: a fine-grained token sees only the repositories of its resource owner that it was granted (an organization may also need to approve it), and a classic token needs SSO authorization for organizations that use SAML."
   unconfigured: Clone path not set
 menu:
+  services: Services
+  hide: Hide periscope
+  hide_others: Hide Others
+  show_all: Show All
+  edit: Edit
+  undo: Undo
+  redo: Redo
+  cut: Cut
+  copy: Copy
+  paste: Paste
+  select_all: Select All
+  toggle_files: Show or hide the file list
+  go: Go
+  prev_step: Previous diagram step
+  next_step: Next diagram step
+  pr: PR
+  open_review: Submit review…
+  open_github: Open on GitHub
+  window: Window
+  minimize: Minimize
+  zoom: Zoom
+  help: Help
+  help_readme: periscope README
   palette: Command Palette…
   open_editor: Open the worktree in the editor
   toggle_agents: Show or hide the agent conversations pane
