@@ -37,6 +37,8 @@ fn main() {
             state.start(cx);
             state
         });
+        #[cfg(all(feature = "dev-mcp", debug_assertions))]
+        periscope::dev_mcp::start(state.clone(), cx);
         cx.on_app_quit(|_| {
             process::kill_running();
             async {}
