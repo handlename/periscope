@@ -361,6 +361,7 @@ impl Render for PrPane {
         let body = state.bodies.get(&key).cloned();
         let has_pat = state.has_pat;
         let drafts = state.drafts.get(&key).map_or(0, Vec::len);
+        let state_editor_error = state.editor_error.clone();
         let url = format!(
             "https://github.com/{}/pull/{}",
             key.repo_full_name(),
@@ -411,7 +412,21 @@ impl Render for PrPane {
                         Link::new("open-github")
                             .href(url)
                             .child(t!("pr.open_github").to_string()),
-                    ),
+                    )
+                    .child(
+                        Button::new("open-editor")
+                            .ghost()
+                            .xsmall()
+                            .label(t!("pr.open_editor").to_string())
+                            .on_click({
+                                let state = self.state.clone();
+                                let key = key.clone();
+                                move |_, _, cx| state.update(cx, |s, cx| s.open_in_editor(&key, cx))
+                            }),
+                    )
+                    .when_some(state_editor_error.clone(), |el, e| {
+                        el.child(div().text_color(c(p.severity[0].0)).child(e))
+                    }),
             )
             .when_some(self.stack_line(&key, cx), |el, line| el.child(line))
             .child(

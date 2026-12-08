@@ -23,6 +23,9 @@ pub struct Settings {
     pub max_auto_reviews: usize,
     /// Whether the agent conversations pane is shown.
     pub agent_pane: bool,
+    /// The command that opens a worktree; the worktree's path is added as its
+    /// last argument.
+    pub editor: String,
 }
 
 impl Default for Settings {
@@ -35,8 +38,31 @@ impl Default for Settings {
             locale: Locale::En,
             max_auto_reviews: DEFAULT_MAX_AUTO_REVIEWS,
             agent_pane: true,
+            editor: "code".into(),
         }
     }
+}
+
+/// Splits an editor command into its program and arguments. Words are split
+/// at spaces, and double quotes keep spaces in a word, as in
+/// `open -a "Visual Studio Code"`. No shell is involved.
+pub fn editor_command(command: &str) -> Option<(String, Vec<String>)> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut quoted = false;
+    for ch in command.chars() {
+        match ch {
+            '"' => {
+                quoted = !quoted;
+                word.get_or_insert_with(String::new);
+            }
+            c if c.is_whitespace() && !quoted => words.extend(word.take()),
+            c => word.get_or_insert_with(String::new).push(c),
+        }
+    }
+    words.extend(word);
+    let mut words = words.into_iter();
+    Some((words.next()?, words.collect()))
 }
 
 impl Settings {
@@ -88,6 +114,24 @@ impl Locale {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn editor_commands_split_without_a_shell() {
+        use super::editor_command;
+        let w =
+            |p: &str, a: &[&str]| Some((p.to_string(), a.iter().map(|s| s.to_string()).collect()));
+        assert_eq!(editor_command("code"), w("code", &[]));
+        assert_eq!(editor_command("  zed  --new "), w("zed", &["--new"]));
+        assert_eq!(
+            editor_command(r#"open -a "Visual Studio Code""#),
+            w("open", &["-a", "Visual Studio Code"])
+        );
+        assert_eq!(
+            editor_command("code; rm -rf ~"),
+            w("code;", &["rm", "-rf", "~"])
+        );
+        assert_eq!(editor_command("   "), None);
+    }
+
     use super::*;
 
     #[test]

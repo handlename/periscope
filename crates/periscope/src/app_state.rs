@@ -82,6 +82,8 @@ pub struct AppState {
     pub bodies: HashMap<PrKey, PrBody>,
     pub poll_error: Option<String>,
     pub save_error: Option<String>,
+    /// Why the last attempt to open a worktree in the editor failed.
+    pub editor_error: Option<String>,
     /// Stacks of the PRs whose body was loaded.
     pub stacks: HashMap<PrKey, PrStack>,
     /// PRs opened from a stack that the query does not list.
@@ -134,6 +136,7 @@ impl AppState {
             bodies: HashMap::new(),
             poll_error: None,
             save_error: None,
+            editor_error: None,
             clone_error: None,
             stacks: HashMap::new(),
             opened: Vec::new(),
@@ -326,6 +329,7 @@ impl AppState {
 
     pub fn select(&mut self, key: PrKey, cx: &mut Context<Self>) {
         self.selected = Some(key.clone());
+        self.editor_error = None;
         cx.notify();
         if !matches!(
             self.threads.get(&key),
@@ -595,6 +599,14 @@ impl AppState {
         cx.notify();
     }
 
+    /// Opens the PR's worktree with the editor command from the settings.
+    /// Only the user starts this; nothing the agent writes reaches it.
+    pub fn open_in_editor(&mut self, key: &PrKey, cx: &mut Context<Self>) {
+        let worktree = self.store.worktree_path(key);
+        self.editor_error = launch_editor(&self.settings.editor, &worktree, &self.tools.path).err();
+        cx.notify();
+    }
+
     pub fn save_settings(
         &mut self,
         settings: Settings,
@@ -829,5 +841,83 @@ impl AppState {
             ReviewStatus::Failed { reason } => Some(ReviewDisplay::Failed(reason)),
             ReviewStatus::Interrupted => Some(ReviewDisplay::Interrupted),
         }
+    }
+}
+
+/// Starts `command` on `worktree` and reaps it in the background.
+pub fn launch_editor(
+    command: &str,
+    worktree: &std::path::Path,
+    path_env: &std::ffi::OsStr,
+) -> Result<(), String> {
+    if !worktree.is_dir() {
+        return Err(t!("editor.no_worktree").to_string());
+    }
+    let (program, args) = periscope_core::settings::editor_command(command)
+        .ok_or_else(|| t!("editor.no_command").to_string())?;
+    let mut child = std::process::Command::new(&program)
+        .args(args)
+        .arg(worktree)
+        .env("PATH", path_env)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("{program}: {e}"))?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::launch_editor;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// A fake editor that records its arguments, one per line.
+    fn fake_editor(dir: &std::path::Path) -> std::path::PathBuf {
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let script = bin.join("fake-editor");
+        let out = dir.join("args");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nfor a in \"$@\"; do echo \"$a\"; done > '{}'\n",
+                out.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        bin
+    }
+
+    #[test]
+    fn the_editor_gets_the_worktree_as_plain_arguments() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = fake_editor(dir.path());
+        let worktree = dir.path().join("wt $(touch pwned)");
+        std::fs::create_dir(&worktree).unwrap();
+        launch_editor(r#"fake-editor --new "a b;c""#, &worktree, bin.as_os_str()).unwrap();
+        let args = dir.path().join("args");
+        for _ in 0..200 {
+            if std::fs::read_to_string(&args).is_ok_and(|s| s.lines().count() == 3) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(
+            std::fs::read_to_string(&args).unwrap(),
+            format!("--new\na b;c\n{}\n", worktree.display())
+        );
+        assert!(!dir.path().join("pwned").exists());
+    }
+
+    #[test]
+    fn a_missing_worktree_or_command_is_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = fake_editor(dir.path());
+        assert!(launch_editor("fake-editor", &dir.path().join("none"), bin.as_os_str()).is_err());
+        assert!(launch_editor("  ", dir.path(), bin.as_os_str()).is_err());
+        assert!(launch_editor("no-such-editor", dir.path(), bin.as_os_str()).is_err());
     }
 }
