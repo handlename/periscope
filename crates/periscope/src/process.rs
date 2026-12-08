@@ -1,5 +1,7 @@
-use std::io::{Read, Write};
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::process::CommandExt;
+use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Mutex;
 use std::thread::{self, JoinHandle};
@@ -36,7 +38,18 @@ pub enum ProcessError {
 /// stderr on separate threads so large inputs or outputs cannot fill a pipe and stall.
 /// On timeout the whole group gets SIGTERM, then SIGKILL after a grace period.
 // ponytail: blocks one thread per run; the queue runs one job at a time. Go async for parallel jobs.
-pub fn run(mut cmd: Command, stdin: Vec<u8>, timeout: Duration) -> Result<Output, ProcessError> {
+pub fn run(cmd: Command, stdin: Vec<u8>, timeout: Duration) -> Result<Output, ProcessError> {
+    run_logged(cmd, stdin, timeout, None)
+}
+
+/// `run`, also writing each stdout line to `log` as it arrives, prefixed with the
+/// milliseconds since the start and a tab.
+pub fn run_logged(
+    mut cmd: Command,
+    stdin: Vec<u8>,
+    timeout: Duration,
+    log: Option<&Path>,
+) -> Result<Output, ProcessError> {
     let program = cmd.get_program().to_string_lossy().into_owned();
     let mut child = cmd
         .process_group(0)
@@ -53,7 +66,10 @@ pub fn run(mut cmd: Command, stdin: Vec<u8>, timeout: Duration) -> Result<Output
         // The child may exit without reading everything; a broken pipe is fine.
         let _ = pipe_in.write_all(&stdin);
     });
-    let stdout = read_all(child.stdout.take().expect("stdout is piped"));
+    let stdout = match log {
+        Some(log) => read_logged(child.stdout.take().expect("stdout is piped"), log),
+        None => read_all(child.stdout.take().expect("stdout is piped")),
+    };
     let stderr = read_all(child.stderr.take().expect("stderr is piped"));
 
     let status = wait_with_timeout(&mut child, timeout);
@@ -75,6 +91,40 @@ fn read_all(mut pipe: impl Read + Send + 'static) -> JoinHandle<Vec<u8>> {
     thread::spawn(move || {
         let mut buf = Vec::new();
         let _ = pipe.read_to_end(&mut buf);
+        buf
+    })
+}
+
+/// A log that cannot be written does not fail the run; the output is still kept.
+fn read_logged(pipe: impl Read + Send + 'static, log: &Path) -> JoinHandle<Vec<u8>> {
+    let start = Instant::now();
+    let mut file = log
+        .parent()
+        .map(fs::create_dir_all)
+        .unwrap_or(Ok(()))
+        .and_then(|_| fs::File::create(log))
+        .ok();
+    thread::spawn(move || {
+        let mut buf = Vec::new();
+        let mut reader = BufReader::new(pipe);
+        let mut line = Vec::new();
+        while reader.read_until(b'\n', &mut line).unwrap_or(0) > 0 {
+            if let Some(f) = file.as_mut() {
+                let ms = start.elapsed().as_millis();
+                let ok = write!(f, "{ms}\t").and_then(|_| f.write_all(&line));
+                let ok = ok.and_then(|_| {
+                    if line.ends_with(b"\n") {
+                        Ok(())
+                    } else {
+                        f.write_all(b"\n")
+                    }
+                });
+                if ok.is_err() {
+                    file = None;
+                }
+            }
+            buf.append(&mut line);
+        }
         buf
     })
 }

@@ -96,7 +96,7 @@ pub struct AppState {
     pub drafts: HashMap<PrKey, Vec<Draft>>,
     pub submits: HashMap<PrKey, SubmitState>,
     next_draft_id: u64,
-    store: Store,
+    pub(crate) store: Store,
     jobs: Option<Jobs>,
     poll_task: Option<Task<()>>,
     /// True while the PR search is in flight; the list shows it.
@@ -468,6 +468,11 @@ impl AppState {
             self.opened.push(pr.clone());
         }
         self.select(pr.key, cx);
+    }
+
+    /// The newest Claude Code session log of `key`.
+    pub fn latest_log(&self, key: &PrKey) -> Option<PathBuf> {
+        self.store.latest_log(key)
     }
 
     pub fn rereview(&mut self, key: &PrKey, cx: &mut Context<Self>) {

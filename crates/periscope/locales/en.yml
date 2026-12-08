@@ -46,6 +46,9 @@ note:
   none: This PR has no note yet.
   running: Reviewing this PR…
   start_review: Start the first-pass review
+  show_log: Show the session log
+  hide_log: Hide the session log
+  log_empty: Nothing logged yet.
   summary: Summary
   focus: Focus
   review_points: Review points

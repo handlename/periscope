@@ -100,6 +100,33 @@ impl Store {
             .join(key.number.to_string())
     }
 
+    /// A new log for a Claude Code session of `key`; `kind` is `review` or `ask`.
+    pub fn new_log_path(&self, key: &PrKey, kind: &str) -> PathBuf {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis());
+        self.logs_dir(key).join(format!("{secs}-{kind}.log"))
+    }
+
+    /// The newest session log of `key`.
+    pub fn latest_log(&self, key: &PrKey) -> Option<PathBuf> {
+        fs::read_dir(self.logs_dir(key))
+            .ok()?
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e == "log"))
+            .max_by_key(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .and_then(|n| n.split('-').next())
+                    .and_then(|n| n.parse::<u128>().ok())
+            })
+    }
+
+    fn logs_dir(&self, key: &PrKey) -> PathBuf {
+        self.dir.join("logs").join(key.file_stem())
+    }
+
     fn settings_path(&self) -> PathBuf {
         self.dir.join("settings.json")
     }
@@ -155,6 +182,21 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), StoreError> {
 mod tests {
     use super::*;
     use periscope_core::settings::Locale;
+
+    #[test]
+    fn latest_log_is_the_newest() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path());
+        let key = PrKey::new("acme", "app", 1);
+        assert_eq!(store.latest_log(&key), None);
+        let logs = dir.path().join("logs/acme__app__1");
+        fs::create_dir_all(&logs).unwrap();
+        for name in ["900-review.log", "1000-ask.log", "99-review.log"] {
+            fs::write(logs.join(name), "").unwrap();
+        }
+        assert_eq!(store.latest_log(&key), Some(logs.join("1000-ask.log")));
+        assert!(store.new_log_path(&key, "review").starts_with(&logs));
+    }
 
     #[test]
     fn concurrent_saves_do_not_share_a_temp_file() {

@@ -856,6 +856,48 @@ fn icon_assets_serve_the_diff_add_button() {
 }
 
 #[gpui::test]
+fn session_log_is_shown_and_followed(cx: &mut TestAppContext) {
+    let s = state();
+    let log = s.store.new_log_path(&key(1), "review");
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    std::fs::write(
+        &log,
+        "10\t{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Read\",\"input\":{\"file_path\":\"src/lib.rs\"}}]}}\n",
+    )
+    .unwrap();
+    let (root, cx) = setup_with(cx, s);
+    let note = cx.update(|_, cx| root.read(cx).note.clone());
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, "session-log".into()).is_some());
+    cx.update(|_, cx| note.update(cx, |n, cx| n.set_log_shown(true, cx)));
+    cx.run_until_parked();
+    let texts = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            note.read(cx)
+                .log
+                .iter()
+                .flatten()
+                .map(|e| e.text.clone())
+                .collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(texts(cx), vec!["Read src/lib.rs"]);
+
+    let mut more = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
+    std::io::Write::write_all(
+        &mut more,
+        b"20\t{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Done reading.\"}]}}\n",
+    )
+    .unwrap();
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(2));
+    cx.run_until_parked();
+    assert_eq!(texts(cx), vec!["Read src/lib.rs", "Done reading."]);
+}
+
+#[gpui::test]
 fn stacked_pr_opens_in_the_app(cx: &mut TestAppContext) {
     let mut s = state();
     let below = PrSummary {
