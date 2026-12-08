@@ -77,6 +77,7 @@ fn state() -> AppState {
             additions: 0,
             deletions: 0,
             changed_files: 0,
+            is_draft: false,
         });
     }
     let tools = Tools {
@@ -741,6 +742,7 @@ fn auto_reviews_are_capped_and_rest_start_by_hand(cx: &mut TestAppContext) {
             additions: 0,
             deletions: 0,
             changed_files: 0,
+            is_draft: false,
         });
     }
     s.settings.repos = vec![periscope_core::settings::RepoSetting {
@@ -790,6 +792,7 @@ fn with_unreviewed(mut s: AppState, n: u64) -> AppState {
         additions: 0,
         deletions: 0,
         changed_files: 0,
+        is_draft: false,
     });
     s.has_pat = true;
     s
@@ -926,6 +929,7 @@ fn stacked_pr_opens_in_the_app(cx: &mut TestAppContext) {
         additions: 0,
         deletions: 0,
         changed_files: 0,
+        is_draft: false,
     };
     s.stacks.insert(
         key(1),
@@ -1016,4 +1020,13 @@ fn search_past_its_limit_is_reported(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(cx.update(|_, cx| state.read(cx).unlisted_total), Some(1500));
     assert!(bounds(cx, "list-truncated".into()).is_some());
+}
+
+#[gpui::test]
+fn draft_is_marked(cx: &mut TestAppContext) {
+    let mut s = state();
+    s.prs[0].is_draft = true;
+    let (_root, cx) = setup_with(cx, s);
+    assert!(bounds(cx, format!("draft-{}", key(1).file_stem())).is_some());
+    assert!(bounds(cx, format!("draft-{}", key(2).file_stem())).is_none());
 }

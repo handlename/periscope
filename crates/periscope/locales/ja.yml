@@ -18,6 +18,7 @@ job:
   done: 完了
   not_reviewed: 未レビュー
 list:
+  draft: ドラフト
   truncated: "%{total} 件中 %{shown} 件を表示しています。GitHub の検索結果は最大 1,000 件です。残りを見るにはクエリを絞り込んでください。"
   files: "%{count} ファイル変更"
   refreshing: 一覧を取得中…

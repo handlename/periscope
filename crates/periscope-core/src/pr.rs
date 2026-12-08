@@ -63,6 +63,8 @@ pub struct PrSummary {
     pub deletions: u32,
     #[serde(default)]
     pub changed_files: u32,
+    #[serde(default)]
+    pub is_draft: bool,
 }
 
 /// The head commit's check rollup.

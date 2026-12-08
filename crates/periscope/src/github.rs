@@ -198,7 +198,7 @@ impl GitHubClient {
       } } }
       latestOpinionatedReviews(first: 20) { nodes { state author { login } } }
       latestReviews(first: 20) { nodes { state author { login } } }
-      additions deletions changedFiles
+      additions deletions changedFiles isDraft
       commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
     } }
   }
@@ -659,6 +659,7 @@ fn pr_summary(node: &Value) -> Option<PrSummary> {
         additions: count(&node["additions"]),
         deletions: count(&node["deletions"]),
         changed_files: count(&node["changedFiles"]),
+        is_draft: node["isDraft"].as_bool().unwrap_or(false),
     })
 }
 
@@ -750,6 +751,7 @@ mod tests {
         pr["additions"] = json!(12);
         pr["deletions"] = json!(3);
         pr["changedFiles"] = json!(2);
+        pr["isDraft"] = json!(true);
         pr["commits"] =
             json!({ "nodes": [{ "commit": { "statusCheckRollup": { "state": "ERROR" } } }] });
         let mut server = Server::new();

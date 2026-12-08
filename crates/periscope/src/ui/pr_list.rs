@@ -306,6 +306,18 @@ impl PrListView {
         let rereview_entity = self.state.clone();
         let rereview_key = key.clone();
         let mut meta = h_flex().gap_2().text_size(px(11.)).text_color(c(p.muted));
+        if pr.is_draft {
+            let stem = key.file_stem();
+            meta = meta.child(
+                div()
+                    .debug_selector(move || format!("draft-{stem}"))
+                    .px_1()
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(c(p.line))
+                    .child(t!("list.draft").to_string()),
+            );
+        }
         if let Some((label, color, reason)) = status {
             let mut el = div().id(SharedString::from(format!("status-{}", key.file_stem())));
             if let Some(reason) = reason {
@@ -405,7 +417,7 @@ impl PrListView {
                 div()
                     .text_size(px(13.))
                     .line_clamp(2)
-                    .text_color(c(p.fg))
+                    .text_color(c(if pr.is_draft { p.muted } else { p.fg }))
                     .child(pr.title.clone()),
             )
             .child(meta)
