@@ -587,7 +587,6 @@ impl NotePane {
             }));
         let nav = h_flex()
             .gap_2()
-            .mt_2()
             .items_center()
             .child(
                 Button::new("step-prev")
@@ -598,22 +597,27 @@ impl NotePane {
             )
             .child(dots)
             .child(
-                Button::new("step-next")
-                    .small()
-                    .outline()
-                    .label(t!("diagram.next").to_string())
-                    .on_click(cx.listener(|this, _, _, cx| this.step_by(1, cx))),
+                div().debug_selector(|| "step-next".into()).child(
+                    Button::new("step-next")
+                        .small()
+                        .outline()
+                        .label(t!("diagram.next").to_string())
+                        .on_click(cx.listener(|this, _, _, cx| this.step_by(1, cx))),
+                ),
             );
+        // The step controls sit above the diagram and its caption, so they stay
+        // put while the caption's height changes from step to step.
         v_flex()
             .child(scenes)
+            .when(!scene.steps.is_empty(), |el| el.child(nav))
+            .children(caption)
             .child(
                 div()
                     .id("diagram-scroll")
+                    .mt_2()
                     .overflow_x_scrollbar()
                     .child(diagram::render(scene, self.step, p, mono.clone())),
             )
-            .children(caption)
-            .when(!scene.steps.is_empty(), |el| el.child(nav))
             .into_any_element()
     }
 }

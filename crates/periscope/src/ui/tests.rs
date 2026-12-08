@@ -1045,3 +1045,19 @@ fn last_update_is_shown_as_an_age(cx: &mut TestAppContext) {
     assert!(bounds(cx, format!("age-{}", key(1).file_stem())).is_some());
     assert!(bounds(cx, format!("age-{}", key(2).file_stem())).is_none());
 }
+
+#[gpui::test]
+fn step_buttons_stay_put_while_stepping(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let (state, note) = cx.update(|_, cx| {
+        let r = root.read(cx);
+        (r.state.clone(), r.note.clone())
+    });
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let at_start = bounds(cx, "step-next".into()).expect("step controls");
+    for _ in 0..3 {
+        cx.update(|_, cx| note.update(cx, |n, cx| n.step_by(1, cx)));
+        assert_eq!(bounds(cx, "step-next".into()), Some(at_start));
+    }
+}
