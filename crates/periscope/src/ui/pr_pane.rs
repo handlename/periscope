@@ -479,6 +479,7 @@ impl Render for PrPane {
                                 meta.body.clone()
                             },
                         )
+                        .image_source(crate::images::source)
                         .selectable(true),
                     )
                     .into_any_element(),
