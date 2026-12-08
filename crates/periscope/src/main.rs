@@ -39,7 +39,7 @@ fn main() {
     // Without an asset source every icon, such as the diff's add-comment "+",
     // draws blank.
     gpui_platform::application()
-        .with_assets(gpui_kit_assets::Assets)
+        .with_assets(periscope::icons::Assets)
         .run(move |cx: &mut App| {
             gpui_component::init(cx);
             #[cfg(target_os = "macos")]

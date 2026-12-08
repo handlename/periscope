@@ -9,6 +9,7 @@ pub mod dock_icon;
 pub mod env;
 pub mod git;
 pub mod github;
+pub mod icons;
 pub mod images;
 pub mod keychain;
 pub mod keymap;

@@ -6,13 +6,14 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement;
-use gpui_component::{ActiveTheme, Sizable, h_flex, v_flex};
+use gpui_component::{ActiveTheme, Icon, Sizable, h_flex, v_flex};
 use periscope_core::note::Severity;
 use periscope_core::pr::{Age, CiState, PrKey, PrSummary, ReviewerState, age};
 use rust_i18n::t;
 use std::time::SystemTime;
 
 use crate::app_state::{AppState, ReviewDisplay};
+use crate::icons::IconName;
 use crate::theme::{Palette, c, palette, severity_colors};
 use crate::ui::root::OpenSettings;
 
@@ -256,32 +257,38 @@ impl PrListView {
                 );
             }
         }
-        let status: Option<(SharedString, u32, Option<String>)> =
+        let status: Option<(IconName, SharedString, u32, Option<String>)> =
             state.review_display(&key).map(|d| match d {
                 ReviewDisplay::Waiting => {
-                    (format!("○ {}", t!("job.waiting")).into(), p.muted, None)
+                    (IconName::Circle, t!("job.waiting").into(), p.muted, None)
                 }
-                ReviewDisplay::Running => {
-                    (format!("… {}", t!("job.running")).into(), p.accent, None)
-                }
+                ReviewDisplay::Running => (
+                    IconName::LoaderCircle,
+                    t!("job.running").into(),
+                    p.accent,
+                    None,
+                ),
                 ReviewDisplay::Failed(reason) => (
-                    format!("✗ {}", t!("job.failed")).into(),
+                    IconName::X,
+                    t!("job.failed").into(),
                     p.severity[0].0,
                     Some(reason),
                 ),
                 ReviewDisplay::Interrupted => (
-                    format!("✗ {}", t!("job.interrupted")).into(),
+                    IconName::X,
+                    t!("job.interrupted").into(),
                     p.severity[0].0,
                     None,
                 ),
-                ReviewDisplay::Done => (format!("✓ {}", t!("job.done")).into(), p.ok, None),
+                ReviewDisplay::Done => (IconName::Check, t!("job.done").into(), p.ok, None),
             });
         let unconfigured = state.is_unconfigured(&key);
         let not_reviewed = status.is_none() && !unconfigured;
         let status = status.or_else(|| {
             not_reviewed.then(|| {
                 (
-                    format!("– {}", t!("job.not_reviewed")).into(),
+                    IconName::Minus,
+                    t!("job.not_reviewed").into(),
                     p.muted,
                     None,
                 )
@@ -333,8 +340,11 @@ impl PrListView {
                     .child(t!("list.draft").to_string()),
             );
         }
-        if let Some((label, color, reason)) = status {
-            let mut el = div().id(SharedString::from(format!("status-{}", key.file_stem())));
+        if let Some((icon, label, color, reason)) = status {
+            let mut el = h_flex()
+                .id(SharedString::from(format!("status-{}", key.file_stem())))
+                .gap_1()
+                .child(Icon::new(icon).size_3());
             if let Some(reason) = reason {
                 el = el.tooltip(move |window, cx| {
                     gpui_component::tooltip::Tooltip::new(reason.clone()).build(window, cx)
@@ -432,9 +442,9 @@ impl PrListView {
 
 fn ci_mark(ci: CiState, key: &PrKey, p: &Palette) -> impl IntoElement + use<> {
     let (mark, color, label) = match ci {
-        CiState::Passed => ("✓", p.ok, t!("ci.passed")),
-        CiState::Failed => ("✗", p.severity[0].0, t!("ci.failed")),
-        CiState::Running => ("●", p.severity[1].0, t!("ci.running")),
+        CiState::Passed => (IconName::Check, p.ok, t!("ci.passed")),
+        CiState::Failed => (IconName::X, p.severity[0].0, t!("ci.failed")),
+        CiState::Running => (IconName::CircleDot, p.severity[1].0, t!("ci.running")),
     };
     let tip = label.to_string();
     let stem = key.file_stem();
@@ -445,7 +455,7 @@ fn ci_mark(ci: CiState, key: &PrKey, p: &Palette) -> impl IntoElement + use<> {
             gpui_component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
         })
         .text_color(c(color))
-        .child(mark)
+        .child(Icon::new(mark).size_3())
 }
 
 fn reviewers(pr: &PrSummary, p: &'static Palette) -> impl IntoElement + use<> {
@@ -460,12 +470,14 @@ fn reviewers(pr: &PrSummary, p: &'static Palette) -> impl IntoElement + use<> {
         .text_size(px(11.))
         .children(pr.reviewers.iter().map(|r| {
             let (mark, color, label) = match r.state {
-                ReviewerState::Pending => ("○", p.muted, t!("reviewer.pending")),
-                ReviewerState::Commented => ("✎", p.muted, t!("reviewer.commented")),
-                ReviewerState::ChangesRequested => {
-                    ("±", p.severity[0].0, t!("reviewer.changes_requested"))
-                }
-                ReviewerState::Approved => ("✓", p.ok, t!("reviewer.approved")),
+                ReviewerState::Pending => (IconName::Circle, p.muted, t!("reviewer.pending")),
+                ReviewerState::Commented => (IconName::Pencil, p.muted, t!("reviewer.commented")),
+                ReviewerState::ChangesRequested => (
+                    IconName::Diff,
+                    p.severity[0].0,
+                    t!("reviewer.changes_requested"),
+                ),
+                ReviewerState::Approved => (IconName::Check, p.ok, t!("reviewer.approved")),
             };
             let tip = format!("{}: {label}", r.login);
             h_flex()
@@ -475,7 +487,7 @@ fn reviewers(pr: &PrSummary, p: &'static Palette) -> impl IntoElement + use<> {
                     gpui_component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                 })
                 .child(crate::ui::avatar::avatar(&r.login, r.team, 18., p))
-                .child(div().text_color(c(color)).child(mark))
+                .child(Icon::new(mark).size_3().text_color(c(color)))
         }))
 }
 

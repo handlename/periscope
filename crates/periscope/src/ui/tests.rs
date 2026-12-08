@@ -918,6 +918,39 @@ fn icon_assets_serve_the_diff_add_button() {
     assert!(plus.is_some_and(|svg| svg.starts_with(b"<svg")));
 }
 
+#[test]
+fn every_icon_the_ui_draws_is_served() {
+    use crate::github::Reaction;
+    use crate::icons::{Assets, IconName};
+    use gpui::AssetSource;
+    let reactions = [
+        Reaction::ThumbsUp,
+        Reaction::ThumbsDown,
+        Reaction::Laugh,
+        Reaction::Hooray,
+        Reaction::Confused,
+        Reaction::Heart,
+        Reaction::Rocket,
+        Reaction::Eyes,
+    ]
+    .map(|r| crate::ui::threads::reaction_icon(r).0);
+    let marks = [
+        IconName::Circle,
+        IconName::CircleDot,
+        IconName::Check,
+        IconName::Diff,
+        IconName::LoaderCircle,
+        IconName::Minus,
+        IconName::Pencil,
+        IconName::X,
+    ];
+    for icon in reactions.into_iter().chain(marks) {
+        let path = icon.path();
+        let svg = Assets.load(&path).unwrap();
+        assert!(svg.is_some_and(|svg| svg.starts_with(b"<svg")), "{path}");
+    }
+}
+
 #[gpui::test]
 fn session_log_is_shown_and_followed(cx: &mut TestAppContext) {
     let s = state();

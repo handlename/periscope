@@ -8,21 +8,40 @@ use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::text::TextView;
-use gpui_component::{Sizable, h_flex, v_flex};
+use gpui_component::{Icon, Sizable, h_flex, v_flex};
 use periscope_core::pr::PrKey;
 use periscope_core::thread::CommentThread;
 use rust_i18n::t;
 
 use crate::app_state::{AppState, ReplyTarget, ThreadsBody};
 use crate::github::{Reaction, ReactionTarget};
+use crate::icons::IconName;
 use crate::theme::{Palette, c, palette};
 
-const REACTIONS: [(Reaction, &str); 4] = [
-    (Reaction::ThumbsUp, "👍"),
-    (Reaction::Heart, "❤️"),
-    (Reaction::Hooray, "🎉"),
-    (Reaction::Eyes, "👀"),
+const REACTIONS: [Reaction; 8] = [
+    Reaction::ThumbsUp,
+    Reaction::ThumbsDown,
+    Reaction::Laugh,
+    Reaction::Hooray,
+    Reaction::Confused,
+    Reaction::Heart,
+    Reaction::Rocket,
+    Reaction::Eyes,
 ];
+
+/// The icon and the name of a reaction, in GitHub's order.
+pub fn reaction_icon(reaction: Reaction) -> (IconName, &'static str) {
+    match reaction {
+        Reaction::ThumbsUp => (IconName::ThumbsUp, "thumbs_up"),
+        Reaction::ThumbsDown => (IconName::ThumbsDown, "thumbs_down"),
+        Reaction::Laugh => (IconName::FaceGrinning, "laugh"),
+        Reaction::Hooray => (IconName::PartyPopper, "hooray"),
+        Reaction::Confused => (IconName::FaceSlightlyFrowning, "confused"),
+        Reaction::Heart => (IconName::Heart, "heart"),
+        Reaction::Rocket => (IconName::Rocket, "rocket"),
+        Reaction::Eyes => (IconName::Eye, "eyes"),
+    }
+}
 
 /// Unresolved threads first, each with whether it is resolved; order is kept otherwise.
 pub fn ordered<'a>(
@@ -182,15 +201,15 @@ fn reaction_row(key: &PrKey, target: ReactionTarget, state: &Entity<AppState>) -
     };
     h_flex()
         .gap_1()
-        .children(REACTIONS.iter().map(|(reaction, emoji)| {
+        .children(REACTIONS.into_iter().map(|reaction| {
             let key = key.clone();
             let state = state.clone();
-            let reaction = *reaction;
-            Button::new(SharedString::from(format!("react-{id}-{emoji}")))
+            let (icon, name) = reaction_icon(reaction);
+            Button::new(SharedString::from(format!("react-{id}-{name}")))
                 .ghost()
                 .xsmall()
-                .label(*emoji)
-                .tooltip(t!("threads.react").to_string())
+                .icon(Icon::new(icon))
+                .tooltip(t!("threads.react", reaction = t!(format!("reaction.{name}"))).to_string())
                 .on_click(move |_, _, cx| {
                     state.update(cx, |s, cx| s.react(key.clone(), target, reaction, cx));
                 })

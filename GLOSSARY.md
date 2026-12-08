@@ -97,9 +97,9 @@ The figure was taken from a debug build with one-off tooling and is not generate
 | 4 | Group | `grouped` | — | — | A heading over PRs whose review notes share a `group`. PRs without a note are under "Other" |
 | 5 | PR row | `pr-row-{stem}` | — | — | One PR in the list. Selecting it opens the note pane and the PR pane |
 | 6 | Severity badge | — | must 1 / should 1 | must 1 / should 1 | How many must and should review points the note has |
-| 7 | CI status | `CiState`, `ci-{stem}` | ✓ / ✗ / ● | ✓ / ✗ / ● | The check rollup of the head commit: passed, failed or running |
+| 7 | CI status | `CiState`, `ci-{stem}` | Check / X / CircleDot icon | Check / X / CircleDot アイコン | The check rollup of the head commit: passed, failed or running |
 | 8 | Row status | `age-{stem}`, `ReviewDisplay` | 3h ago · Done · Re-review | 3 時間前 · 完了 · 再レビュー | How long ago the PR was updated, the first-pass review's job state, and the button that starts a review or a re-review |
-| 9 | Reviewer | `Reviewer`, `ReviewerState` | ○ / ✎ / ± / ✓ | ○ / ✎ / ± / ✓ | A requested reviewer or someone who reviewed: review requested, commented, changes requested, approved |
+| 9 | Reviewer | `Reviewer`, `ReviewerState` | Circle / Pencil / Diff / Check icon | Circle / Pencil / Diff / Check アイコン | A requested reviewer or someone who reviewed: review requested, commented, changes requested, approved |
 | 10 | Draft | `is_draft` | Draft | ドラフト | A draft PR. Its title is muted |
 | 11 | Clone path not set | `unconfigured` | Clone path not set / Set clone path… | クローン先未設定 / クローン先を設定… | A PR whose repository has no clone path, with the button that picks one in Finder |
 | 12 | Note pane | `NotePane` | — | — | The review note of the selected PR, right of the agent conversations pane |
