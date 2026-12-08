@@ -8,6 +8,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::scroll::ScrollableElement;
+use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::note::{CodeExcerpt, Effort, ReviewNote, ReviewPoint, Severity};
 use periscope_core::pr::PrKey;
@@ -235,13 +236,18 @@ impl Render for NotePane {
             Some(note) => {
                 panel = panel
                     .child(section(t!("note.summary").into(), p))
-                    .child(note.summary.clone())
-                    .children(note.key_changes.iter().map(|k| {
-                        h_flex()
-                            .items_start()
-                            .gap_2()
-                            .child("•")
-                            .child(div().flex_1().min_w_0().child(k.clone()))
+                    .child(
+                        div()
+                            .debug_selector(|| "note-summary".into())
+                            .child(md("note-summary", &note.summary)),
+                    )
+                    .children(note.key_changes.iter().enumerate().map(|(i, k)| {
+                        h_flex().items_start().gap_2().child("•").child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(md(format!("note-change-{i}"), k)),
+                        )
                     }))
                     .child(section(t!("note.focus").into(), p))
                     .child(
@@ -249,7 +255,7 @@ impl Render for NotePane {
                             .bg(c(p.accent_soft))
                             .rounded(px(6.))
                             .p_3()
-                            .child(note.focus.clone()),
+                            .child(md("note-focus", &note.focus)),
                     )
                     .child(section(t!("note.review_points").into(), p))
                     .child(self.filters(note, p, cx))
@@ -270,16 +276,17 @@ impl Render for NotePane {
                 if !note.open_threads.is_empty() {
                     panel = panel
                         .child(section(t!("note.open_threads").into(), p))
-                        .children(note.open_threads.iter().map(|o| {
-                            v_flex().mb_2().child(o.summary.clone()).children(
-                                o.location.clone().map(|l| {
+                        .children(note.open_threads.iter().enumerate().map(|(i, o)| {
+                            v_flex()
+                                .mb_2()
+                                .child(md(format!("note-thread-{i}"), &o.summary))
+                                .children(o.location.clone().map(|l| {
                                     div()
                                         .font_family(mono.clone())
                                         .text_size(px(11.5))
                                         .text_color(c(p.muted))
                                         .child(l)
-                                }),
-                            )
+                                }))
                         }));
                 }
             }
@@ -644,9 +651,13 @@ fn point_view(r: &ReviewPoint, ix: usize, p: &Palette, mono: &SharedString) -> i
                         .text_color(c(p.muted))
                         .child(r.location.clone()),
                 )
-                .child(r.detail.clone())
+                .child(md(format!("point-detail-{ix}"), &r.detail))
                 .children(r.code.as_ref().map(|code| excerpt(code, p, mono))),
         )
+}
+
+fn md(id: impl Into<SharedString>, text: &str) -> TextView {
+    TextView::markdown(id.into(), text.to_string()).selectable(true)
 }
 
 fn excerpt(code: &CodeExcerpt, p: &Palette, mono: &SharedString) -> impl IntoElement {

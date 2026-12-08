@@ -932,3 +932,29 @@ fn stacked_pr_opens_in_the_app(cx: &mut TestAppContext) {
     assert_eq!(selected, Some(key(9)));
     assert_eq!(title.as_deref(), Some("Base of the stack"));
 }
+
+#[gpui::test]
+fn note_text_is_rendered_as_markdown(cx: &mut TestAppContext) {
+    let height = |summary: &str, cx: &mut TestAppContext| {
+        let mut s = state();
+        let mut n = note("Docs", None);
+        n.summary = summary.into();
+        s.records.get_mut(&key(1)).unwrap().note = Some(n);
+        let (root, cx) = setup_with(cx, s);
+        let state = cx.update(|_, cx| root.read(cx).state.clone());
+        cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+        cx.run_until_parked();
+        bounds(cx, "note-summary".into())
+            .expect("summary")
+            .size
+            .height
+    };
+    let plain = height("Cache", cx);
+    let heading = height("# Cache", cx);
+    assert!(heading > plain, "{heading:?} vs {plain:?}");
+    let rich = height(
+        "**reads** go to `Cache`\n\n- [x] done\n  - nested\n\n> quoted\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```rust\nlet x = 1;\n```",
+        cx,
+    );
+    assert!(rich > plain * 6., "{rich:?} vs {plain:?}");
+}
