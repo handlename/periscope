@@ -1,3 +1,4 @@
+pub mod call_tree;
 pub mod diagram;
 pub mod diff_view;
 pub mod note_pane;
