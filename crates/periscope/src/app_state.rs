@@ -270,12 +270,39 @@ impl AppState {
         let plan = periscope_core::poll::plan_poll(&self.records, &list, &self.settings.repos);
         self.poll_error = None;
         self.prs = list.items;
-        for (key, head) in plan.enqueue {
-            self.queue.push_review(key, head, false);
-        }
+        self.queue_auto_reviews();
         self.pump(cx);
         cx.notify();
         plan.removed
+    }
+
+    /// Queues first-pass reviews of the listed PRs, newest first, keeping at
+    /// most `max_auto_reviews` of them waiting or running.
+    fn queue_auto_reviews(&mut self) {
+        use periscope_core::queue::JobState;
+        let listed = periscope_core::poll::FetchedList {
+            items: self.prs.clone(),
+            complete: false,
+        };
+        let plan = periscope_core::poll::plan_poll(&self.records, &listed, &self.settings.repos);
+        let room = self
+            .settings
+            .max_auto_reviews
+            .saturating_sub(self.queue.auto_reviews());
+        let fresh: Vec<_> = plan
+            .enqueue
+            .into_iter()
+            .filter(|(key, _)| {
+                !matches!(
+                    self.queue.state(key),
+                    Some(JobState::Waiting | JobState::Running)
+                )
+            })
+            .take(room)
+            .collect();
+        for (key, head) in fresh {
+            self.queue.push_review(key, head, false);
+        }
     }
 
     pub fn is_unconfigured(&self, key: &PrKey) -> bool {
@@ -546,6 +573,9 @@ impl AppState {
         self.settings = settings;
         if repoll {
             self.start(cx);
+        } else {
+            self.queue_auto_reviews();
+            self.pump(cx);
         }
         cx.refresh_windows();
         cx.notify();
@@ -597,6 +627,7 @@ impl AppState {
             let _ = this.update(cx, |s, cx| {
                 s.job_task = None;
                 s.apply_result(job, result, before);
+                s.queue_auto_reviews();
                 s.pump(cx);
                 cx.notify();
             });

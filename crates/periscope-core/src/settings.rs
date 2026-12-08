@@ -6,6 +6,7 @@ use crate::pr::PrKey;
 
 pub const DEFAULT_POLL_INTERVAL_SECS: u64 = 300;
 pub const MIN_POLL_INTERVAL_SECS: u64 = 60;
+pub const DEFAULT_MAX_AUTO_REVIEWS: usize = 3;
 
 /// App settings. The PAT is kept in the Keychain, never here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,6 +18,9 @@ pub struct Settings {
     poll_interval_secs: u64,
     pub repos: Vec<RepoSetting>,
     pub locale: Locale,
+    /// First-pass reviews the poller queues by itself at a time; the rest wait
+    /// for a manual start or a free slot.
+    pub max_auto_reviews: usize,
 }
 
 impl Default for Settings {
@@ -27,6 +31,7 @@ impl Default for Settings {
             poll_interval_secs: DEFAULT_POLL_INTERVAL_SECS,
             repos: Vec::new(),
             locale: Locale::En,
+            max_auto_reviews: DEFAULT_MAX_AUTO_REVIEWS,
         }
     }
 }
@@ -128,5 +133,86 @@ mod tests {
             Some(Path::new("/src/app"))
         );
         assert_eq!(s.clone_path(&PrKey::new("acme", "other", 1)), None);
+    }
+}
+
+/// `owner/repo` of the GitHub remote in a `.git/config`: `origin` when it points
+/// at github.com, otherwise the first remote that does.
+pub fn github_repo_from_git_config(config: &str) -> Option<String> {
+    let mut remotes: Vec<(String, String)> = Vec::new();
+    let mut section: Option<String> = None;
+    for line in config.lines().map(str::trim) {
+        if line.starts_with('[') {
+            section = line
+                .strip_prefix("[remote \"")
+                .and_then(|rest| rest.strip_suffix("\"]"))
+                .map(str::to_string);
+        } else if let Some(name) = &section
+            && let Some((k, v)) = line.split_once('=')
+            && k.trim() == "url"
+            && let Some(repo) = github_repo_from_url(v.trim())
+        {
+            remotes.push((name.clone(), repo));
+        }
+    }
+    remotes
+        .iter()
+        .find(|(name, _)| name == "origin")
+        .or(remotes.first())
+        .map(|(_, repo)| repo.clone())
+}
+
+fn github_repo_from_url(url: &str) -> Option<String> {
+    let path = [
+        "https://github.com/",
+        "http://github.com/",
+        "ssh://git@github.com/",
+        "git@github.com:",
+    ]
+    .iter()
+    .find_map(|prefix| url.strip_prefix(prefix))?;
+    let path = path.trim_end_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    let (owner, repo) = path.split_once('/')?;
+    (!owner.is_empty() && !repo.is_empty() && !repo.contains('/'))
+        .then(|| format!("{owner}/{repo}"))
+}
+
+#[cfg(test)]
+mod git_config_tests {
+    use super::*;
+
+    #[test]
+    fn origin_wins_over_other_github_remotes() {
+        let config = r#"[core]
+	bare = false
+[remote "upstream"]
+	url = https://github.com/acme/app.git
+[remote "origin"]
+	url = git@github.com:me/app.git
+	fetch = +refs/heads/*:refs/remotes/origin/*
+"#;
+        assert_eq!(
+            github_repo_from_git_config(config).as_deref(),
+            Some("me/app")
+        );
+    }
+
+    #[test]
+    fn first_github_remote_when_origin_is_elsewhere() {
+        let config = "[remote \"origin\"]\n\turl = https://gitlab.com/me/app.git\n[remote \"gh\"]\n\turl = ssh://git@github.com/acme/app\n";
+        assert_eq!(
+            github_repo_from_git_config(config).as_deref(),
+            Some("acme/app")
+        );
+    }
+
+    #[test]
+    fn none_without_github_remote() {
+        assert_eq!(
+            github_repo_from_git_config("[core]\n\tbare = false\n"),
+            None
+        );
+        assert_eq!(github_repo_from_url("https://github.com/acme"), None);
     }
 }

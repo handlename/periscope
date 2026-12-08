@@ -16,6 +16,7 @@ job:
   failed: Failed
   interrupted: Failed (interrupted)
   done: Done
+  not_reviewed: Not reviewed
 list:
   refreshing: Refreshing the list…
   updated: "Updated at %{time}"
@@ -26,6 +27,8 @@ list:
   poll_error: Poll failed
   save_error: Saving failed
   rereview: Re-review
+  review: Review
+  no_hits: "No PRs match the query. GitHub search leaves out repositories the token cannot read: a fine-grained token sees only the repositories of its resource owner that it was granted (an organization may also need to approve it), and a classic token needs SSO authorization for organizations that use SAML."
   unconfigured: Clone path not set
 menu:
   refresh: Refresh list
@@ -72,8 +75,13 @@ settings:
   poll_interval: Poll interval
   seconds_min: seconds (minimum 60)
   bad_interval: The poll interval must be a number of seconds.
+  max_auto_reviews: Automatic first-pass reviews
+  max_auto_reviews_hint: at a time (0 for manual only)
+  bad_max_auto_reviews: The number of automatic reviews must be 0 or more.
+  pick_clone: Choose
+  no_github_remote: "%{path} has no git remote on github.com."
   repos: Repositories and clone paths
-  add_repo: Add repository
+  add_repo: Add repository…
   remove_repo: Remove
   language: Language
   tools: Resolved tools

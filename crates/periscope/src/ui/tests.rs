@@ -15,7 +15,7 @@ use periscope_core::prompt::{FileChange, PrMeta};
 use periscope_core::record::PrRecord;
 use periscope_core::settings::Settings;
 
-use crate::app_state::{AppState, PrBody, ReplyTarget, SubmitState, ThreadsBody};
+use crate::app_state::{AppState, PrBody, ReplyTarget, ReviewDisplay, SubmitState, ThreadsBody};
 use crate::claude::ClaudeCodeRunner;
 use crate::env::Tools;
 use crate::git::Git;
@@ -708,4 +708,51 @@ fn empty_query_does_not_search(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(!cx.update(|_, cx| state.read(cx).polling));
     search.assert();
+}
+
+#[gpui::test]
+fn auto_reviews_are_capped_and_rest_start_by_hand(cx: &mut TestAppContext) {
+    let mut s = state();
+    for n in 3..=5 {
+        s.prs.push(PrSummary {
+            key: key(n),
+            head_sha: format!("{n:040}"),
+            title: format!("PR number {n}"),
+            author: "octocat".into(),
+            updated_at: format!("2026-12-0{n}T00:00:00Z"),
+        });
+    }
+    s.settings.repos = vec![periscope_core::settings::RepoSetting {
+        repo: "acme/app".into(),
+        clone_path: "/src/app".into(),
+    }];
+    s.settings.max_auto_reviews = 1;
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    let displays = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let s = state.read(cx);
+            (3..=5)
+                .map(|n| s.review_display(&key(n)))
+                .collect::<Vec<_>>()
+        })
+    };
+    cx.update(|_, cx| {
+        state.update(cx, |s, cx| {
+            let settings = s.settings.clone();
+            s.save_settings(settings, cx).unwrap();
+        })
+    });
+    cx.run_until_parked();
+    // The most recently updated PR goes first; the others wait for a hand.
+    assert_eq!(displays(cx), vec![None, None, Some(ReviewDisplay::Waiting)]);
+    cx.update(|_, cx| state.update(cx, |s, cx| s.rereview(&key(3), cx)));
+    assert_eq!(
+        displays(cx),
+        vec![
+            Some(ReviewDisplay::Waiting),
+            None,
+            Some(ReviewDisplay::Waiting)
+        ]
+    );
 }

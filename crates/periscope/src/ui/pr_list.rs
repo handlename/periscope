@@ -14,6 +14,7 @@ use std::time::SystemTime;
 
 use crate::app_state::{AppState, ReviewDisplay};
 use crate::theme::{c, palette, severity_colors};
+use crate::ui::root::OpenSettings;
 
 pub struct PrListView {
     state: Entity<AppState>,
@@ -133,12 +134,32 @@ impl Render for PrListView {
             );
         } else if state.settings.query.trim().is_empty() {
             list = list.child(
+                v_flex()
+                    .px_3()
+                    .py_2()
+                    .gap_1()
+                    .items_start()
+                    .text_xs()
+                    .text_color(c(p.muted))
+                    .child(t!("list.no_query").to_string())
+                    .child(
+                        Button::new("open-settings")
+                            .xsmall()
+                            .outline()
+                            .label(t!("root.settings").to_string())
+                            .on_click(|_, window, cx| {
+                                window.dispatch_action(Box::new(OpenSettings), cx)
+                            }),
+                    ),
+            );
+        } else if state.prs.is_empty() && !state.polling && state.last_polled.is_some() {
+            list = list.child(
                 div()
                     .px_3()
                     .py_2()
                     .text_xs()
                     .text_color(c(p.muted))
-                    .child(t!("list.no_query").to_string()),
+                    .child(t!("list.no_hits").to_string()),
             );
         }
         if let Some(err) = &state.poll_error {
@@ -241,6 +262,16 @@ impl PrListView {
                 ReviewDisplay::Done => (format!("✓ {}", t!("job.done")).into(), p.ok, None),
             });
         let unconfigured = state.is_unconfigured(&key);
+        let not_reviewed = status.is_none() && !unconfigured;
+        let status = status.or_else(|| {
+            not_reviewed.then(|| {
+                (
+                    format!("– {}", t!("job.not_reviewed")).into(),
+                    p.muted,
+                    None,
+                )
+            })
+        });
         let can_rereview = !unconfigured
             && state.has_pat
             && !matches!(
@@ -269,7 +300,11 @@ impl PrListView {
                 Button::new(SharedString::from(format!("rereview-{}", key.file_stem())))
                     .ghost()
                     .xsmall()
-                    .label(t!("list.rereview").to_string())
+                    .label(if not_reviewed {
+                        t!("list.review").to_string()
+                    } else {
+                        t!("list.rereview").to_string()
+                    })
                     .on_click(move |_, _, cx: &mut App| {
                         rereview_entity.update(cx, |s, cx| s.rereview(&rereview_key, cx));
                     }),

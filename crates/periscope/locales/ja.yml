@@ -16,6 +16,7 @@ job:
   failed: 失敗
   interrupted: 失敗 (中断)
   done: 完了
+  not_reviewed: 未レビュー
 list:
   refreshing: 一覧を取得中…
   updated: "%{time} に更新"
@@ -26,6 +27,8 @@ list:
   poll_error: 巡回に失敗しました
   save_error: 保存に失敗しました
   rereview: 再レビュー
+  review: レビュー
+  no_hits: "クエリに一致する PR がありません。GitHub の検索は、トークンが読めないリポジトリを結果から除きます。fine-grained token はリソースオーナーのリポジトリのうち許可したものしか読めず、組織側の承認が要る場合もあります。classic token は SAML を使う組織に対して SSO の承認が必要です。"
   unconfigured: クローン先未設定
 menu:
   refresh: 一覧を再取得
@@ -72,8 +75,13 @@ settings:
   poll_interval: 巡回間隔
   seconds_min: 秒 (最小 60)
   bad_interval: 巡回間隔は秒数で入力してください。
+  max_auto_reviews: 自動で行う一次レビュー
+  max_auto_reviews_hint: 件まで同時に (0 で手動のみ)
+  bad_max_auto_reviews: 自動レビューの件数は 0 以上の整数で入力してください。
+  pick_clone: 選択
+  no_github_remote: "%{path} には github.com の git remote がありません。"
   repos: リポジトリとクローン先
-  add_repo: リポジトリを追加
+  add_repo: リポジトリを追加…
   remove_repo: 削除
   language: 言語
   tools: 解決したツール

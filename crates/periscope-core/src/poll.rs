@@ -14,7 +14,8 @@ pub struct FetchedList {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PollPlan {
-    /// `(key, head_sha)` to queue for a first-pass review.
+    /// `(key, head_sha)` to queue for a first-pass review, most recently
+    /// updated first.
     pub enqueue: Vec<(PrKey, String)>,
     pub unconfigured: Vec<PrKey>,
     /// PRs whose worktree should go because they left the query.
@@ -28,6 +29,7 @@ pub fn plan_poll(
     repos: &[RepoSetting],
 ) -> PollPlan {
     let mut plan = PollPlan::default();
+    let mut candidates: Vec<&PrSummary> = Vec::new();
     for pr in &fetched.items {
         let full = pr.key.repo_full_name();
         if !repos.iter().any(|r| r.repo.eq_ignore_ascii_case(&full)) {
@@ -38,7 +40,7 @@ pub fn plan_poll(
             .get(&pr.key)
             .and_then(|r| r.attempted_head_sha.as_deref());
         if attempted != Some(pr.head_sha.as_str()) {
-            plan.enqueue.push((pr.key.clone(), pr.head_sha.clone()));
+            candidates.push(pr);
         }
     }
     if fetched.complete {
@@ -48,7 +50,11 @@ pub fn plan_poll(
             .map(|(key, _)| key.clone())
             .collect();
     }
-    plan.enqueue.sort();
+    candidates.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(a.key.cmp(&b.key)));
+    plan.enqueue = candidates
+        .into_iter()
+        .map(|pr| (pr.key.clone(), pr.head_sha.clone()))
+        .collect();
     plan.unconfigured.sort();
     plan.removed.sort();
     plan
@@ -161,5 +167,14 @@ mod tests {
         let plan = plan_poll(&records, &fetched, &repos());
         assert!(plan.removed.is_empty());
         assert_eq!(plan.enqueue.len(), 1);
+    }
+
+    #[test]
+    fn most_recently_updated_first() {
+        let mut old = pr(1, "a");
+        old.updated_at = "2026-12-01T00:00:00Z".into();
+        let plan = plan_poll(&HashMap::new(), &list(vec![old, pr(2, "b")]), &repos());
+        let numbers: Vec<u64> = plan.enqueue.iter().map(|(k, _)| k.number).collect();
+        assert_eq!(numbers, vec![2, 1]);
     }
 }
