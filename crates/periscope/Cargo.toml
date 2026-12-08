@@ -17,6 +17,11 @@ thiserror.workspace = true
 keyring = "4"
 ureq = { version = "3", features = ["json"] }
 rust-i18n = "4"
+base64 = { version = "0.22", optional = true }
+
+[features]
+# A development MCP server, compiled only into debug builds (ADR 15).
+dev-mcp = ["dep:base64"]
 
 [dev-dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.16", features = ["test-support"] }

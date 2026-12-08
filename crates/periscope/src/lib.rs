@@ -2,6 +2,8 @@
 
 pub mod app_state;
 pub mod claude;
+#[cfg(all(feature = "dev-mcp", debug_assertions))]
+pub mod dev_mcp;
 pub mod env;
 pub mod git;
 pub mod github;

@@ -9,10 +9,20 @@ run = "cargo fmt --all"
 run = "cargo fmt --all --check"
 
 [tasks.lint]
-run = "cargo clippy --workspace --all-targets -- -D warnings"
+run = [
+  "cargo clippy --workspace --all-targets -- -D warnings",
+  "cargo clippy -p periscope --all-targets --features dev-mcp -- -D warnings",
+]
 
 [tasks.test]
-run = "cargo test --workspace"
+run = [
+  "cargo test --workspace",
+  "cargo test -p periscope --lib --features dev-mcp dev_mcp",
+]
+
+[tasks.dev-mcp]
+description = "Run a debug build with the development MCP server on 127.0.0.1:47800"
+run = "PERISCOPE_DEV_MCP=47800 cargo run -p periscope --features dev-mcp"
 
 [tasks.build]
 run = "cargo build --release -p periscope"

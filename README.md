@@ -109,4 +109,20 @@ mise run bundle   # dist/Periscope.app and dist/periscope-{version}-aarch64-appl
 
 `PERISCOPE_GITHUB_TOKEN` overrides the Keychain token, for running a development build without touching the Keychain.
 
+### Development MCP server
+
+A debug build with the `dev-mcp` feature serves an MCP server on 127.0.0.1, so an agent can read the app's state and drive it (ADR 15). Release builds and `mise run bundle` never contain it.
+
+```sh
+mise run dev-mcp   # PERISCOPE_DEV_MCP=47800 cargo run -p periscope --features dev-mcp
+```
+
+Connect Claude Code to it:
+
+```sh
+claude mcp add --transport http periscope-dev http://127.0.0.1:47800/mcp
+```
+
+Tools: `get_state` (settings without the token, poll state, errors, the selected PR, each PR's review state), `refresh`, `select_pr`, `start_review`, `set_clone_path`, `update_settings`, `open_settings`, `close_settings` and `screenshot`. They call the same `AppState` methods as the UI. `start_review` runs Claude Code. `screenshot` brings the window to the front and needs Screen Recording permission for the terminal that started the app. Set `HOME` to a scratch directory to keep the build away from your real settings and records.
+
 Releases are made with [tagpr](https://github.com/Songmu/tagpr): merging the release pull request tags the version, and the workflow uploads the zip to the release.
