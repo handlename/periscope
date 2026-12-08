@@ -1,15 +1,36 @@
 name: ci
 
+# macOS runners cost far more than Linux ones, so pull requests run only the
+# checks that need no macOS: formatting of the whole workspace, and lint and
+# tests of periscope-core. The GPUI app (crates/periscope) only builds on
+# macOS; it is checked on pushes to main and on demand.
 on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  ci:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5.5.0
+        with:
+          install_args: rust
+      # mise sets RUSTUP_TOOLCHAIN, so rust-toolchain.toml components are not
+      # installed, and a toolchain restored from the mise cache may lack them.
+      - run: mise exec -- rustup component add rustfmt clippy
+      - uses: Swatinem/rust-cache@v2.9.3
+      - run: mise run ci-core
+
+  macos:
+    if: github.event_name != 'pull_request'
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v7.0.1
@@ -19,8 +40,6 @@ jobs:
       - uses: jdx/mise-action@v5.5.0
         with:
           install_args: rust
-      # mise sets RUSTUP_TOOLCHAIN, so rust-toolchain.toml components are not
-      # installed, and a toolchain restored from the mise cache may lack them.
       - run: mise exec -- rustup component add rustfmt clippy
       - uses: Swatinem/rust-cache@v2.9.3
       - run: mise run ci

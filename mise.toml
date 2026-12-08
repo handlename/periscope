@@ -30,5 +30,15 @@ run = "cargo build --release -p periscope"
 [tasks.bundle]
 run = "packaging/bundle.sh"
 
+[tasks.lint-core]
+run = "cargo clippy -p periscope-core --all-targets -- -D warnings"
+
+[tasks.test-core]
+run = "cargo test -p periscope-core"
+
+# The checks that run without macOS (CI on pull requests).
+[tasks.ci-core]
+depends = ["fmt-check", "lint-core", "test-core"]
+
 [tasks.ci]
 depends = ["fmt-check", "lint", "test"]

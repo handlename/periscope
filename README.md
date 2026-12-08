@@ -163,9 +163,12 @@ Review notes, question history and session logs are stored as JSON under `~/Libr
 Tools are pinned in `mise.toml`.
 
 ```sh
-mise run ci       # fmt-check, clippy and tests
+mise run ci       # fmt-check, clippy and tests (macOS)
+mise run ci-core  # fmt-check, clippy and tests of periscope-core only (any OS)
 mise run bundle   # dist/Periscope.app and dist/periscope-{version}-aarch64-apple-darwin.zip
 ```
+
+GitHub Actions runs `ci-core` on Linux for pull requests, and the full `ci` on macOS only for pushes to `main` (or when started by hand), because macOS runners cost far more. Run `mise run ci` locally before pushing changes to `crates/periscope`. The release build runs on macOS only when tagpr tags a release.
 
 `PERISCOPE_GITHUB_TOKEN` overrides the Keychain token, for running a development build without touching the Keychain.
 
