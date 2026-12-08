@@ -15,3 +15,21 @@ pub mod threads;
 
 #[cfg(test)]
 mod tests;
+
+use gpui::{InteractiveElement, ParentElement};
+use gpui_component::clipboard::Clipboard;
+use gpui_component::text::TextView;
+use rust_i18n::t;
+
+/// Markdown with a copy button on every fenced code block.
+pub fn markdown(id: impl Into<gpui::SharedString>, text: impl Into<String>) -> TextView {
+    TextView::markdown(id.into(), text.into())
+        .selectable(true)
+        .code_block_actions(|block, _, _| {
+            gpui::div().debug_selector(|| "copy-code".into()).child(
+                Clipboard::new("copy")
+                    .value(block.code())
+                    .tooltip(t!("code.copy").to_string()),
+            )
+        })
+}

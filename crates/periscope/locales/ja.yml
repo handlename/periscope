@@ -86,6 +86,8 @@ menu:
   toggle_pr: PR ペインを表示 / 非表示
   prev_pr: 前の PR
   next_pr: 次の PR
+code:
+  copy: コードをコピー
 note:
   call_tree: 呼び出しツリー
   no_selection: 一覧から PR を選んでください。

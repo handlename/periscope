@@ -972,6 +972,22 @@ fn note_text_is_rendered_as_markdown(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn code_blocks_copy_their_code(cx: &mut TestAppContext) {
+    let mut s = state();
+    let mut n = note("Docs", None);
+    n.summary = "Run:\n\n```sh\ncargo test\n```".into();
+    s.records.get_mut(&key(1)).unwrap().note = Some(n);
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let copy = bounds(cx, "copy-code".into()).expect("copy button");
+    cx.simulate_click(copy.center(), Modifiers::default());
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    assert_eq!(copied.as_deref(), Some("cargo test"));
+}
+
+#[gpui::test]
 fn reviewers_are_listed_with_their_state(cx: &mut TestAppContext) {
     use periscope_core::pr::{Reviewer, ReviewerState};
     let mut s = state();
