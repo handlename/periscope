@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use periscope_core::pr::PrKey;
 use periscope_core::record::PrRecord;
 use periscope_core::settings::Settings;
+use periscope_core::usage::Quota;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -137,6 +138,16 @@ impl Store {
             }
         }
         (records, errors)
+    }
+
+    /// The plan usage last reported by Claude Code; nothing known yet when the
+    /// file is missing or unreadable.
+    pub fn load_quota(&self) -> Quota {
+        read_json(&self.dir.join("usage.json")).unwrap_or_default()
+    }
+
+    pub fn save_quota(&self, quota: &Quota) -> Result<(), StoreError> {
+        write_json(&self.dir.join("usage.json"), quota)
     }
 
     pub fn save_record(&self, key: &PrKey, record: &PrRecord) -> Result<(), StoreError> {

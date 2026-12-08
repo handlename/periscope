@@ -7,7 +7,9 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::resizable::{ResizableState, h_resizable, resizable_panel};
 use gpui_component::status_bar::StatusBar;
-use gpui_component::{Disableable, IconName, Selectable, Sizable, TitleBar, h_flex, v_flex};
+use gpui_component::{
+    ActiveTheme, Disableable, IconName, Selectable, Sizable, TitleBar, h_flex, v_flex,
+};
 use rust_i18n::t;
 
 use crate::app_state::AppState;
@@ -18,6 +20,7 @@ use crate::ui::palette::CommandPalette;
 use crate::ui::pr_list::{PrListView, grouped, local_time};
 use crate::ui::pr_pane::{PrPane, PrTab};
 use crate::ui::settings_view::SettingsView;
+use periscope_core::usage::Tripped;
 
 actions!(
     periscope,
@@ -383,6 +386,29 @@ impl Render for RootView {
             String::new()
         };
         let has_pat = state.has_pat;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let usage = [
+            (t!("status.five_hour"), state.quota.five_hour),
+            (t!("status.seven_day"), state.quota.seven_day),
+        ]
+        .into_iter()
+        .filter_map(|(name, w)| Some(format!("{name} {:.0}%", w?.percent(now))))
+        .collect::<Vec<_>>()
+        .join("  ");
+        let paused = state.auto_paused().map(|tripped| match tripped {
+            Tripped::FiveHour { percent, limit } => t!(
+                "status.paused_five_hour",
+                percent = format!("{percent:.0}"),
+                limit = limit
+            ),
+            Tripped::SevenDay { percent, limit } => t!(
+                "status.paused_seven_day",
+                percent = format!("{percent:.0}"),
+                limit = limit
+            ),
+        });
         let status_bar = StatusBar::new()
             .h(px(28.))
             .px_1()
@@ -428,6 +454,22 @@ impl Render for RootView {
                     )
                     .child(poll_status),
             )
+            .when_some(paused, |bar, paused| {
+                bar.right(
+                    div()
+                        .debug_selector(|| "usage-paused".into())
+                        .text_color(c(p.severity[1].0))
+                        .child(paused.to_string()),
+                )
+            })
+            .when(!usage.is_empty(), |bar| {
+                bar.right(
+                    div()
+                        .debug_selector(|| "usage".into())
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .child(usage),
+                )
+            })
             .right(
                 Button::new("toggle-right")
                     .ghost()

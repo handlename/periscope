@@ -123,6 +123,12 @@ root:
   hide_pr: PR ペインを隠す
   show_pr: PR ペインを表示
 settings:
+  usage_limit: 自動レビューを止める利用率
+  five_hour: 5 時間枠
+  seven_day: 週間枠
+  usage_off: なし
+  usage_limit_hint: "Claude のプランの 5 時間枠と 7 日枠の利用率（Claude Code が最後に報告した値）。空欄なら止めません。手動のレビューと質問は実行できます。"
+  bad_usage_limit: 利用率の上限は空欄か 1〜100 の数値で入力してください。
   editor: エディタのコマンド
   editor_hint: 'worktree のパスを最後の引数に足して、シェルを通さずに実行します。例: code、cursor、zed、open -a Xcode、open -a "Visual Studio Code"'
   title: 設定
@@ -216,3 +222,8 @@ cmd:
 palette:
   placeholder: "コマンドを入力、# で PR を検索"
   pr_placeholder: "番号・タイトル・リポジトリで PR を検索"
+status:
+  five_hour: 5時間
+  seven_day: 7日
+  paused_five_hour: "自動レビュー停止中: 5 時間枠 %{percent}% ≥ %{limit}%。手動レビューは実行できます。"
+  paused_seven_day: "自動レビュー停止中: 週間枠 %{percent}% ≥ %{limit}%。手動レビューは実行できます。"

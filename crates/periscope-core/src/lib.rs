@@ -13,3 +13,4 @@ pub mod record;
 pub mod session_log;
 pub mod settings;
 pub mod thread;
+pub mod usage;

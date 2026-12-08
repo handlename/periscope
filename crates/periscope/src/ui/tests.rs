@@ -1264,3 +1264,32 @@ fn unread_badge_clears_on_open_and_returns_on_activity(cx: &mut TestAppContext) 
     );
     assert!(bounds(cx, dot(1)).is_none());
 }
+
+#[gpui::test]
+fn usage_over_a_limit_pauses_automatic_reviews(cx: &mut TestAppContext) {
+    use periscope_core::usage::{Quota, QuotaWindow};
+    let mut s = state();
+    s.quota = Quota {
+        five_hour: Some(QuotaWindow {
+            utilization: 0.6,
+            resets_at: u64::MAX,
+        }),
+        seven_day: Some(QuotaWindow {
+            utilization: 0.2,
+            resets_at: u64::MAX,
+        }),
+    };
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    assert!(bounds(cx, "usage".into()).is_some());
+    assert!(bounds(cx, "usage-paused".into()).is_none());
+
+    cx.update(|_, cx| {
+        state.update(cx, |s, cx| {
+            s.settings.pause_at_five_hour = Some(50);
+            cx.notify();
+        })
+    });
+    assert!(cx.update(|_, cx| state.read(cx).auto_paused().is_some()));
+    assert!(bounds(cx, "usage-paused".into()).is_some());
+}

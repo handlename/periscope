@@ -128,6 +128,12 @@ impl ReviewQueue {
             .is_some_and(|j| &j.key == key && j.kind == JobKind::Ask { question_id })
     }
 
+    /// Drops the reviews the poller queued that have not started.
+    pub fn drop_waiting_auto(&mut self) {
+        self.waiting
+            .retain(|j| !matches!(j.kind, JobKind::Review { manual: false, .. }));
+    }
+
     /// Reviews the poller queued, waiting or running.
     pub fn auto_reviews(&self) -> usize {
         let auto = |j: &ReviewJob| matches!(j.kind, JobKind::Review { manual: false, .. });
@@ -161,6 +167,22 @@ impl ReviewQueue {
 mod tests {
     use super::*;
     use crate::record::{PrRecord, ReviewStatus};
+
+    #[test]
+    fn dropping_waiting_auto_reviews_keeps_manual_and_running_jobs() {
+        let mut q = ReviewQueue::new();
+        q.push_review(key(1), "a".into(), false);
+        q.push_review(key(2), "b".into(), false);
+        q.push_review(key(3), "c".into(), true);
+        q.push_ask(key(2), 7);
+        let running = q.start_next().unwrap();
+        q.drop_waiting_auto();
+        assert_eq!(running.key, key(1));
+        assert_eq!(q.state(&key(2)), None);
+        assert_eq!(q.state(&key(3)), Some(JobState::Waiting));
+        assert_eq!(q.auto_reviews(), 1, "the running one");
+        assert_eq!(q.waiting.len(), 2);
+    }
 
     fn key(n: u64) -> PrKey {
         PrKey::new("acme", "app", n)

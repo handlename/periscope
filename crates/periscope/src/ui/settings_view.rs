@@ -8,7 +8,9 @@ use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{ActiveTheme, Selectable, Sizable, h_flex, v_flex};
-use periscope_core::settings::{Locale, RepoSetting, Settings, github_repo_from_git_config};
+use periscope_core::settings::{
+    Locale, RepoSetting, Settings, github_repo_from_git_config, parse_usage_limit,
+};
 use rust_i18n::t;
 
 use crate::app_state::AppState;
@@ -28,6 +30,8 @@ pub struct SettingsView {
     prompt: Entity<TextareaState>,
     interval: Entity<InputState>,
     max_auto_reviews: Entity<InputState>,
+    pause_at_five_hour: Entity<InputState>,
+    pause_at_seven_day: Entity<InputState>,
     editor: Entity<InputState>,
     repos: Vec<RepoRow>,
     next_row: u64,
@@ -72,6 +76,15 @@ impl SettingsView {
         let max_auto_reviews = cx.new(|cx| {
             InputState::new(window, cx).default_value(settings.max_auto_reviews.to_string())
         });
+        let limit = |value: Option<u8>, window: &mut Window, cx: &mut Context<Self>| {
+            cx.new(|cx| {
+                InputState::new(window, cx)
+                    .default_value(value.map(|v| v.to_string()).unwrap_or_default())
+                    .placeholder(t!("settings.usage_off"))
+            })
+        };
+        let pause_at_five_hour = limit(settings.pause_at_five_hour, window, cx);
+        let pause_at_seven_day = limit(settings.pause_at_seven_day, window, cx);
         let editor = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(settings.editor.clone())
@@ -94,6 +107,8 @@ impl SettingsView {
             prompt,
             interval,
             max_auto_reviews,
+            pause_at_five_hour,
+            pause_at_seven_day,
             editor,
             repos: Vec::new(),
             next_row: 0,
@@ -169,6 +184,16 @@ impl SettingsView {
             return;
         };
         settings.max_auto_reviews = max_auto_reviews;
+        let (Some(five_hour), Some(seven_day)) = (
+            parse_usage_limit(&self.pause_at_five_hour.read(cx).value()),
+            parse_usage_limit(&self.pause_at_seven_day.read(cx).value()),
+        ) else {
+            self.message = Some((false, t!("settings.bad_usage_limit").to_string()));
+            cx.notify();
+            return;
+        };
+        settings.pause_at_five_hour = five_hour;
+        settings.pause_at_seven_day = seven_day;
         settings.editor = self.editor.read(cx).value().trim().to_string();
         settings.repos = self
             .repos
@@ -341,6 +366,35 @@ impl Render for SettingsView {
                                 div()
                                     .text_color(c(p.muted))
                                     .child(t!("settings.max_auto_reviews_hint").to_string()),
+                            ),
+                    ))
+                    .child(field(
+                        t!("settings.usage_limit").into(),
+                        v_flex()
+                            .gap_1()
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .child(t!("settings.five_hour").to_string())
+                                    .child(
+                                        div()
+                                            .w(px(80.))
+                                            .child(Input::new(&self.pause_at_five_hour)),
+                                    )
+                                    .child("%")
+                                    .child(div().w_4())
+                                    .child(t!("settings.seven_day").to_string())
+                                    .child(
+                                        div()
+                                            .w(px(80.))
+                                            .child(Input::new(&self.pause_at_seven_day)),
+                                    )
+                                    .child("%"),
+                            )
+                            .child(
+                                div()
+                                    .text_color(c(p.muted))
+                                    .child(t!("settings.usage_limit_hint").to_string()),
                             ),
                     ))
                     .child(field(
