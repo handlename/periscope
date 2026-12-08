@@ -106,7 +106,9 @@ The resolved paths are shown at the bottom of Settings.
 
 ## Data
 
-Settings, review notes and question history are stored as JSON under `~/Library/Application Support/periscope`. Worktrees for reviews are created there too, and removed once GitHub reports the PR as closed.
+Settings are stored in `~/.config/periscope/settings.json` (`$XDG_CONFIG_HOME/periscope` when `XDG_CONFIG_HOME` is set). The file can be edited by hand while periscope is closed; the personal access token is never written there. A `settings.json` left in `~/Library/Application Support/periscope` by an older version is copied there on the first start and stays where it was.
+
+Review notes, question history and session logs are stored as JSON under `~/Library/Application Support/periscope`. Worktrees for reviews are created there too, and removed once GitHub reports the PR as closed.
 
 ## Development
 

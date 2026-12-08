@@ -14,7 +14,7 @@ Options considered: JSON files, SQLite.
 
 ## Decision
 
-- Settings: `~/Library/Application Support/periscope/settings.json`. The PAT is not stored here.
+- Settings: `~/.config/periscope/settings.json` (`$XDG_CONFIG_HOME/periscope` when set), with `keymap.json` beside it, so they can be kept with other dotfiles. Earlier versions kept `settings.json` under Application Support; it is copied on the first start. The PAT is not stored here.
 - PR records: `~/Library/Application Support/periscope/prs/{owner}__{repo}__{number}.json`. Records are kept when a PR leaves the query, so question history survives.
 - Worktrees: `~/Library/Application Support/periscope/worktrees/{owner}/{repo}/{number}/`, detached. PR heads are fetched into the private ref `refs/periscope/pr/{n}` so FETCH_HEAD and the user's branches are untouched.
 - PAT: macOS Keychain, service `periscope`, account `github-pat` (`keyring` 4.x).
