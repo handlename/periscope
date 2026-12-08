@@ -8,6 +8,8 @@
 	<string>Periscope</string>
 	<key>CFBundleExecutable</key>
 	<string>periscope</string>
+	<key>CFBundleIconFile</key>
+	<string>periscope</string>
 	<key>CFBundleIdentifier</key>
 	<string>net.handlename.periscope</string>
 	<key>CFBundleInfoDictionaryVersion</key>
