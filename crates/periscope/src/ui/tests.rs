@@ -74,9 +74,6 @@ fn state() -> AppState {
             updated_at: "2026-12-08T00:00:00Z".into(),
             reviewers: vec![],
             ci: None,
-            additions: 0,
-            deletions: 0,
-            changed_files: 0,
             is_draft: false,
         });
     }
@@ -739,9 +736,6 @@ fn auto_reviews_are_capped_and_rest_start_by_hand(cx: &mut TestAppContext) {
             updated_at: format!("2026-12-0{n}T00:00:00Z"),
             reviewers: vec![],
             ci: None,
-            additions: 0,
-            deletions: 0,
-            changed_files: 0,
             is_draft: false,
         });
     }
@@ -789,9 +783,6 @@ fn with_unreviewed(mut s: AppState, n: u64) -> AppState {
         updated_at: "2026-12-08T00:00:00Z".into(),
         reviewers: vec![],
         ci: None,
-        additions: 0,
-        deletions: 0,
-        changed_files: 0,
         is_draft: false,
     });
     s.has_pat = true;
@@ -926,9 +917,6 @@ fn stacked_pr_opens_in_the_app(cx: &mut TestAppContext) {
         updated_at: "2026-12-08T00:00:00Z".into(),
         reviewers: vec![],
         ci: None,
-        additions: 0,
-        deletions: 0,
-        changed_files: 0,
         is_draft: false,
     };
     s.stacks.insert(
@@ -977,21 +965,13 @@ fn reviewers_are_listed_with_their_state(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn ci_and_size_are_listed(cx: &mut TestAppContext) {
+fn ci_is_listed(cx: &mut TestAppContext) {
     use periscope_core::pr::CiState;
     let mut s = state();
     s.prs[0].ci = Some(CiState::Failed);
-    (
-        s.prs[0].additions,
-        s.prs[0].deletions,
-        s.prs[0].changed_files,
-    ) = (12, 3, 2);
     let (_root, cx) = setup_with(cx, s);
-    let (one, two) = (key(1).file_stem(), key(2).file_stem());
-    assert!(bounds(cx, format!("ci-{one}")).is_some());
-    assert!(bounds(cx, format!("size-{one}")).is_some());
-    assert!(bounds(cx, format!("ci-{two}")).is_none());
-    assert!(bounds(cx, format!("size-{two}")).is_none());
+    assert!(bounds(cx, format!("ci-{}", key(1).file_stem())).is_some());
+    assert!(bounds(cx, format!("ci-{}", key(2).file_stem())).is_none());
 }
 
 #[gpui::test]

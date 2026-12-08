@@ -405,36 +405,7 @@ impl PrListView {
                             .text_size(px(11.))
                             .text_color(c(p.muted))
                             .child(pr.key.to_string())
-                            .children(pr.ci.map(|ci| ci_mark(ci, &key, p)))
-                            .when(pr.changed_files > 0, |el| {
-                                el.child(
-                                    h_flex()
-                                        .id(SharedString::from(format!("size-{}", key.file_stem())))
-                                        .debug_selector({
-                                            let stem = key.file_stem();
-                                            move || format!("size-{stem}")
-                                        })
-                                        .gap_1()
-                                        .tooltip({
-                                            let tip = t!("list.files", count = pr.changed_files)
-                                                .to_string();
-                                            move |window, cx| {
-                                                gpui_component::tooltip::Tooltip::new(tip.clone())
-                                                    .build(window, cx)
-                                            }
-                                        })
-                                        .child(
-                                            div()
-                                                .text_color(c(p.ok))
-                                                .child(format!("+{}", pr.additions)),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_color(c(p.severity[0].0))
-                                                .child(format!("−{}", pr.deletions)),
-                                        ),
-                                )
-                            }),
+                            .children(pr.ci.map(|ci| ci_mark(ci, &key, p))),
                     )
                     .child(badges),
             )

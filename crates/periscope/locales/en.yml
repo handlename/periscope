@@ -7,7 +7,6 @@ facts:
   author: Author
   base: Base
   effort: Effort
-  files: Files
   head: head
   review_state: Review state
 job:
@@ -26,7 +25,6 @@ list:
     days: "%{n}d ago"
   draft: Draft
   truncated: "Showing %{shown} of %{total} PRs: GitHub search returns at most 1,000. Narrow the query to see the rest."
-  files: "%{count} files changed"
   refreshing: Refreshing the list…
   updated: "Updated at %{time}"
   search: Search PRs

@@ -7,7 +7,6 @@ facts:
   author: 作成者
   base: ベース
   effort: 工数
-  files: ファイル
   head: head
   review_state: レビュー状態
 job:
@@ -26,7 +25,6 @@ list:
     days: "%{n} 日前"
   draft: ドラフト
   truncated: "%{total} 件中 %{shown} 件を表示しています。GitHub の検索結果は最大 1,000 件です。残りを見るにはクエリを絞り込んでください。"
-  files: "%{count} ファイル変更"
   refreshing: 一覧を取得中…
   updated: "%{time} に更新"
   search: PR を検索

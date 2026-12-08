@@ -58,12 +58,6 @@ pub struct PrSummary {
     #[serde(default)]
     pub ci: Option<CiState>,
     #[serde(default)]
-    pub additions: u32,
-    #[serde(default)]
-    pub deletions: u32,
-    #[serde(default)]
-    pub changed_files: u32,
-    #[serde(default)]
     pub is_draft: bool,
 }
 

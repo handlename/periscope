@@ -85,7 +85,7 @@ Every build is a new ad-hoc signature, so after an update macOS asks again wheth
 
 Changing the query or the poll interval in Settings also refreshes the list right away.
 
-Each PR in the list shows its reviewers: ○ review requested, ✎ commented, ± changes requested, ✓ approved. A reviewer asked again after reviewing counts as requested. Next to the PR number are the head commit's checks (✓ passed, ✗ failed, ● running) and the lines added and removed.
+Each PR in the list shows its reviewers: ○ review requested, ✎ commented, ± changes requested, ✓ approved. A reviewer asked again after reviewing counts as requested. Next to the PR number are the head commit's checks (✓ passed, ✗ failed, ● running).
 
 ## How periscope finds `claude` and `git`
 

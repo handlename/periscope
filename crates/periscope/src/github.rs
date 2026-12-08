@@ -174,7 +174,7 @@ impl GitHubClient {
         }
     }
 
-    /// Every PR matching `query`, 100 per page.
+    /// Every PR matching `query`, 50 per page: with reviewers and checks a larger page can take GitHub past its timeout.
     pub fn list_prs(&self, query: &str) -> Result<FetchedList, GitHubError> {
         let mut search = PrSearch::new(query);
         while !search.is_done() {
@@ -186,7 +186,7 @@ impl GitHubClient {
     /// Reads the next page of `search` into its items.
     pub fn next_page(&self, search: &mut PrSearch) -> Result<(), GitHubError> {
         const GQL: &str = "query($q: String!, $after: String) {
-  search(query: $q, type: ISSUE, first: 100, after: $after) {
+  search(query: $q, type: ISSUE, first: 50, after: $after) {
     issueCount
     pageInfo { hasNextPage endCursor }
     nodes { ... on PullRequest {
@@ -198,7 +198,7 @@ impl GitHubClient {
       } } }
       latestOpinionatedReviews(first: 20) { nodes { state author { login } } }
       latestReviews(first: 20) { nodes { state author { login } } }
-      additions deletions changedFiles isDraft
+      isDraft
       commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
     } }
   }
@@ -656,15 +656,8 @@ fn pr_summary(node: &Value) -> Option<PrSummary> {
         ci: node["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"]
             .as_str()
             .and_then(CiState::from_rollup),
-        additions: count(&node["additions"]),
-        deletions: count(&node["deletions"]),
-        changed_files: count(&node["changedFiles"]),
         is_draft: node["isDraft"].as_bool().unwrap_or(false),
     })
-}
-
-fn count(v: &Value) -> u32 {
-    v.as_u64().unwrap_or(0) as u32
 }
 
 fn nodes(v: &Value) -> impl Iterator<Item = &Value> {
@@ -748,9 +741,6 @@ mod tests {
             json!({ "nodes": [{ "state": "APPROVED", "author": { "login": "bob" } }] });
         pr["latestReviews"] =
             json!({ "nodes": [{ "state": "COMMENTED", "author": { "login": "bob" } }] });
-        pr["additions"] = json!(12);
-        pr["deletions"] = json!(3);
-        pr["changedFiles"] = json!(2);
         pr["isDraft"] = json!(true);
         pr["commits"] =
             json!({ "nodes": [{ "commit": { "statusCheckRollup": { "state": "ERROR" } } }] });
