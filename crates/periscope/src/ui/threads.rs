@@ -168,6 +168,7 @@ fn comment_view(
                 SharedString::from(format!("comment-{id}")),
                 body.to_string(),
             )
+            .image_source(crate::images::source)
             .selectable(true),
         )
         .child(reactions)

@@ -281,6 +281,7 @@ fragment pr on PullRequest {
 
     pub fn pr_detail(&self, key: &PrKey) -> Result<PrDetail, GitHubError> {
         let pr = self.get_json(&self.repo_url(key, &format!("pulls/{}", key.number)))?;
+        crate::images::remember(pr["body_html"].as_str().unwrap_or_default());
         let s = |v: &Value| v.as_str().unwrap_or_default().to_string();
         Ok(PrDetail {
             meta: PrMeta {
@@ -406,6 +407,7 @@ fragment pr on PullRequest {
             .get_pages(&url, usize::MAX)?
             .iter()
             .filter_map(|c| {
+                crate::images::remember(c["body_html"].as_str().unwrap_or_default());
                 Some(ReviewComment {
                     id: c["id"].as_u64()?,
                     in_reply_to_id: c["in_reply_to_id"].as_u64(),
@@ -426,6 +428,7 @@ fragment pr on PullRequest {
             .get_pages(&url, usize::MAX)?
             .iter()
             .filter_map(|c| {
+                crate::images::remember(c["body_html"].as_str().unwrap_or_default());
                 Some(IssueComment {
                     id: c["id"].as_u64()?,
                     author: str_of(&c["user"]["login"]),
@@ -544,7 +547,9 @@ fragment pr on PullRequest {
 
     fn authorize<B>(&self, req: ureq::RequestBuilder<B>) -> ureq::RequestBuilder<B> {
         req.header("Authorization", format!("Bearer {}", self.token))
-            .header("Accept", "application/vnd.github+json")
+            // `full` adds each body's rendered HTML, which holds signed URLs
+            // for images attached to private repositories.
+            .header("Accept", "application/vnd.github.full+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
             .header("User-Agent", "periscope")
     }
@@ -1000,6 +1005,28 @@ mod tests {
         assert_eq!(detail.meta.head_sha, "abc");
         assert_eq!(detail.meta.body, "");
         assert!(!detail.open);
+    }
+
+    #[test]
+    fn bodies_register_signed_image_urls() {
+        let id = "11111111-2222-3333-4444-555555555555";
+        let signed =
+            format!("https://private-user-images.githubusercontent.com/1/2-{id}.png?jwt=x");
+        let mut server = Server::new();
+        server
+            .mock("GET", "/repos/acme/app/pulls/7")
+            .match_header("accept", "application/vnd.github.full+json")
+            .with_body(
+                json!({ "title": "T", "body": format!("![s](https://github.com/user-attachments/assets/{id})"),
+                        "body_html": format!(r#"<img src="{signed}">"#), "state": "open",
+                        "user": { "login": "dev" }, "base": { "ref": "main" }, "head": { "sha": "abc" } })
+                .to_string(),
+            )
+            .create();
+        GitHubClient::new(server.url(), "t")
+            .pr_detail(&key())
+            .unwrap();
+        assert_eq!(crate::images::signed_url(id), Some(signed));
     }
 
     #[test]

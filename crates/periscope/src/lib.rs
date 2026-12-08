@@ -7,6 +7,7 @@ pub mod dev_mcp;
 pub mod env;
 pub mod git;
 pub mod github;
+pub mod images;
 pub mod keychain;
 pub mod poller;
 pub mod process;
