@@ -43,6 +43,7 @@ list:
   other_group: その他
   poll_error: 巡回に失敗しました
   save_error: 保存に失敗しました
+  keymap_error: keymap.json の一部のエントリを無視しました
   rereview: 再レビュー
   set_clone: クローン先を設定…
   clone_mismatch: "%{path} は %{repo} のクローンではありません (GitHub の remote: %{found})。"

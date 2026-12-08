@@ -201,6 +201,20 @@ impl Render for PrListView {
                     .child(err.clone()),
             );
         }
+        if !state.keymap_errors.is_empty() {
+            list = list.child(
+                div()
+                    .px_3()
+                    .py_2()
+                    .text_xs()
+                    .text_color(c(p.severity[0].0))
+                    .child(format!(
+                        "{}: {}",
+                        t!("list.keymap_error"),
+                        state.keymap_errors.join("; ")
+                    )),
+            );
+        }
         if let Some(err) = &state.save_error {
             list = list.child(
                 div()

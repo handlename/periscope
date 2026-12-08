@@ -84,6 +84,8 @@ pub struct AppState {
     pub save_error: Option<String>,
     /// Why the last attempt to open a worktree in the editor failed.
     pub editor_error: Option<String>,
+    /// Entries of keymap.json that could not be used.
+    pub keymap_errors: Vec<String>,
     /// Stacks of the PRs whose body was loaded.
     pub stacks: HashMap<PrKey, PrStack>,
     /// PRs opened from a stack that the query does not list.
@@ -137,6 +139,7 @@ impl AppState {
             poll_error: None,
             save_error: None,
             editor_error: None,
+            keymap_errors: Vec::new(),
             clone_error: None,
             stacks: HashMap::new(),
             opened: Vec::new(),

@@ -86,6 +86,35 @@ Every build is a new ad-hoc signature, so after an update macOS asks again wheth
 | ⌘Enter | Ask the question you typed |
 | ⌘Q | Quit |
 
+### Changing the shortcuts
+
+Put a `keymap.json` next to `settings.json` (in `~/.config/periscope`, or `$XDG_CONFIG_HOME/periscope`). It is a list of sections in the same shape as Zed's keymap. Each section has an optional `context` and a `bindings` object that maps keystrokes to action names:
+
+```json
+[
+  { "bindings": { "cmd-r": "periscope::RefreshList", "cmd-k cmd-o": "periscope::OpenInEditor" } },
+  { "context": "Panes", "bindings": { "j": "periscope::SelectNextPr", "k": "periscope::SelectPrevPr", "down": null } }
+]
+```
+
+An entry replaces the default with the same keystroke and context; `null` removes the default. Modifiers are `cmd`, `ctrl`, `alt`, `shift` and `fn`, joined with `-`; a space separates the keystrokes of a sequence. Entries that cannot be used (an unknown action, an unreadable keystroke or context) are skipped and listed at the top of the PR list. The file is read at start-up.
+
+| Action | Default | Context |
+|---|---|---|
+| `periscope::OpenSettings` | `cmd-,` | |
+| `periscope::CloseSettings` | `escape` | `Settings` |
+| `periscope::SelectPrevPr` / `periscope::SelectNextPr` | `up` / `down` | `Panes` |
+| `periscope::PrevStep` / `periscope::NextStep` | `left` / `right` | `Panes` |
+| `periscope::Rereview` | `cmd-r` | |
+| `periscope::OpenInEditor` | `cmd-o` | |
+| `periscope::RefreshList` | `shift-cmd-r` | |
+| `periscope::ShowDescription` / `periscope::ShowDiff` / `periscope::ShowComments` | `cmd-1` / `cmd-2` / `cmd-3` | |
+| `periscope::ToggleRightPane` | `cmd-\` | |
+| `periscope::ToggleAgentPane` | `alt-cmd-\` | |
+| `periscope::Quit` | `cmd-q` | |
+
+`Panes` is the main window outside text fields; `Settings` is the settings screen. A binding without a context works everywhere.
+
 Changing the query or the poll interval in Settings also refreshes the list right away.
 
 Drag the dividers between the panes to resize them. Double-clicking a divider puts the pane beside it back at its default width: 260 pt for the PR list, 340 pt for the agent conversations pane and 600 pt for the PR pane. The note pane takes the rest.

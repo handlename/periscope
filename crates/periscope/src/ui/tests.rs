@@ -125,7 +125,7 @@ fn setup_with(
 ) -> (Entity<RootView>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
-        crate::ui::root::bind_keys(cx);
+        crate::ui::root::bind_keys(None, cx);
     });
     let app_state = cx.new(|_| app_state);
     let (root, vcx) = cx.add_window_view(|window, cx| {
