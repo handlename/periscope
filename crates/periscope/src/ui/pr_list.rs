@@ -172,6 +172,16 @@ impl Render for PrListView {
                     .child(format!("{}: {err}", t!("list.poll_error"))),
             );
         }
+        if let Some(err) = &state.clone_error {
+            list = list.child(
+                div()
+                    .px_3()
+                    .py_2()
+                    .text_xs()
+                    .text_color(c(p.severity[0].0))
+                    .child(err.clone()),
+            );
+        }
         if let Some(err) = &state.save_error {
             list = list.child(
                 div()
@@ -293,22 +303,29 @@ impl PrListView {
             meta = meta.child(el.text_color(c(color)).child(label));
         }
         if unconfigured {
-            meta = meta.child(t!("list.unconfigured").to_string());
-        }
-        if can_rereview {
-            meta = meta.child(
-                Button::new(SharedString::from(format!("rereview-{}", key.file_stem())))
-                    .ghost()
+            let entity = self.state.clone();
+            let repo = key.repo_full_name();
+            meta = meta.child(t!("list.unconfigured").to_string()).child(
+                Button::new(SharedString::from(format!("set-clone-{}", key.file_stem())))
+                    .outline()
                     .xsmall()
-                    .label(if not_reviewed {
-                        t!("list.review").to_string()
-                    } else {
-                        t!("list.rereview").to_string()
-                    })
+                    .label(t!("list.set_clone").to_string())
                     .on_click(move |_, _, cx: &mut App| {
-                        rereview_entity.update(cx, |s, cx| s.rereview(&rereview_key, cx));
+                        entity.update(cx, |s, cx| s.pick_clone_path(repo.clone(), cx));
                     }),
             );
+        }
+        if can_rereview {
+            let button = Button::new(SharedString::from(format!("rereview-{}", key.file_stem())))
+                .xsmall()
+                .on_click(move |_, _, cx: &mut App| {
+                    rereview_entity.update(cx, |s, cx| s.rereview(&rereview_key, cx));
+                });
+            meta = meta.child(if not_reviewed {
+                button.primary().label(t!("list.review").to_string())
+            } else {
+                button.ghost().label(t!("list.rereview").to_string())
+            });
         }
         div()
             .id(id.clone())

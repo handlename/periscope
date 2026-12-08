@@ -27,11 +27,14 @@ list:
   poll_error: 巡回に失敗しました
   save_error: 保存に失敗しました
   rereview: 再レビュー
+  set_clone: クローン先を設定…
+  clone_mismatch: "%{path} は %{repo} のクローンではありません (GitHub の remote: %{found})。"
   review: レビュー
   no_hits: "クエリに一致する PR がありません。GitHub の検索は、トークンが読めないリポジトリを結果から除きます。fine-grained token はリソースオーナーのリポジトリのうち許可したものしか読めず、組織側の承認が要る場合もあります。classic token は SAML を使う組織に対して SSO の承認が必要です。"
   unconfigured: クローン先未設定
 menu:
   refresh: 一覧を再取得
+  review: 選択中の PR をレビュー
   settings: 設定…
   quit: periscope を終了
   view: 表示
@@ -42,6 +45,7 @@ note:
   no_selection: 一覧から PR を選んでください。
   none: この PR のノートはまだありません。
   running: この PR を一次レビュー中です…
+  start_review: 一次レビューを開始
   summary: 概要
   focus: 注目点
   review_points: 指摘

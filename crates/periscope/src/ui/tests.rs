@@ -767,3 +767,80 @@ fn auto_reviews_are_capped_and_rest_start_by_hand(cx: &mut TestAppContext) {
         ]
     );
 }
+
+fn with_unreviewed(mut s: AppState, n: u64) -> AppState {
+    s.prs.push(PrSummary {
+        key: key(n),
+        head_sha: format!("{n:040}"),
+        title: format!("PR number {n}"),
+        author: "octocat".into(),
+        updated_at: "2026-12-08T00:00:00Z".into(),
+    });
+    s.has_pat = true;
+    s
+}
+
+#[gpui::test]
+fn note_pane_starts_a_first_review(cx: &mut TestAppContext) {
+    let mut s = with_unreviewed(state(), 3);
+    s.settings.repos = vec![periscope_core::settings::RepoSetting {
+        repo: "acme/app".into(),
+        clone_path: "/src/app".into(),
+    }];
+    s.settings.max_auto_reviews = 0;
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(3), cx)));
+    cx.run_until_parked();
+    let button = bounds(cx, "note-start-review".into()).expect("start button");
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    let display = cx.update(|_, cx| state.read(cx).review_display(&key(3)));
+    assert_eq!(display, Some(ReviewDisplay::Waiting));
+}
+
+#[gpui::test]
+fn clone_path_set_from_a_matching_clone_only(cx: &mut TestAppContext) {
+    let (root, cx) = setup_with(cx, with_unreviewed(state(), 3));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.run_until_parked();
+    assert!(bounds(cx, "note-set-clone".into()).is_none());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(3), cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, "note-set-clone".into()).is_some());
+
+    let clone = tempfile::tempdir().unwrap();
+    std::fs::create_dir(clone.path().join(".git")).unwrap();
+    std::fs::write(
+        clone.path().join(".git/config"),
+        "[remote \"origin\"]\n\turl = https://github.com/acme/other.git\n",
+    )
+    .unwrap();
+    let set = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            state.update(cx, |s, cx| {
+                s.set_clone_path("acme/app", clone.path().to_path_buf(), cx)
+            })
+        });
+        cx.run_until_parked();
+    };
+    set(cx);
+    let (unconfigured, err) = cx.update(|_, cx| {
+        let s = state.read(cx);
+        (s.is_unconfigured(&key(3)), s.clone_error.clone())
+    });
+    assert!(unconfigured);
+    assert!(err.is_some_and(|e| e.contains("acme/other")));
+
+    std::fs::write(
+        clone.path().join(".git/config"),
+        "[remote \"origin\"]\n\turl = git@github.com:acme/app.git\n",
+    )
+    .unwrap();
+    set(cx);
+    let (unconfigured, err) = cx.update(|_, cx| {
+        let s = state.read(cx);
+        (s.is_unconfigured(&key(3)), s.clone_error.clone())
+    });
+    assert!(!unconfigured && err.is_none());
+}

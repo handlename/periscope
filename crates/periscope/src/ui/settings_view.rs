@@ -196,7 +196,7 @@ impl SettingsView {
 
 /// The GitHub `owner/repo` of the clone at `dir`, read from its git config.
 /// A linked worktree's `.git` file points at the config of its main clone.
-fn github_repo_of(dir: &Path) -> Option<String> {
+pub(crate) fn github_repo_of(dir: &Path) -> Option<String> {
     let dot_git = dir.join(".git");
     let git_dir = if dot_git.is_file() {
         let pointer = std::fs::read_to_string(&dot_git).ok()?;

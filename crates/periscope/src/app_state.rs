@@ -2,6 +2,7 @@
 //! records, and the only writer of stored data (plan D2-A).
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -12,6 +13,7 @@ use periscope_core::queue::{JobKind, ReviewJob, ReviewQueue};
 use periscope_core::record::{PrRecord, Question, utc_timestamp};
 use periscope_core::settings::Settings;
 use periscope_core::thread::{CommentThread, build_threads, quote_reply};
+use rust_i18n::t;
 
 use crate::claude::ClaudeCodeRunner;
 use crate::env::Tools;
@@ -80,6 +82,8 @@ pub struct AppState {
     pub bodies: HashMap<PrKey, PrBody>,
     pub poll_error: Option<String>,
     pub save_error: Option<String>,
+    /// Why the last clone path picked from a PR could not be used.
+    pub clone_error: Option<String>,
     pub tools: Tools,
     pub has_pat: bool,
     pub threads: HashMap<PrKey, ThreadsBody>,
@@ -124,6 +128,7 @@ impl AppState {
             bodies: HashMap::new(),
             poll_error: None,
             save_error: None,
+            clone_error: None,
             tools,
             has_pat: jobs.is_some(),
             threads: HashMap::new(),
@@ -580,6 +585,57 @@ impl AppState {
         cx.refresh_windows();
         cx.notify();
         saved
+    }
+
+    /// Asks in Finder for the folder of a clone of `repo` (`owner/repo`) and
+    /// saves it as the repository's clone path.
+    pub fn pick_clone_path(&mut self, repo: String, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(t!("settings.pick_clone").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else {
+                return;
+            };
+            if let Some(path) = paths.into_iter().next() {
+                let _ = this.update(cx, |s, cx| s.set_clone_path(&repo, path, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// Saves `path` as the clone path of `repo` when its GitHub remote is `repo`.
+    pub fn set_clone_path(&mut self, repo: &str, path: PathBuf, cx: &mut Context<Self>) {
+        let found = crate::ui::settings_view::github_repo_of(&path);
+        if !found
+            .as_deref()
+            .is_some_and(|f| f.eq_ignore_ascii_case(repo))
+        {
+            self.clone_error = Some(
+                t!(
+                    "list.clone_mismatch",
+                    path = path.display(),
+                    repo = repo,
+                    found = found.unwrap_or_else(|| "-".into())
+                )
+                .to_string(),
+            );
+            cx.notify();
+            return;
+        }
+        self.clone_error = None;
+        let mut settings = self.settings.clone();
+        settings
+            .repos
+            .retain(|r| !r.repo.eq_ignore_ascii_case(repo));
+        settings.repos.push(periscope_core::settings::RepoSetting {
+            repo: repo.to_string(),
+            clone_path: path,
+        });
+        self.save_error = self.save_settings(settings, cx).err();
     }
 
     /// Swaps the GitHub client after the PAT changes and restarts polling.

@@ -27,11 +27,14 @@ list:
   poll_error: Poll failed
   save_error: Saving failed
   rereview: Re-review
+  set_clone: Set clone path…
+  clone_mismatch: "%{path} is not a clone of %{repo} (its GitHub remote: %{found})."
   review: Review
   no_hits: "No PRs match the query. GitHub search leaves out repositories the token cannot read: a fine-grained token sees only the repositories of its resource owner that it was granted (an organization may also need to approve it), and a classic token needs SSO authorization for organizations that use SAML."
   unconfigured: Clone path not set
 menu:
   refresh: Refresh list
+  review: Review the selected PR
   settings: Settings…
   quit: Quit periscope
   view: View
@@ -42,6 +45,7 @@ note:
   no_selection: Select a PR from the list.
   none: This PR has no note yet.
   running: Reviewing this PR…
+  start_review: Start the first-pass review
   summary: Summary
   focus: Focus
   review_points: Review points

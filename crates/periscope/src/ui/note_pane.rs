@@ -18,6 +18,7 @@ use crate::theme::{Palette, c, palette, severity_colors};
 use crate::ui::diagram;
 use crate::ui::pr_list::severity_label;
 use crate::ui::question::QuestionBox;
+use crate::ui::root::OpenSettings;
 
 const SEVERITIES: [Severity; 4] = [
     Severity::Must,
@@ -182,7 +183,11 @@ impl Render for NotePane {
                     _ if state.is_unconfigured(&key) => t!("list.unconfigured"),
                     _ => t!("note.none"),
                 };
-                panel = panel.child(div().mt_4().text_color(c(p.muted)).child(msg.to_string()));
+                panel = panel
+                    .child(div().mt_4().text_color(c(p.muted)).child(msg.to_string()))
+                    .when_some(self.start_button(state, &key, display.as_ref()), |el, b| {
+                        el.child(div().mt_3().child(b))
+                    });
             }
             Some(note) => {
                 panel = panel
@@ -301,6 +306,55 @@ impl NotePane {
                     .child(div().text_color(c(p.muted)).child(label))
                     .child(div().font_family(mono.clone()).child(value))
             }))
+    }
+
+    /// What lets the user get a first note for a PR without one.
+    fn start_button(
+        &self,
+        state: &AppState,
+        key: &PrKey,
+        display: Option<&ReviewDisplay>,
+    ) -> Option<AnyElement> {
+        let entity = self.state.clone();
+        let key = key.clone();
+        let (id, button) = if !state.has_pat {
+            let id = "note-open-settings";
+            (
+                id,
+                Button::new(id)
+                    .label(t!("root.settings").to_string())
+                    .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenSettings), cx)),
+            )
+        } else if state.is_unconfigured(&key) {
+            let repo = key.repo_full_name();
+            let id = "note-set-clone";
+            (
+                id,
+                Button::new(id)
+                    .label(t!("list.set_clone").to_string())
+                    .on_click(move |_, _, cx: &mut App| {
+                        entity.update(cx, |s, cx| s.pick_clone_path(repo.clone(), cx));
+                    }),
+            )
+        } else if display.is_none() {
+            let id = "note-start-review";
+            (
+                id,
+                Button::new(id)
+                    .label(t!("note.start_review").to_string())
+                    .on_click(move |_, _, cx: &mut App| {
+                        entity.update(cx, |s, cx| s.rereview(&key, cx));
+                    }),
+            )
+        } else {
+            return None;
+        };
+        Some(
+            div()
+                .debug_selector(move || id.into())
+                .child(button.primary())
+                .into_any_element(),
+        )
     }
 
     fn failure(&self, reason: String, key: &PrKey, state: &AppState, p: &Palette) -> AnyElement {

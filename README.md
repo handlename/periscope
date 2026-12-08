@@ -62,7 +62,7 @@ Open **Settings** (⌘,) and fill in:
 - **Review prompt**: extra instructions for the first-pass review (optional).
 - **Poll interval**: in seconds, 60 or more (default 300).
 - **Automatic first-pass reviews**: how many first-pass reviews periscope queues by itself at a time (default 3, 0 for none). It starts with the most recently updated PRs and queues the next ones as these finish. PRs not reviewed yet are listed as "Not reviewed"; **Review** in the list starts one right away.
-- **Repositories and clone paths**: **Add repository…** asks for the folder of a local clone and takes `owner/repo` from its git remote on github.com (`origin` first). PRs from a repository without a clone path are listed as "Clone path not set" and are not reviewed.
+- **Repositories and clone paths**: **Add repository…** asks for the folder of a local clone and takes `owner/repo` from its git remote on github.com (`origin` first). PRs from a repository without a clone path are listed as "Clone path not set" and are not reviewed; **Set clone path…** on such a PR asks for the clone in Finder.
 - **Language**: English or Japanese. Review notes and answers are written in this language.
 
 Every build is a new ad-hoc signature, so after an update macOS asks again whether Periscope may read its Keychain item. Choose **Always Allow**.
@@ -75,7 +75,7 @@ Every build is a new ad-hoc signature, so after an update macOS asks again wheth
 | Esc | Close settings |
 | ↑ / ↓ | Previous / next PR |
 | ← / → | Previous / next diagram step |
-| ⌘R | Re-review the selected PR |
+| ⌘R | Review the selected PR (first or again) |
 | ⇧⌘R | Refresh the PR list now |
 | ⌘1 / ⌘2 / ⌘3 | Description / Diff / Comments tab |
 | ⌘\\ | Show or hide the PR pane |
