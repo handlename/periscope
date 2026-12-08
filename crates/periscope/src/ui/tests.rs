@@ -449,7 +449,7 @@ fn comments_tab_shows_resolved_and_replies(cx: &mut TestAppContext) {
     let issue_reply = server
         .mock("POST", "/repos/acme/app/issues/1/comments")
         .match_body(mockito::Matcher::Json(serde_json::json!({
-            "body": "> @lead wrote:\n> Ship it?\n> Soon.\n\nYes."
+            "body": "@lead wrote:\n\n> Ship it?\n> Soon.\n\nYes."
         })))
         .with_status(201)
         .with_body("{}")

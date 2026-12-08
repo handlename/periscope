@@ -57,7 +57,7 @@ pub fn build_threads(comments: &[ReviewComment]) -> Vec<CommentThread> {
 /// conversation tab has no reply API.
 pub fn quote_reply(author: &str, body: &str, reply: &str) -> String {
     let quoted: Vec<String> = body.lines().map(|l| format!("> {l}")).collect();
-    format!("> @{author} wrote:\n{}\n\n{reply}", quoted.join("\n"))
+    format!("@{author} wrote:\n\n{}\n\n{reply}", quoted.join("\n"))
 }
 
 #[cfg(test)]
@@ -81,7 +81,7 @@ mod tests {
     fn quote_reply_quotes_every_line() {
         assert_eq!(
             quote_reply("dev", "one\ntwo", "Agreed."),
-            "> @dev wrote:\n> one\n> two\n\nAgreed."
+            "@dev wrote:\n\n> one\n> two\n\nAgreed."
         );
     }
 
