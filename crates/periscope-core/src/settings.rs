@@ -31,6 +31,13 @@ pub struct Settings {
     pub pause_at_five_hour: Option<u8>,
     /// The same for the 7-day (weekly) usage.
     pub pause_at_seven_day: Option<u8>,
+    /// The model of first-pass reviews (`claude --model`); `None` leaves it
+    /// to Claude Code.
+    #[serde(deserialize_with = "model_id")]
+    pub review_model: Option<String>,
+    /// The model that answers questions.
+    #[serde(deserialize_with = "model_id")]
+    pub ask_model: Option<String>,
 }
 
 impl Default for Settings {
@@ -46,6 +53,8 @@ impl Default for Settings {
             editor: "code".into(),
             pause_at_five_hour: None,
             pause_at_seven_day: None,
+            review_model: None,
+            ask_model: None,
         }
     }
 }
@@ -61,6 +70,36 @@ pub fn parse_usage_limit(text: &str) -> Option<Option<u8>> {
         Ok(n @ 1..=100) => Some(Some(n)),
         _ => None,
     }
+}
+
+/// The models Settings offers; any other model ID can be typed.
+pub const MODEL_CHOICES: &[&str] = &[
+    "opus",
+    "sonnet",
+    "haiku",
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5",
+];
+
+/// A model as typed in Settings: blank is `Some(None)` (Claude Code's
+/// default), a plain model identifier is `Some(Some(id))`, and anything that
+/// could be read as more than one argument or as a flag is `None`.
+pub fn parse_model(text: &str) -> Option<Option<String>> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Some(None);
+    }
+    let plain = !text.starts_with('-')
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-._:[]/@".contains(c));
+    plain.then(|| Some(text.to_string()))
+}
+
+/// A hand-edited settings.json cannot pass a flag as a model.
+fn model_id<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(Option::<String>::deserialize(d)?.and_then(|m| parse_model(&m).flatten()))
 }
 
 /// Splits an editor command into its program and arguments. Words are split
@@ -134,6 +173,28 @@ impl Locale {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn models_are_blank_or_a_plain_identifier() {
+        use super::{Settings, parse_model};
+        assert_eq!(parse_model("  "), Some(None));
+        assert_eq!(parse_model(" opus "), Some(Some("opus".into())));
+        assert_eq!(
+            parse_model("claude-opus-5-5[1m]"),
+            Some(Some("claude-opus-5-5[1m]".into()))
+        );
+        assert_eq!(
+            parse_model("us.anthropic.claude-sonnet-5-5-v1:0"),
+            Some(Some("us.anthropic.claude-sonnet-5-5-v1:0".into()))
+        );
+        assert_eq!(parse_model("opus --dangerously-skip-permissions"), None);
+        assert_eq!(parse_model("--help"), None);
+        assert_eq!(parse_model("opus;rm"), None);
+        let s: Settings =
+            serde_json::from_str(r#"{"review_model":"--help","ask_model":"sonnet"}"#).unwrap();
+        assert_eq!(s.review_model, None);
+        assert_eq!(s.ask_model.as_deref(), Some("sonnet"));
+    }
+
     #[test]
     fn usage_limits_are_blank_or_a_percentage() {
         assert_eq!(parse_usage_limit(" "), Some(None));

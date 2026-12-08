@@ -10,6 +10,7 @@ pub struct ReviewRequest {
     pub cwd: PathBuf,
     pub prompt: String,
     pub schema: String,
+    pub model: Option<String>,
     pub timeout: Duration,
     /// Where the session's stream is written as it arrives.
     pub log: Option<PathBuf>,
@@ -26,6 +27,7 @@ pub struct AskRequest {
     pub cwd: PathBuf,
     pub session_id: String,
     pub question: String,
+    pub model: Option<String>,
     pub timeout: Duration,
     pub log: Option<PathBuf>,
 }
@@ -66,8 +68,8 @@ pub trait AgentRunner: Send + Sync {
 
 /// Flags that keep the agent read-only and ignore the PR's own Claude Code config.
 /// The prompt goes on stdin because `--tools` takes a variable number of values.
-fn isolation_args() -> Vec<String> {
-    [
+fn isolation_args(model: Option<&str>) -> Vec<String> {
+    let mut args: Vec<String> = [
         "-p",
         "--restricted",
         "--strict-mcp-config",
@@ -86,17 +88,21 @@ fn isolation_args() -> Vec<String> {
         "--verbose",
     ]
     .map(String::from)
-    .to_vec()
+    .to_vec();
+    if let Some(model) = model {
+        args.extend(["--model".to_string(), model.to_string()]);
+    }
+    args
 }
 
-pub fn claude_review_args(schema: &str) -> Vec<String> {
-    let mut args = isolation_args();
+pub fn claude_review_args(schema: &str, model: Option<&str>) -> Vec<String> {
+    let mut args = isolation_args(model);
     args.extend(["--json-schema".to_string(), schema.to_string()]);
     args
 }
 
-pub fn claude_ask_args(session_id: &str) -> Vec<String> {
-    let mut args = isolation_args();
+pub fn claude_ask_args(session_id: &str, model: Option<&str>) -> Vec<String> {
+    let mut args = isolation_args(model);
     args.extend(["--resume".to_string(), session_id.to_string()]);
     args
 }
@@ -191,7 +197,7 @@ mod tests {
 
     #[test]
     fn review_args_are_isolated() {
-        let args = claude_review_args("{\"type\":\"object\"}");
+        let args = claude_review_args("{\"type\":\"object\"}", None);
         assert_isolated(&args);
         assert_eq!(
             args.last().map(String::as_str),
@@ -202,16 +208,28 @@ mod tests {
 
     #[test]
     fn ask_args_are_isolated() {
-        let args = claude_ask_args("s1");
+        let args = claude_ask_args("s1", None);
         assert_isolated(&args);
         assert!(!args.contains(&"--json-schema".to_string()));
     }
 
     #[test]
     fn ask_args_include_resume() {
-        let args = claude_ask_args("abc-123");
+        let args = claude_ask_args("abc-123", None);
         let i = args.iter().position(|a| a == "--resume").unwrap();
         assert_eq!(args[i + 1], "abc-123");
+    }
+
+    #[test]
+    fn a_model_is_passed_only_when_set() {
+        let args = claude_ask_args("s1", Some("sonnet"));
+        let i = args.iter().position(|a| a == "--model").unwrap();
+        assert_eq!(args[i + 1], "sonnet");
+        let args = claude_review_args("{}", Some("claude-opus-5-5"));
+        assert_isolated(&args);
+        assert_eq!(args.last().map(String::as_str), Some("{}"));
+        assert!(args.contains(&"claude-opus-5-5".to_string()));
+        assert!(!claude_review_args("{}", None).contains(&"--model".to_string()));
     }
 
     fn stdout(fields: &str) -> String {

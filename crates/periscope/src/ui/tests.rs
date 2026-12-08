@@ -182,6 +182,31 @@ fn settings_float_above_the_panes(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn models_are_picked_from_a_menu_and_saved(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    cx.simulate_resize(size(px(1400.), px(1600.)));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|window, cx| root.update(cx, |r, cx| r.open_settings(window, cx)));
+    let open = bounds(cx, "settings-floating".into()).unwrap();
+    let menu = bounds(cx, "review-model-menu".into()).expect("model menu button");
+    assert!(open.contains(&menu.center()));
+    cx.simulate_click(menu.center(), Modifiers::default());
+    cx.run_until_parked();
+    let sonnet = bounds(cx, "model-choice-review-model-sonnet".into()).expect("menu item");
+    cx.simulate_click(sonnet.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(bounds(cx, "settings-floating".into()).is_some());
+
+    let save = bounds(cx, "settings-save".into()).expect("save button");
+    assert!(open.contains(&save.center()));
+    cx.simulate_click(save.center(), Modifiers::default());
+    cx.run_until_parked();
+    let saved = cx.update(|_, cx| state.read(cx).store.load_settings().unwrap());
+    assert_eq!(saved.review_model.as_deref(), Some("sonnet"));
+    assert_eq!(saved.ask_model, None);
+}
+
+#[gpui::test]
 fn select_pr_switches_panes(cx: &mut TestAppContext) {
     let (root, cx) = setup(cx);
     let row = bounds(cx, format!("pr-row-{}", key(2).file_stem())).expect("row of PR 2");

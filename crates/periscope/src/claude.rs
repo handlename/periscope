@@ -87,7 +87,7 @@ fn parse_or_exit<T>(
 impl AgentRunner for ClaudeCodeRunner {
     fn review(&self, req: &ReviewRequest) -> Result<ReviewOutcome, AgentError> {
         let out = self.run(
-            &claude_review_args(&req.schema),
+            &claude_review_args(&req.schema, req.model.as_deref()),
             Some(&req.cwd),
             req.prompt.clone().into_bytes(),
             req.timeout,
@@ -98,7 +98,7 @@ impl AgentRunner for ClaudeCodeRunner {
 
     fn ask(&self, req: &AskRequest) -> Result<Answer, AgentError> {
         let out = self.run(
-            &claude_ask_args(&req.session_id),
+            &claude_ask_args(&req.session_id, req.model.as_deref()),
             Some(&req.cwd),
             req.question.clone().into_bytes(),
             req.timeout,
@@ -156,6 +156,7 @@ mod tests {
                 cwd: wt.path().to_path_buf(),
                 prompt: "Review this".into(),
                 schema: REVIEW_NOTE_SCHEMA.into(),
+                model: None,
                 timeout: Duration::from_secs(10),
                 log: Some(dir.path().join("logs/review.log")),
             })
@@ -184,6 +185,7 @@ mod tests {
                 cwd: dir.path().to_path_buf(),
                 session_id: "s1".into(),
                 question: "Why?".into(),
+                model: Some("sonnet".into()),
                 timeout: Duration::from_secs(10),
                 log: None,
             })
@@ -191,6 +193,7 @@ mod tests {
         assert_eq!(answer.markdown, "Because.");
         let args = std::fs::read_to_string(dir.path().join("args")).unwrap();
         assert!(args.contains("--resume\ns1\n"));
+        assert!(args.contains("--model\nsonnet\n"));
     }
 
     #[test]
@@ -200,6 +203,7 @@ mod tests {
             cwd: dir.path().to_path_buf(),
             prompt: String::new(),
             schema: "{}".into(),
+            model: None,
             timeout: Duration::from_secs(10),
             log: None,
         };
@@ -224,6 +228,7 @@ mod tests {
             cwd: "/".into(),
             session_id: "s".into(),
             question: "q".into(),
+            model: None,
             timeout: Duration::from_secs(1),
             log: None,
         };

@@ -72,6 +72,7 @@ Code, documentation, ADRs, and UI copy in periscope use the terms in these table
 | Worktree | `Worktree` | — | — | One git worktree per PR, placed under Application Support with a detached HEAD |
 | Settings | `Settings` | Settings | 設定 | Query, prompt, poll interval, repository settings, and UI locale. Does not include the PAT |
 | UI locale | `locale` (`en` / `ja`) | Language | 言語 | The UI language. Default `en` |
+| Model | `review_model` / `ask_model` | Models | モデル | The model passed to `claude --model` for first-pass reviews and for questions. Blank uses Claude Code's default |
 | Command ID | `COMMANDS` / `command_id` | — | — | A command's stable name, such as `periscope.pr.showDiff`. keymap.json binds keys to it and the command palette shows it |
 | PR record | `PrRecord` | — | — | Stored per PR: review note, session_id, reviewed head, attempted head, whether a worktree exists, question history, last error |
 | Reviewed head | `reviewed_head_sha` | — | — | The head SHA of the last successful first-pass review |

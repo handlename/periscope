@@ -131,6 +131,13 @@ settings:
   bad_usage_limit: A usage limit must be blank or a percentage from 1 to 100.
   editor: Editor command
   editor_hint: 'Run with the worktree path as its last argument, without a shell. Examples: code, cursor, zed, open -a Xcode, open -a "Visual Studio Code"'
+  models: Models
+  review_model: First-pass review
+  ask_model: Questions
+  model_default: Claude Code default
+  model_choose: Choose a model
+  model_hint: "Passed to claude --model: an alias such as sonnet or a full model ID. Blank uses Claude Code's default."
+  bad_model: A model must be blank or one model ID without spaces, such as sonnet or claude-opus-5-5.
   title: Settings
   pat: Personal access token
   pat_placeholder: ghp_…
