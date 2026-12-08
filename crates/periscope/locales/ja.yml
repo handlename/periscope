@@ -17,6 +17,8 @@ job:
   interrupted: 失敗 (中断)
   done: 完了
 list:
+  refreshing: 一覧を取得中…
+  updated: "%{time} に更新"
   search: PR を検索
   no_pat: 巡回を始めるには設定で Personal access token を入力してください。
   other_group: その他

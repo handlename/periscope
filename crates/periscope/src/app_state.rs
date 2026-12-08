@@ -90,8 +90,12 @@ pub struct AppState {
     store: Store,
     jobs: Option<Jobs>,
     poll_task: Option<Task<()>>,
-    /// True while the PR search is in flight, so a refresh does not start a second one.
-    polling: bool,
+    /// True while the PR search is in flight; the list shows it.
+    pub polling: bool,
+    /// A refresh asked for while a search was in flight; it runs right after.
+    refresh_pending: bool,
+    /// When the last search succeeded.
+    pub last_polled: Option<SystemTime>,
     job_task: Option<Task<()>>,
 }
 
@@ -130,6 +134,8 @@ impl AppState {
             jobs,
             poll_task: None,
             polling: false,
+            refresh_pending: false,
+            last_polled: None,
             job_task: None,
         }
     }
@@ -150,25 +156,31 @@ impl AppState {
         })
     }
 
-    /// Polls now unless a search is already in flight.
+    /// Polls now. A search already in flight may predate the change the user
+    /// is waiting for, so another runs as soon as it ends.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
-        if !self.polling {
+        if self.polling {
+            self.refresh_pending = true;
+        } else {
             self.start(cx);
         }
+        cx.notify();
     }
 
     /// (Re)starts the poll loop; its first search runs right away.
     pub fn start(&mut self, cx: &mut Context<Self>) {
         self.poll_task = None;
         self.polling = false;
+        self.refresh_pending = false;
         if self.jobs.is_none() {
             return;
         }
         self.polling = true;
         self.poll_task = Some(cx.spawn(async move |this, cx| {
             loop {
-                let Ok(Some((github, query))) = this.update(cx, |s, _| {
+                let Ok(Some((github, query))) = this.update(cx, |s, cx| {
                     s.polling = true;
+                    cx.notify();
                     s.jobs
                         .as_ref()
                         .map(|j| (j.github.clone(), s.settings.query.clone()))
@@ -181,9 +193,17 @@ impl AppState {
                         async move { github.list_prs(&query) }
                     })
                     .await;
-                let _ = this.update(cx, |s, _| s.polling = false);
+                let _ = this.update(cx, |s, cx| {
+                    s.polling = false;
+                    cx.notify();
+                });
                 let plan = match fetched {
-                    Ok(list) => this.update(cx, |s, cx| s.apply_list(list, cx)).ok(),
+                    Ok(list) => this
+                        .update(cx, |s, cx| {
+                            s.last_polled = Some(SystemTime::now());
+                            s.apply_list(list, cx)
+                        })
+                        .ok(),
                     Err(e) => {
                         let _ = this.update(cx, |s, cx| {
                             s.poll_error = Some(e.to_string());
@@ -204,9 +224,15 @@ impl AppState {
                         s.pump(cx);
                     });
                 }
-                let Ok(secs) = this.update(cx, |s, _| s.settings.poll_interval_secs()) else {
+                let Ok((secs, pending)) = this.update(cx, |s, _| {
+                    let pending = std::mem::take(&mut s.refresh_pending);
+                    (s.settings.poll_interval_secs(), pending)
+                }) else {
                     return;
                 };
+                if pending {
+                    continue;
+                }
                 cx.background_executor()
                     .timer(Duration::from_secs(secs))
                     .await;

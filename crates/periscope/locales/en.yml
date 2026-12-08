@@ -17,6 +17,8 @@ job:
   interrupted: Failed (interrupted)
   done: Done
 list:
+  refreshing: Refreshing the list…
+  updated: "Updated at %{time}"
   search: Search PRs
   no_pat: Set a Personal access token in Settings to start polling.
   other_group: Other

@@ -6,10 +6,11 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement;
-use gpui_component::{ActiveTheme, Sizable, h_flex, v_flex};
+use gpui_component::{ActiveTheme, Disableable, Sizable, h_flex, v_flex};
 use periscope_core::note::Severity;
 use periscope_core::pr::PrSummary;
 use rust_i18n::t;
+use std::time::SystemTime;
 
 use crate::app_state::{AppState, ReviewDisplay};
 use crate::theme::{c, palette, severity_colors};
@@ -40,6 +41,20 @@ impl PrListView {
             _subscriptions: subscriptions,
         }
     }
+}
+
+/// `HH:MM:SS` in the local time zone.
+pub fn local_time(t: SystemTime) -> String {
+    let secs = t
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs()) as libc::time_t;
+    // SAFETY: localtime_r only writes into the zeroed `tm` we own.
+    let tm = unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&secs, &mut tm);
+        tm
+    };
+    format!("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec)
 }
 
 /// The PRs that match the search, grouped by the note's `group` in name order.
@@ -79,6 +94,33 @@ impl Render for PrListView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let state = self.state.read(cx);
+        let status = if state.polling {
+            t!("list.refreshing").to_string()
+        } else if let Some(t) = state.last_polled {
+            t!("list.updated", time = local_time(t)).to_string()
+        } else {
+            String::new()
+        };
+        let poll_status = h_flex()
+            .id("poll-status")
+            .debug_selector(|| "poll-status".into())
+            .px_3()
+            .pb_1()
+            .justify_between()
+            .text_xs()
+            .text_color(c(p.muted))
+            .child(div().child(status))
+            .child(
+                Button::new("refresh-list")
+                    .ghost()
+                    .xsmall()
+                    .label(t!("menu.refresh").to_string())
+                    .tooltip("⇧⌘R")
+                    .disabled(!state.has_pat)
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.state.update(cx, |s, cx| s.refresh(cx))),
+                    ),
+            );
         let mut list = v_flex().id("pr-list-rows").flex_1().overflow_y_scrollbar();
         if !state.has_pat {
             list = list.child(
@@ -136,6 +178,7 @@ impl Render for PrListView {
                     .p_2()
                     .child(Input::new(&self.search).small().cleanable(true)),
             )
+            .child(poll_status)
             .child(list)
     }
 }

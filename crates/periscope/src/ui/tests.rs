@@ -594,18 +594,58 @@ fn changed_query_polls_again(cx: &mut TestAppContext) {
 #[gpui::test]
 fn refresh_list_polls_now(cx: &mut TestAppContext) {
     let mut server = mockito::Server::new();
-    let search = search_mock(&mut server, 2);
+    let search = search_mock(&mut server, 4);
     let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.start(cx)));
+    cx.run_until_parked();
+    // The loop now waits for the next interval; a refresh must not wait with it.
     cx.dispatch_action(RefreshList);
     cx.run_until_parked();
-    // A refresh while a search is in flight is dropped.
-    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    // A refresh during a search runs one more search right after it, not two.
     cx.update(|_, cx| {
         state.update(cx, |s, cx| {
+            s.refresh(cx);
+            assert!(s.polling);
             s.refresh(cx);
             s.refresh(cx);
         })
     });
+    cx.run_until_parked();
+    search.assert();
+    assert!(!cx.update(|_, cx| state.read(cx).polling));
+}
+
+#[gpui::test]
+fn poll_status_shows_refreshing_and_errors(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let _search = search_mock(&mut server, 1);
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.refresh(cx)));
+    assert!(cx.update(|_, cx| state.read(cx).polling));
+    cx.run_until_parked();
+    assert!(bounds(cx, "poll-status".into()).is_some());
+    let err = cx.update(|_, cx| state.read(cx).poll_error.clone());
+    assert!(err.is_some_and(|e| e.contains("refused")));
+}
+
+#[gpui::test]
+fn refresh_key_reaches_root_after_clicks(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let search = search_mock(&mut server, 3);
+    let (_root, cx) = setup_with(cx, state_with_github(server.url()));
+    cx.simulate_keystrokes("cmd-shift-r");
+    cx.run_until_parked();
+    let row = bounds(cx, format!("pr-row-{}", key(2).file_stem())).unwrap();
+    cx.simulate_click(row.center(), Modifiers::default());
+    cx.run_until_parked();
+    cx.simulate_keystrokes("cmd-shift-r");
+    cx.run_until_parked();
+    let pane = bounds(cx, "pane-pr".into()).unwrap();
+    cx.simulate_click(pane.center(), Modifiers::default());
+    cx.run_until_parked();
+    cx.simulate_keystrokes("cmd-shift-r");
     cx.run_until_parked();
     search.assert();
 }
