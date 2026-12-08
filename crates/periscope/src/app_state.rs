@@ -90,6 +90,8 @@ pub struct AppState {
     store: Store,
     jobs: Option<Jobs>,
     poll_task: Option<Task<()>>,
+    /// True while the PR search is in flight, so a refresh does not start a second one.
+    polling: bool,
     job_task: Option<Task<()>>,
 }
 
@@ -127,6 +129,7 @@ impl AppState {
             store,
             jobs,
             poll_task: None,
+            polling: false,
             job_task: None,
         }
     }
@@ -147,14 +150,25 @@ impl AppState {
         })
     }
 
+    /// Polls now unless a search is already in flight.
+    pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        if !self.polling {
+            self.start(cx);
+        }
+    }
+
+    /// (Re)starts the poll loop; its first search runs right away.
     pub fn start(&mut self, cx: &mut Context<Self>) {
         self.poll_task = None;
+        self.polling = false;
         if self.jobs.is_none() {
             return;
         }
+        self.polling = true;
         self.poll_task = Some(cx.spawn(async move |this, cx| {
             loop {
                 let Ok(Some((github, query))) = this.update(cx, |s, _| {
+                    s.polling = true;
                     s.jobs
                         .as_ref()
                         .map(|j| (j.github.clone(), s.settings.query.clone()))
@@ -167,6 +181,7 @@ impl AppState {
                         async move { github.list_prs(&query) }
                     })
                     .await;
+                let _ = this.update(cx, |s, _| s.polling = false);
                 let plan = match fetched {
                     Ok(list) => this.update(cx, |s, cx| s.apply_list(list, cx)).ok(),
                     Err(e) => {
@@ -479,7 +494,12 @@ impl AppState {
             .store
             .save_settings(&settings)
             .map_err(|e| e.to_string());
+        let repoll = settings.query != self.settings.query
+            || settings.poll_interval_secs() != self.settings.poll_interval_secs();
         self.settings = settings;
+        if repoll {
+            self.start(cx);
+        }
         cx.refresh_windows();
         cx.notify();
         saved

@@ -12,6 +12,33 @@ Claude Code only reads a worktree of the PR. It cannot run commands, edit files 
 - A GitHub personal access token that can read the repositories in your query, and write pull request reviews and comments if you submit them from periscope
 - A local clone of each repository you want reviewed
 
+## Personal access token
+
+periscope talks to GitHub with the token only. Fetching a PR into a worktree uses your local git and its own credentials, not the token.
+
+### Fine-grained token (recommended)
+
+- **Resource owner**: the account or organization that owns the repositories. An organization may have to approve the token.
+- **Repository access**: the repositories your query matches.
+- **Repository permissions**:
+
+  | Permission | Access | Used for |
+  |---|---|---|
+  | Pull requests | Read and write | Searching PRs, PR details, commits, files and review comments; submitting reviews, replying in threads, reactions on review comments |
+  | Issues | Read and write | Conversation comments: reading, posting quoted replies, reactions |
+  | Checks | Read | CI state of the head commit |
+  | Commit statuses | Read | CI state of the head commit |
+  | Metadata | Read | Required by GitHub; selected automatically |
+
+  If you only read in periscope and never submit reviews, replies or reactions, Read is enough for Pull requests and Issues.
+
+  The CI state comes from one GraphQL query that also reads the review decision and the unresolved threads for the review prompt. Without Checks or Commit statuses, GitHub may refuse that query, and first-pass reviews then fail. This has not been tested, so grant both.
+
+### Classic token
+
+- `repo`, or `public_repo` if every repository is public.
+- For an organization that uses SAML SSO, authorize the token for that organization.
+
 ## Install
 
 1. Download `periscope-{version}-aarch64-apple-darwin.zip` from [Releases](https://github.com/handlename/periscope/releases) and unzip it.
@@ -36,6 +63,23 @@ Open **Settings** (⌘,) and fill in:
 - **Language**: English or Japanese. Review notes and answers are written in this language.
 
 Every build is a new ad-hoc signature, so after an update macOS asks again whether Periscope may read its Keychain item. Choose **Always Allow**.
+
+## Keyboard shortcuts
+
+| Keys | Action |
+|---|---|
+| ⌘, | Settings |
+| Esc | Close settings |
+| ↑ / ↓ | Previous / next PR |
+| ← / → | Previous / next diagram step |
+| ⌘R | Re-review the selected PR |
+| ⇧⌘R | Refresh the PR list now |
+| ⌘1 / ⌘2 / ⌘3 | Description / Diff / Comments tab |
+| ⌘\\ | Show or hide the PR pane |
+| ⌘Enter | Ask the question you typed |
+| ⌘Q | Quit |
+
+Changing the query or the poll interval in Settings also refreshes the list right away.
 
 ## How periscope finds `claude` and `git`
 
