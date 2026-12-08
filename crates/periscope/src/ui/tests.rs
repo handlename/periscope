@@ -1161,3 +1161,41 @@ fn agent_pane_hides_and_remembers(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(bounds(cx, "question-input".into()).is_some());
 }
+
+#[gpui::test]
+fn a_selection_of_lines_becomes_a_range_draft(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let (state, pane) = cx.update(|_, cx| {
+        let r = root.read(cx);
+        (r.state.clone(), r.pr_pane.clone())
+    });
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        pane.update(cx, |p, cx| {
+            p.open_editor(
+                &DiffLineRange::new("src/lib.rs", DiffSide::Original, 1, 1)
+                    .with_end_side(DiffSide::Modified),
+                window,
+                cx,
+            );
+            let input = p.editor.as_ref().unwrap().input.clone();
+            input.update(cx, |s, cx| s.set_value("Both sides", window, cx));
+            p.save_draft(cx);
+        })
+    });
+    cx.run_until_parked();
+    let comment = cx.update(|_, cx| state.read(cx).drafts[&key(1)][0].comment.clone());
+    assert_eq!(
+        (
+            comment.start_line,
+            comment.start_side,
+            comment.line,
+            comment.side
+        ),
+        (Some(1), Some(Side::Left), 1, Side::Right)
+    );
+    let id = cx.update(|_, cx| state.read(cx).drafts[&key(1)][0].id);
+    assert!(bounds(cx, format!("draft-{id}")).is_some());
+}

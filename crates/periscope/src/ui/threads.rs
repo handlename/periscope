@@ -267,10 +267,7 @@ impl Render for ThreadsView {
         }
         for (thread, is_resolved) in ordered(&review, &resolved) {
             let root_id = thread.root.id;
-            let location = match thread.root.line {
-                Some(l) => format!("{}:{l}", thread.root.path),
-                None => format!("{} ({})", thread.root.path, t!("threads.outdated")),
-            };
+            let location = location(&thread.root);
             let selector = format!(
                 "thread-{root_id}{}",
                 if is_resolved { "-resolved" } else { "" }
@@ -354,6 +351,15 @@ impl Render for ThreadsView {
     }
 }
 
+/// Where a thread sits: `path:line`, or `path:start-end` for a range.
+pub fn location(c: &periscope_core::thread::ReviewComment) -> String {
+    match (c.start_line, c.line) {
+        (Some(start), Some(end)) if start != end => format!("{}:{start}-{end}", c.path),
+        (_, Some(l)) => format!("{}:{l}", c.path),
+        (_, None) => format!("{} ({})", c.path, t!("threads.outdated")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -366,6 +372,7 @@ mod tests {
                 in_reply_to_id: None,
                 path: "a.rs".into(),
                 line: Some(1),
+                start_line: None,
                 side: None,
                 author: "dev".into(),
                 body: String::new(),
@@ -383,5 +390,14 @@ mod tests {
             .map(|(t, r)| (t.root.id, *r))
             .collect();
         assert_eq!(order, [(2, false), (3, false), (1, true)]);
+    }
+
+    #[test]
+    fn ranges_show_their_first_and_last_line() {
+        let mut c = thread(1).root;
+        assert_eq!(super::location(&c), "a.rs:1");
+        c.start_line = Some(1);
+        c.line = Some(4);
+        assert_eq!(super::location(&c), "a.rs:1-4");
     }
 }

@@ -123,6 +123,7 @@ settings:
   save: Save settings
   saved: Settings saved.
 draft:
+  label_lines: "Draft · lines %{start}–%{end}"
   placeholder: Write a comment on this line
   save: Save draft
   cancel: Cancel
