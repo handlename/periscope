@@ -10,13 +10,17 @@ permissions:
   pull-requests: write
 
 jobs:
+  # tagpr itself needs no macOS: it only opens or updates the release pull
+  # request, and tags the merge commit when that pull request is merged.
   tagpr:
-    runs-on: macos-26
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tagpr.outputs.tag }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - run: sudo xcode-select -s /Applications/Xcode_26.6.app
+      # For `cargo update --workspace` (postVersionCommand in .tagpr).
       - uses: jdx/mise-action@v5.5.0
         with:
           install_args: rust
@@ -24,10 +28,23 @@ jobs:
         uses: Songmu/tagpr@v1.22.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - if: steps.tagpr.outputs.tag != ''
-        run: mise run bundle
-      - if: steps.tagpr.outputs.tag != ''
-        run: gh release upload "$TAG" dist/periscope-*-aarch64-apple-darwin.zip --clobber
+
+  # Only a release builds the app, on macOS.
+  release:
+    needs: tagpr
+    if: needs.tagpr.outputs.tag != ''
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.tagpr.outputs.tag }}
+      - run: sudo xcode-select -s /Applications/Xcode_26.6.app
+      - uses: jdx/mise-action@v5.5.0
+        with:
+          install_args: rust
+      - run: mise run bundle
+      - run: gh release upload "$TAG" dist/periscope-*-aarch64-apple-darwin.zip --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.tagpr.outputs.tag }}
+          TAG: ${{ needs.tagpr.outputs.tag }}
