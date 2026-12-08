@@ -9,6 +9,7 @@ pub mod git;
 pub mod github;
 pub mod images;
 pub mod keychain;
+pub mod keymap;
 pub mod poller;
 pub mod process;
 pub mod store;

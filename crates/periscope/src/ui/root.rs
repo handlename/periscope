@@ -1,8 +1,8 @@
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AppContext, Bounds, Context, DispatchPhase, Entity, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, KeyBinding, MouseDownEvent, ParentElement, Pixels, Render, Styled, Subscription,
-    Window, actions, canvas, div, px,
+    IntoElement, MouseDownEvent, ParentElement, Pixels, Render, Styled, Subscription, Window,
+    actions, canvas, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::resizable::{ResizableState, h_resizable, resizable_panel};
@@ -92,25 +92,11 @@ fn reset_target(divider: usize) -> (usize, f32) {
     (pane, PANE_WIDTHS[pane])
 }
 
-pub fn bind_keys(cx: &mut gpui::App) {
+/// Binds the keys, defaults overridden by `keymap` (the text of keymap.json),
+/// and returns what in it could not be used.
+pub fn bind_keys(keymap: Option<&str>, cx: &mut gpui::App) -> Vec<String> {
     cx.on_action(|_: &Quit, cx| cx.quit());
-    cx.bind_keys([
-        KeyBinding::new("cmd-q", Quit, None),
-        KeyBinding::new("cmd-,", OpenSettings, None),
-        KeyBinding::new("cmd-\\", ToggleRightPane, None),
-        KeyBinding::new("alt-cmd-\\", ToggleAgentPane, None),
-        KeyBinding::new("up", SelectPrevPr, Some("Panes")),
-        KeyBinding::new("down", SelectNextPr, Some("Panes")),
-        KeyBinding::new("cmd-r", Rereview, None),
-        KeyBinding::new("cmd-o", OpenInEditor, None),
-        KeyBinding::new("shift-cmd-r", RefreshList, None),
-        KeyBinding::new("cmd-1", ShowDescription, None),
-        KeyBinding::new("cmd-2", ShowDiff, None),
-        KeyBinding::new("cmd-3", ShowComments, None),
-        KeyBinding::new("left", PrevStep, Some("Panes")),
-        KeyBinding::new("right", NextStep, Some("Panes")),
-        KeyBinding::new("escape", CloseSettings, Some("Settings")),
-    ]);
+    crate::keymap::apply(keymap, cx)
 }
 
 pub struct RootView {

@@ -43,6 +43,7 @@ list:
   other_group: Other
   poll_error: Poll failed
   save_error: Saving failed
+  keymap_error: Some entries in keymap.json were skipped
   rereview: Re-review
   set_clone: Set clone path…
   clone_mismatch: "%{path} is not a clone of %{repo} (its GitHub remote: %{found})."

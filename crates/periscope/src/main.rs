@@ -21,6 +21,7 @@ fn main() {
         eprintln!("settings could not be read, using defaults: {e}");
         Default::default()
     });
+    let keymap = store.load_keymap();
     let (records, errors) = store.load_records();
     for e in errors {
         eprintln!("skipped a PR record: {e}");
@@ -42,10 +43,21 @@ fn main() {
         .run(move |cx: &mut App| {
             gpui_component::init(cx);
             rust_i18n::set_locale(settings.locale.code());
-            ui::root::bind_keys(cx);
+            let keymap_errors = match &keymap {
+                Ok(text) => ui::root::bind_keys(text.as_deref(), cx),
+                Err(e) => {
+                    let mut errors = ui::root::bind_keys(None, cx);
+                    errors.push(e.to_string());
+                    errors
+                }
+            };
+            for e in &keymap_errors {
+                eprintln!("keymap: {e}");
+            }
             ui::root::set_menus(cx);
             let state = cx.new(|cx| {
                 let mut state = AppState::new(settings, records, store, tools, jobs);
+                state.keymap_errors = keymap_errors;
                 state.start(cx);
                 state
             });

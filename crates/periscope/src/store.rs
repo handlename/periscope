@@ -90,6 +90,16 @@ impl Store {
         read_json(&path)
     }
 
+    /// The text of keymap.json, if there is one.
+    pub fn load_keymap(&self) -> Result<Option<String>, StoreError> {
+        let path = self.keymap_path();
+        match fs::read_to_string(&path) {
+            Ok(text) => Ok(Some(text)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(source) => Err(StoreError::Io { path, source }),
+        }
+    }
+
     pub fn save_settings(&self, settings: &Settings) -> Result<(), StoreError> {
         write_json(&self.settings_path(), settings)
     }
