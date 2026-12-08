@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use periscope_core::diff::Side;
 use periscope_core::poll::FetchedList;
-use periscope_core::pr::{PrKey, PrSummary, reviewers};
+use periscope_core::pr::{CiState, PrKey, PrSummary, reviewers};
 use periscope_core::prompt::{CommitInfo, FileChange, PrMeta, PrStatus, ThreadExcerpt};
 use periscope_core::thread::ReviewComment;
 use serde::Serialize;
@@ -128,6 +128,11 @@ impl PrSearch {
         self.done
     }
 
+    /// How many PRs GitHub found, which can be more than search returns.
+    pub fn total(&self) -> u64 {
+        self.count
+    }
+
     /// `complete` is false when a page was missing or the count disagrees with
     /// `issueCount` (search stops at 1000).
     pub fn into_list(self) -> FetchedList {
@@ -169,7 +174,7 @@ impl GitHubClient {
         }
     }
 
-    /// Every PR matching `query`, 100 per page.
+    /// Every PR matching `query`, 50 per page: with reviewers and checks a larger page can take GitHub past its timeout.
     pub fn list_prs(&self, query: &str) -> Result<FetchedList, GitHubError> {
         let mut search = PrSearch::new(query);
         while !search.is_done() {
@@ -181,7 +186,7 @@ impl GitHubClient {
     /// Reads the next page of `search` into its items.
     pub fn next_page(&self, search: &mut PrSearch) -> Result<(), GitHubError> {
         const GQL: &str = "query($q: String!, $after: String) {
-  search(query: $q, type: ISSUE, first: 100, after: $after) {
+  search(query: $q, type: ISSUE, first: 50, after: $after) {
     issueCount
     pageInfo { hasNextPage endCursor }
     nodes { ... on PullRequest {
@@ -193,6 +198,8 @@ impl GitHubClient {
       } } }
       latestOpinionatedReviews(first: 20) { nodes { state author { login } } }
       latestReviews(first: 20) { nodes { state author { login } } }
+      isDraft
+      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
     } }
   }
 }";
@@ -646,6 +653,10 @@ fn pr_summary(node: &Value) -> Option<PrSummary> {
             &reviews(&node["latestOpinionatedReviews"]),
             &reviews(&node["latestReviews"]),
         ),
+        ci: node["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"]
+            .as_str()
+            .and_then(CiState::from_rollup),
+        is_draft: node["isDraft"].as_bool().unwrap_or(false),
     })
 }
 
@@ -730,6 +741,9 @@ mod tests {
             json!({ "nodes": [{ "state": "APPROVED", "author": { "login": "bob" } }] });
         pr["latestReviews"] =
             json!({ "nodes": [{ "state": "COMMENTED", "author": { "login": "bob" } }] });
+        pr["isDraft"] = json!(true);
+        pr["commits"] =
+            json!({ "nodes": [{ "commit": { "statusCheckRollup": { "state": "ERROR" } } }] });
         let mut server = Server::new();
         server
             .mock("POST", "/graphql")

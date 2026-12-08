@@ -73,6 +73,8 @@ fn state() -> AppState {
             author: "octocat".into(),
             updated_at: "2026-12-08T00:00:00Z".into(),
             reviewers: vec![],
+            ci: None,
+            is_draft: false,
         });
     }
     let tools = Tools {
@@ -733,6 +735,8 @@ fn auto_reviews_are_capped_and_rest_start_by_hand(cx: &mut TestAppContext) {
             author: "octocat".into(),
             updated_at: format!("2026-12-0{n}T00:00:00Z"),
             reviewers: vec![],
+            ci: None,
+            is_draft: false,
         });
     }
     s.settings.repos = vec![periscope_core::settings::RepoSetting {
@@ -778,6 +782,8 @@ fn with_unreviewed(mut s: AppState, n: u64) -> AppState {
         author: "octocat".into(),
         updated_at: "2026-12-08T00:00:00Z".into(),
         reviewers: vec![],
+        ci: None,
+        is_draft: false,
     });
     s.has_pat = true;
     s
@@ -910,6 +916,8 @@ fn stacked_pr_opens_in_the_app(cx: &mut TestAppContext) {
         author: "octocat".into(),
         updated_at: "2026-12-08T00:00:00Z".into(),
         reviewers: vec![],
+        ci: None,
+        is_draft: false,
     };
     s.stacks.insert(
         key(1),
@@ -954,4 +962,60 @@ fn reviewers_are_listed_with_their_state(cx: &mut TestAppContext) {
     let (_root, cx) = setup_with(cx, s);
     assert!(bounds(cx, format!("reviewers-{}", key(1).file_stem())).is_some());
     assert!(bounds(cx, format!("reviewers-{}", key(2).file_stem())).is_none());
+}
+
+#[gpui::test]
+fn ci_is_listed(cx: &mut TestAppContext) {
+    use periscope_core::pr::CiState;
+    let mut s = state();
+    s.prs[0].ci = Some(CiState::Failed);
+    let (_root, cx) = setup_with(cx, s);
+    assert!(bounds(cx, format!("ci-{}", key(1).file_stem())).is_some());
+    assert!(bounds(cx, format!("ci-{}", key(2).file_stem())).is_none());
+}
+
+#[gpui::test]
+fn search_past_its_limit_is_reported(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    server
+        .mock("POST", "/graphql")
+        .with_body(
+            serde_json::json!({ "data": { "search": {
+                "issueCount": 1500,
+                "pageInfo": { "hasNextPage": false, "endCursor": null },
+                "nodes": [{
+                    "number": 1, "title": "PR 1",
+                    "updatedAt": "2026-12-08T00:00:00Z", "headRefOid": "sha",
+                    "author": { "login": "a" },
+                    "repository": { "name": "elsewhere", "owner": { "login": "other" } }
+                }]
+            } } })
+            .to_string(),
+        )
+        .create();
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    assert!(bounds(cx, "list-truncated".into()).is_none());
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.start(cx)));
+    cx.run_until_parked();
+    assert_eq!(cx.update(|_, cx| state.read(cx).unlisted_total), Some(1500));
+    assert!(bounds(cx, "list-truncated".into()).is_some());
+}
+
+#[gpui::test]
+fn draft_is_marked(cx: &mut TestAppContext) {
+    let mut s = state();
+    s.prs[0].is_draft = true;
+    let (_root, cx) = setup_with(cx, s);
+    assert!(bounds(cx, format!("draft-{}", key(1).file_stem())).is_some());
+    assert!(bounds(cx, format!("draft-{}", key(2).file_stem())).is_none());
+}
+
+#[gpui::test]
+fn last_update_is_shown_as_an_age(cx: &mut TestAppContext) {
+    let mut s = state();
+    s.prs[1].updated_at = "not a time".into();
+    let (_root, cx) = setup_with(cx, s);
+    assert!(bounds(cx, format!("age-{}", key(1).file_stem())).is_some());
+    assert!(bounds(cx, format!("age-{}", key(2).file_stem())).is_none());
 }
