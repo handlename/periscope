@@ -52,7 +52,9 @@ impl Jobs {
             .ok_or_else(|| format!("no clone path is set for {}", job.key.repo_full_name()))?;
         match &job.kind {
             JobKind::Review { head_sha, .. } => self.review(&job.key, clone, head_sha, settings),
-            JobKind::Ask { question_id } => self.ask(&job.key, clone, *question_id, record),
+            JobKind::Ask { question_id } => {
+                self.ask(&job.key, clone, *question_id, record, settings)
+            }
             JobKind::RemoveWorktree => self
                 .git
                 .remove_worktree(clone, &self.store.worktree_path(&job.key), job.key.number)
@@ -86,6 +88,7 @@ impl Jobs {
             cwd: wt.clone(),
             prompt,
             schema: REVIEW_NOTE_SCHEMA.to_string(),
+            model: settings.review_model.clone(),
             timeout: REVIEW_TIMEOUT,
             log: Some(self.store.new_log_path(key, "review")),
         });
@@ -95,7 +98,14 @@ impl Jobs {
             .map_err(|e| e.to_string())
     }
 
-    fn ask(&self, key: &PrKey, clone: &Path, question_id: u64, record: &PrRecord) -> JobResult {
+    fn ask(
+        &self,
+        key: &PrKey,
+        clone: &Path,
+        question_id: u64,
+        record: &PrRecord,
+        settings: &Settings,
+    ) -> JobResult {
         let session_id = record
             .session_id
             .clone()
@@ -115,6 +125,7 @@ impl Jobs {
             cwd: wt.clone(),
             session_id,
             question: question.text.clone(),
+            model: settings.ask_model.clone(),
             timeout: ASK_TIMEOUT,
             log: Some(self.store.new_log_path(key, "ask")),
         });

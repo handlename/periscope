@@ -133,6 +133,13 @@ settings:
   bad_usage_limit: 利用率の上限は空欄か 1〜100 の数値で入力してください。
   editor: エディタのコマンド
   editor_hint: 'worktree のパスを最後の引数に足して、シェルを通さずに実行します。例: code、cursor、zed、open -a Xcode、open -a "Visual Studio Code"'
+  models: モデル
+  review_model: 一次レビュー
+  ask_model: 質問
+  model_default: Claude Code の既定
+  model_choose: モデルを選ぶ
+  model_hint: "claude --model に渡します。sonnet などの別名か、モデル ID を書きます。空欄なら Claude Code の既定のモデルです。"
+  bad_model: モデルは空欄か、空白を含まない 1 つのモデル ID（sonnet、claude-opus-5-5 など）にしてください。
   title: 設定
   pat: Personal access token
   pat_placeholder: ghp_…

@@ -6,10 +6,12 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_component::scroll::ScrollableElement;
-use gpui_component::{ActiveTheme, Selectable, Sizable, h_flex, v_flex};
+use gpui_component::{ActiveTheme, IconName, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::settings::{
-    Locale, RepoSetting, Settings, github_repo_from_git_config, parse_usage_limit,
+    Locale, MODEL_CHOICES, RepoSetting, Settings, github_repo_from_git_config, parse_model,
+    parse_usage_limit,
 };
 use rust_i18n::t;
 
@@ -33,6 +35,8 @@ pub struct SettingsView {
     pause_at_five_hour: Entity<InputState>,
     pause_at_seven_day: Entity<InputState>,
     editor: Entity<InputState>,
+    review_model: Entity<InputState>,
+    ask_model: Entity<InputState>,
     repos: Vec<RepoRow>,
     next_row: u64,
     locale: Locale,
@@ -90,6 +94,16 @@ impl SettingsView {
                 .default_value(settings.editor.clone())
                 .placeholder("code")
         });
+        let model = |value: &Option<String>, window: &mut Window, cx: &mut Context<Self>| {
+            let value = value.clone().unwrap_or_default();
+            cx.new(|cx| {
+                InputState::new(window, cx)
+                    .default_value(value)
+                    .placeholder(t!("settings.model_default"))
+            })
+        };
+        let review_model = model(&settings.review_model, window, cx);
+        let ask_model = model(&settings.ask_model, window, cx);
         let round = cx.subscribe_in(&interval, window, |_, input, event, window, cx| {
             if let InputEvent::Blur = event {
                 let text = input.read(cx).value();
@@ -110,6 +124,8 @@ impl SettingsView {
             pause_at_five_hour,
             pause_at_seven_day,
             editor,
+            review_model,
+            ask_model,
             repos: Vec::new(),
             next_row: 0,
             locale: settings.locale,
@@ -195,6 +211,16 @@ impl SettingsView {
         settings.pause_at_five_hour = five_hour;
         settings.pause_at_seven_day = seven_day;
         settings.editor = self.editor.read(cx).value().trim().to_string();
+        let (Some(review_model), Some(ask_model)) = (
+            parse_model(&self.review_model.read(cx).value()),
+            parse_model(&self.ask_model.read(cx).value()),
+        ) else {
+            self.message = Some((false, t!("settings.bad_model").to_string()));
+            cx.notify();
+            return;
+        };
+        settings.review_model = review_model;
+        settings.ask_model = ask_model;
         settings.repos = self
             .repos
             .iter()
@@ -242,6 +268,46 @@ pub(crate) fn github_repo_of(dir: &Path) -> Option<String> {
         dot_git
     };
     github_repo_from_git_config(&std::fs::read_to_string(git_dir.join("config")).ok()?)
+}
+
+/// A model input with a menu of [`MODEL_CHOICES`] that fills it in.
+fn model_row(
+    id: &'static str,
+    label: SharedString,
+    input: &Entity<InputState>,
+) -> impl IntoElement {
+    let input = input.clone();
+    h_flex()
+        .gap_2()
+        .child(div().w(px(120.)).child(label))
+        .child(div().w(px(260.)).child(Input::new(&input)))
+        .child(
+            div().debug_selector(move || format!("{id}-menu")).child(
+                Button::new(id)
+                    .small()
+                    .outline()
+                    .icon(IconName::ChevronDown)
+                    .tooltip(t!("settings.model_choose").to_string())
+                    .dropdown_menu(move |menu, _, _| {
+                        let choice = |label: String, value: &'static str| {
+                            let input = input.clone();
+                            let selector = format!("model-choice-{id}-{value}");
+                            PopupMenuItem::element(move |_, _| {
+                                let selector = selector.clone();
+                                div().debug_selector(move || selector).child(label.clone())
+                            })
+                            .on_click(move |_, window, cx| {
+                                input.update(cx, |i, cx| i.set_value(value, window, cx))
+                            })
+                        };
+                        MODEL_CHOICES.iter().fold(
+                            menu.item(choice(t!("settings.model_default").to_string(), ""))
+                                .separator(),
+                            |menu, m| menu.item(choice(m.to_string(), m)),
+                        )
+                    }),
+            ),
+        )
 }
 
 fn field(label: SharedString, control: impl IntoElement) -> impl IntoElement {
@@ -406,6 +472,26 @@ impl Render for SettingsView {
                         ),
                     ))
                     .child(field(
+                        t!("settings.models").into(),
+                        v_flex()
+                            .gap_1()
+                            .child(model_row(
+                                "review-model",
+                                t!("settings.review_model").into(),
+                                &self.review_model,
+                            ))
+                            .child(model_row(
+                                "ask-model",
+                                t!("settings.ask_model").into(),
+                                &self.ask_model,
+                            ))
+                            .child(
+                                div()
+                                    .text_color(c(p.muted))
+                                    .child(t!("settings.model_hint").to_string()),
+                            ),
+                    ))
+                    .child(field(
                         t!("settings.repos").into(),
                         v_flex()
                             .gap_2()
@@ -438,12 +524,16 @@ impl Render for SettingsView {
                         h_flex()
                             .gap_3()
                             .child(
-                                Button::new("settings-save")
-                                    .primary()
-                                    .label(t!("settings.save").to_string())
-                                    .on_click(
-                                        cx.listener(|this, _, window, cx| this.save(window, cx)),
-                                    ),
+                                div().debug_selector(|| "settings-save".into()).child(
+                                    Button::new("settings-save")
+                                        .primary()
+                                        .label(t!("settings.save").to_string())
+                                        .on_click(
+                                            cx.listener(|this, _, window, cx| {
+                                                this.save(window, cx)
+                                            }),
+                                        ),
+                                ),
                             )
                             .children(self.message.as_ref().map(|(ok, m)| {
                                 div()
