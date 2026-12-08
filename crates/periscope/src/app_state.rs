@@ -1,0 +1,394 @@
+//! `AppState`: the one entity that holds the PR list, the queue and the PR
+//! records, and the only writer of stored data (plan D2-A).
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui::{AppContext, Context, Task};
+use periscope_core::pr::{PrKey, PrSummary};
+use periscope_core::prompt::{FileChange, PrMeta};
+use periscope_core::queue::{JobKind, ReviewJob, ReviewQueue};
+use periscope_core::record::PrRecord;
+use periscope_core::settings::Settings;
+
+use crate::claude::ClaudeCodeRunner;
+use crate::env::Tools;
+use crate::git::Git;
+use crate::github::{API_URL, GitHubClient};
+use crate::poller::{JobOutcome, JobResult, Jobs, confirm_closed};
+use crate::store::Store;
+
+/// The PR description and files shown in the right pane, fetched when a PR is
+/// selected.
+#[derive(Debug, Clone)]
+pub enum PrBody {
+    Loading,
+    Loaded {
+        meta: Box<PrMeta>,
+        files: Vec<FileChange>,
+    },
+    Failed(String),
+}
+
+pub struct AppState {
+    pub settings: Settings,
+    pub records: HashMap<PrKey, PrRecord>,
+    pub queue: ReviewQueue,
+    pub prs: Vec<PrSummary>,
+    pub selected: Option<PrKey>,
+    pub bodies: HashMap<PrKey, PrBody>,
+    pub poll_error: Option<String>,
+    pub save_error: Option<String>,
+    pub tools: Tools,
+    pub has_pat: bool,
+    store: Store,
+    jobs: Option<Jobs>,
+    poll_task: Option<Task<()>>,
+    job_task: Option<Task<()>>,
+}
+
+impl AppState {
+    /// Builds the state without starting anything; `start` begins polling.
+    pub fn new(
+        settings: Settings,
+        records: HashMap<PrKey, PrRecord>,
+        store: Store,
+        tools: Tools,
+        jobs: Option<Jobs>,
+    ) -> Self {
+        Self {
+            settings,
+            records,
+            queue: ReviewQueue::new(),
+            prs: Vec::new(),
+            selected: None,
+            bodies: HashMap::new(),
+            poll_error: None,
+            save_error: None,
+            tools,
+            has_pat: jobs.is_some(),
+            store,
+            jobs,
+            poll_task: None,
+            job_task: None,
+        }
+    }
+
+    /// Builds `Jobs` from a PAT and the resolved tools. Without a PAT or git,
+    /// nothing can be polled or reviewed.
+    pub fn make_jobs(pat: Option<String>, tools: &Tools, store: &Store) -> Option<Jobs> {
+        let pat = pat.filter(|p| !p.is_empty())?;
+        let git = tools.git.clone()?;
+        Some(Jobs {
+            github: GitHubClient::new(API_URL, pat),
+            git: Git::new(git, tools.path.clone()),
+            runner: Arc::new(ClaudeCodeRunner::new(
+                tools.claude.clone(),
+                tools.path.clone(),
+            )),
+            store: store.clone(),
+        })
+    }
+
+    pub fn start(&mut self, cx: &mut Context<Self>) {
+        self.poll_task = None;
+        if self.jobs.is_none() {
+            return;
+        }
+        self.poll_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                let Ok(Some((github, query))) = this.update(cx, |s, _| {
+                    s.jobs
+                        .as_ref()
+                        .map(|j| (j.github.clone(), s.settings.query.clone()))
+                }) else {
+                    return;
+                };
+                let fetched = cx
+                    .background_spawn({
+                        let github = github.clone();
+                        async move { github.list_prs(&query) }
+                    })
+                    .await;
+                let plan = match fetched {
+                    Ok(list) => this.update(cx, |s, cx| s.apply_list(list, cx)).ok(),
+                    Err(e) => {
+                        let _ = this.update(cx, |s, cx| {
+                            s.poll_error = Some(e.to_string());
+                            cx.notify();
+                        });
+                        None
+                    }
+                };
+                if let Some(removed) = plan.filter(|r| !r.is_empty()) {
+                    let closed = cx
+                        .background_spawn(async move { confirm_closed(&github, &removed) })
+                        .await;
+                    let _ = this.update(cx, |s, cx| {
+                        for key in &closed {
+                            let dropped = s.queue.remove(key);
+                            s.fail_dropped_asks(key, dropped);
+                        }
+                        s.pump(cx);
+                    });
+                }
+                let Ok(secs) = this.update(cx, |s, _| s.settings.poll_interval_secs()) else {
+                    return;
+                };
+                cx.background_executor()
+                    .timer(Duration::from_secs(secs))
+                    .await;
+            }
+        }));
+    }
+
+    /// Applies a successful search and returns the PRs that left the query.
+    fn apply_list(
+        &mut self,
+        list: periscope_core::poll::FetchedList,
+        cx: &mut Context<Self>,
+    ) -> Vec<PrKey> {
+        let plan = periscope_core::poll::plan_poll(&self.records, &list, &self.settings.repos);
+        self.poll_error = None;
+        self.prs = list.items;
+        for (key, head) in plan.enqueue {
+            self.queue.push_review(key, head, false);
+        }
+        self.pump(cx);
+        cx.notify();
+        plan.removed
+    }
+
+    pub fn is_unconfigured(&self, key: &PrKey) -> bool {
+        self.settings.clone_path(key).is_none()
+    }
+
+    pub fn select(&mut self, key: PrKey, cx: &mut Context<Self>) {
+        self.selected = Some(key.clone());
+        cx.notify();
+        if matches!(
+            self.bodies.get(&key),
+            Some(PrBody::Loading | PrBody::Loaded { .. })
+        ) {
+            return;
+        }
+        let Some(github) = self.jobs.as_ref().map(|j| j.github.clone()) else {
+            return;
+        };
+        self.bodies.insert(key.clone(), PrBody::Loading);
+        cx.spawn(async move |this, cx| {
+            let fetch_key = key.clone();
+            let body = cx
+                .background_spawn(async move {
+                    let detail = github.pr_detail(&fetch_key)?;
+                    let files = github.pr_files(&fetch_key)?;
+                    Ok::<_, crate::github::GitHubError>(PrBody::Loaded {
+                        meta: Box::new(detail.meta),
+                        files,
+                    })
+                })
+                .await
+                .unwrap_or_else(|e| PrBody::Failed(e.to_string()));
+            let _ = this.update(cx, |s, cx| {
+                s.bodies.insert(key, body);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn selected_summary(&self) -> Option<&PrSummary> {
+        let key = self.selected.as_ref()?;
+        self.prs.iter().find(|p| &p.key == key)
+    }
+
+    pub fn rereview(&mut self, key: &PrKey, cx: &mut Context<Self>) {
+        let Some(head) = self
+            .prs
+            .iter()
+            .find(|p| &p.key == key)
+            .map(|p| p.head_sha.clone())
+        else {
+            return;
+        };
+        self.queue.push_review(key.clone(), head, true);
+        self.pump(cx);
+        cx.notify();
+    }
+
+    pub fn save_settings(
+        &mut self,
+        settings: Settings,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        rust_i18n::set_locale(settings.locale.code());
+        crate::ui::root::set_menus(cx);
+        let saved = self
+            .store
+            .save_settings(&settings)
+            .map_err(|e| e.to_string());
+        self.settings = settings;
+        cx.refresh_windows();
+        cx.notify();
+        saved
+    }
+
+    /// Swaps the GitHub client after the PAT changes and restarts polling.
+    pub fn set_pat(&mut self, pat: Option<String>, cx: &mut Context<Self>) {
+        self.jobs = Self::make_jobs(pat, &self.tools, &self.store);
+        self.has_pat = self.jobs.is_some();
+        self.bodies.clear();
+        self.start(cx);
+        cx.notify();
+    }
+
+    /// Starts the next job when none is running.
+    fn pump(&mut self, cx: &mut Context<Self>) {
+        if self.job_task.is_some() {
+            return;
+        }
+        let Some(jobs) = self.jobs.clone() else {
+            return;
+        };
+        let Some(job) = self.queue.start_next() else {
+            return;
+        };
+        let record = self.records.entry(job.key.clone()).or_default();
+        // Kept to undo `start_review` when the head moved and nothing ran.
+        let before = (record.attempted_head_sha.clone(), record.last_error.clone());
+        // Set before the job so a quit mid-job still leaves the worktree to be
+        // removed; `apply_result` corrects it from the disk.
+        match &job.kind {
+            JobKind::Review { head_sha, .. } => {
+                record.start_review(head_sha);
+                record.worktree_present = true;
+            }
+            JobKind::Ask { .. } => record.worktree_present = true,
+            JobKind::RemoveWorktree => {}
+        }
+        let record = record.clone();
+        self.save_record(&job.key);
+        let settings = self.settings.clone();
+        self.job_task = Some(cx.spawn(async move |this, cx| {
+            let run_job = job.clone();
+            let result = cx
+                .background_spawn(async move { jobs.run(&run_job, &settings, &record) })
+                .await;
+            let _ = this.update(cx, |s, cx| {
+                s.job_task = None;
+                s.apply_result(job, result, before);
+                s.pump(cx);
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    fn apply_result(
+        &mut self,
+        job: ReviewJob,
+        result: JobResult,
+        before: (Option<String>, Option<String>),
+    ) {
+        let present = self.store.worktree_path(&job.key).exists();
+        let record = self.records.entry(job.key.clone()).or_default();
+        record.worktree_present = present;
+        let queue_result = match (&job.kind, result) {
+            (JobKind::Review { head_sha, .. }, Ok(JobOutcome::Reviewed(outcome))) => {
+                record.finish_review_ok(head_sha, outcome.note, outcome.session_id);
+                Ok(())
+            }
+            (JobKind::Review { manual, .. }, Ok(JobOutcome::HeadMoved { new_head })) => {
+                // The search can lag behind the PR; a head already attempted is
+                // not reviewed again unless the user asked for it.
+                let attempted = before.0.as_deref() == Some(new_head.as_str());
+                (record.attempted_head_sha, record.last_error) = before;
+                self.queue.finish(job.id, Ok(()));
+                if *manual || !attempted {
+                    self.queue.push_review(job.key.clone(), new_head, *manual);
+                }
+                self.save_record(&job.key);
+                return;
+            }
+            (JobKind::Review { .. }, Err(reason)) => {
+                record.finish_review_err(reason.clone());
+                Err(reason)
+            }
+            (JobKind::Ask { question_id }, result) => {
+                if let Some(q) = record.question_mut(*question_id) {
+                    match &result {
+                        Ok(JobOutcome::Answered(a)) => q.answer = Some(a.markdown.clone()),
+                        Err(reason) => q.error = Some(reason.clone()),
+                        Ok(other) => q.error = Some(format!("unexpected job outcome: {other:?}")),
+                    }
+                }
+                if let Ok(JobOutcome::Answered(a)) = result {
+                    record.session_id = Some(a.session_id);
+                }
+                Ok(())
+            }
+            (_, Err(reason)) => Err(reason),
+            (_, Ok(_)) => Ok(()),
+        };
+        self.queue.finish(job.id, queue_result);
+        self.save_record(&job.key);
+    }
+
+    /// Questions whose Ask was dropped with the PR's jobs would otherwise wait forever.
+    fn fail_dropped_asks(&mut self, key: &PrKey, dropped: Vec<ReviewJob>) {
+        let Some(record) = self.records.get_mut(key) else {
+            return;
+        };
+        let mut changed = false;
+        for job in dropped {
+            if let JobKind::Ask { question_id } = job.kind
+                && let Some(q) = record.question_mut(question_id)
+            {
+                q.error = Some("the PR was closed before the question ran".into());
+                changed = true;
+            }
+        }
+        if changed {
+            self.save_record(key);
+        }
+    }
+
+    fn save_record(&mut self, key: &PrKey) {
+        if let Some(record) = self.records.get(key) {
+            self.save_error = self
+                .store
+                .save_record(key, record)
+                .err()
+                .map(|e| e.to_string());
+        }
+    }
+}
+
+/// What the PR list shows for a PR's first-pass review.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReviewDisplay {
+    Waiting,
+    Running,
+    Failed(String),
+    Interrupted,
+    Done,
+}
+
+impl AppState {
+    pub fn review_display(&self, key: &PrKey) -> Option<ReviewDisplay> {
+        use periscope_core::queue::JobState;
+        use periscope_core::record::ReviewStatus;
+        match self.queue.state(key) {
+            Some(JobState::Waiting) => return Some(ReviewDisplay::Waiting),
+            Some(JobState::Running) => return Some(ReviewDisplay::Running),
+            _ => {}
+        }
+        match self.records.get(key)?.review_status() {
+            ReviewStatus::NotReviewed => None,
+            ReviewStatus::Reviewed => Some(ReviewDisplay::Done),
+            ReviewStatus::Failed { reason } => Some(ReviewDisplay::Failed(reason)),
+            ReviewStatus::Interrupted => Some(ReviewDisplay::Interrupted),
+        }
+    }
+}

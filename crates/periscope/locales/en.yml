@@ -1,0 +1,77 @@
+diagram:
+  prev: Previous step
+  next: Next step
+diff:
+  no_patch: no diff
+facts:
+  author: Author
+  base: Base
+  effort: Effort
+  files: Files
+  head: head
+  review_state: Review state
+job:
+  waiting: Waiting
+  running: Running
+  failed: Failed
+  interrupted: Failed (interrupted)
+  done: Done
+list:
+  search: Search PRs
+  no_pat: Set a Personal access token in Settings to start polling.
+  other_group: Other
+  poll_error: Poll failed
+  save_error: Saving failed
+  rereview: Re-review
+  unconfigured: Clone path not set
+menu:
+  settings: Settings…
+  quit: Quit periscope
+  view: View
+  toggle_pr: Show or hide the PR pane
+  prev_pr: Previous PR
+  next_pr: Next PR
+note:
+  no_selection: Select a PR from the list.
+  none: This PR has no note yet.
+  running: Reviewing this PR…
+  summary: Summary
+  focus: Focus
+  review_points: Review points
+  diagram: Diagram
+  open_threads: Unresolved threads
+  rereview: "Re-review PR #%{n}"
+  footer: Notes written by Claude Code from the diff. Use the points as starting places and decide on them yourself.
+pr:
+  description: Description
+  diff: Diff
+  open_github: Open on GitHub
+  hide_files: Hide file list
+  show_files: Show file list
+  loading: Loading the PR…
+  load_failed: Loading the PR failed
+  no_description: No description provided.
+root:
+  settings: Settings
+  close_settings: Close settings
+  hide_pr: Hide PR pane
+  show_pr: Show PR pane
+settings:
+  title: Settings
+  pat: Personal access token
+  pat_placeholder: ghp_…
+  pat_saved: Saved in the Keychain. Type a new one to replace it.
+  pat_failed: Saving the token to the Keychain failed
+  query: Query
+  prompt: Review prompt
+  poll_interval: Poll interval
+  seconds_min: seconds (minimum 60)
+  bad_interval: The poll interval must be a number of seconds.
+  repos: Repositories and clone paths
+  add_repo: Add repository
+  remove_repo: Remove
+  language: Language
+  tools: Resolved tools
+  not_found: not found
+  save: Save settings
+  saved: Settings saved.

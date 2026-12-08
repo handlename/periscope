@@ -1,11 +1,16 @@
 use std::io::{Read, Write};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::Mutex;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 const KILL_GRACE: Duration = Duration::from_secs(5);
+
+/// Process groups started by `run` that have not finished yet, so the app can
+/// end them when it quits.
+static RUNNING: Mutex<Vec<libc::pid_t>> = Mutex::new(Vec::new());
 
 #[derive(Debug)]
 pub struct Output {
@@ -40,6 +45,8 @@ pub fn run(mut cmd: Command, stdin: Vec<u8>, timeout: Duration) -> Result<Output
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|source| ProcessError::Spawn { program, source })?;
+    let pgid = child.id() as libc::pid_t;
+    RUNNING.lock().unwrap().push(pgid);
 
     let mut pipe_in = child.stdin.take().expect("stdin is piped");
     let writer = thread::spawn(move || {
@@ -53,6 +60,7 @@ pub fn run(mut cmd: Command, stdin: Vec<u8>, timeout: Duration) -> Result<Output
     if status.is_err() {
         kill_group(&mut child);
     }
+    RUNNING.lock().unwrap().retain(|p| *p != pgid);
     let _ = writer.join();
     let stdout = stdout.join().unwrap_or_default();
     let stderr = stderr.join().unwrap_or_default();
@@ -81,6 +89,14 @@ fn wait_with_timeout(child: &mut Child, timeout: Duration) -> Result<ExitStatus,
             return Err(ProcessError::Timeout(timeout));
         }
         thread::sleep(POLL_INTERVAL.min(deadline - Instant::now()));
+    }
+}
+
+/// Sends SIGKILL to every process group `run` is still waiting on. Called when
+/// the app quits, which does not wait for jobs to finish.
+pub fn kill_running() {
+    for pgid in RUNNING.lock().unwrap().drain(..) {
+        unsafe { libc::killpg(pgid, libc::SIGKILL) };
     }
 }
 
