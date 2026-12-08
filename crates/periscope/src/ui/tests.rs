@@ -845,6 +845,16 @@ fn clone_path_set_from_a_matching_clone_only(cx: &mut TestAppContext) {
     assert!(!unconfigured && err.is_none());
 }
 
+#[test]
+fn icon_assets_serve_the_diff_add_button() {
+    use gpui::AssetSource;
+    use gpui_component::{IconName, IconNamed};
+    let plus = gpui_kit_assets::Assets
+        .load(&IconName::Plus.path())
+        .unwrap();
+    assert!(plus.is_some_and(|svg| svg.starts_with(b"<svg")));
+}
+
 #[gpui::test]
 fn stacked_pr_opens_in_the_app(cx: &mut TestAppContext) {
     let mut s = state();

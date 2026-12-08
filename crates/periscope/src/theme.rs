@@ -110,6 +110,7 @@ pub fn apply(window: &mut Window, cx: &mut App) {
         t.primary = c(p.accent);
         t.primary_hover = c(p.accent).opacity(0.9);
         t.primary_active = c(p.accent).opacity(0.8);
+        t.primary_foreground = c(p.surface);
         t.button_primary = c(p.accent);
         t.button_primary_hover = c(p.accent).opacity(0.9);
         t.button_primary_active = c(p.accent).opacity(0.8);
