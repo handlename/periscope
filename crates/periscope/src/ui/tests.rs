@@ -147,7 +147,7 @@ fn bounds(cx: &mut VisualTestContext, selector: String) -> Option<Bounds<Pixels>
 #[gpui::test]
 fn three_panes_render(cx: &mut TestAppContext) {
     let (_, cx) = setup(cx);
-    for pane in ["pane-list", "pane-note", "pane-pr"] {
+    for pane in ["pane-list", "pane-agents", "pane-note", "pane-pr"] {
         assert!(bounds(cx, pane.into()).is_some(), "{pane} is missing");
     }
 }
@@ -366,7 +366,7 @@ fn question_waits_in_queue(cx: &mut TestAppContext) {
     let (root, cx) = setup(cx);
     let (state, note) = cx.update(|_, cx| {
         let r = root.read(cx);
-        (r.state.clone(), r.note.clone())
+        (r.state.clone(), r.agents.clone())
     });
     cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
     cx.run_until_parked();
@@ -875,7 +875,7 @@ fn session_log_is_shown_and_followed(cx: &mut TestAppContext) {
     )
     .unwrap();
     let (root, cx) = setup_with(cx, s);
-    let note = cx.update(|_, cx| root.read(cx).note.clone());
+    let note = cx.update(|_, cx| root.read(cx).agents.clone());
     let state = cx.update(|_, cx| root.read(cx).state.clone());
     cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
     cx.run_until_parked();
@@ -1089,7 +1089,7 @@ fn double_clicking_a_divider_restores_the_default_width(cx: &mut TestAppContext)
         })
     };
     cx.update(|window, cx| panes.update(cx, |s, cx| s.resize_panel(0, px(380.), window, cx)));
-    let pr_before = widths(cx)[2];
+    let pr_before = widths(cx)[3];
     assert_eq!(widths(cx)[0], 380.);
 
     let at = point(px(381.), px(300.));
@@ -1111,7 +1111,7 @@ fn double_clicking_a_divider_restores_the_default_width(cx: &mut TestAppContext)
     cx.run_until_parked();
     let after = widths(cx);
     assert_eq!(after[0], crate::ui::root::PANE_WIDTHS[0]);
-    assert_eq!(after[2], pr_before, "only the list's split moves");
+    assert_eq!(after[3], pr_before, "only the list's split moves");
 }
 
 #[gpui::test]
@@ -1134,4 +1134,30 @@ fn call_tree_draws_boxes_that_fold(cx: &mut TestAppContext) {
     assert!(bounds(cx, "call-h".into()).is_some());
     assert!(bounds(cx, "call-c".into()).is_none());
     assert!(bounds(cx, "call-l".into()).is_none());
+}
+
+#[gpui::test]
+fn agent_pane_hides_and_remembers(cx: &mut TestAppContext) {
+    use crate::ui::root::ToggleAgentPane;
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, "question-input".into()).is_some());
+    let note = bounds(cx, format!("note-{}", key(1).file_stem())).unwrap();
+    let agents = bounds(cx, "pane-agents".into()).unwrap();
+    assert!(
+        agents.right() <= note.left(),
+        "the agent pane sits left of the note"
+    );
+
+    cx.dispatch_action(ToggleAgentPane);
+    cx.run_until_parked();
+    assert!(bounds(cx, "question-input".into()).is_none());
+    let saved = cx.update(|_, cx| state.read(cx).store.load_settings().unwrap());
+    assert!(!saved.agent_pane);
+
+    cx.dispatch_action(ToggleAgentPane);
+    cx.run_until_parked();
+    assert!(bounds(cx, "question-input".into()).is_some());
 }

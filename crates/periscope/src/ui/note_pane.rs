@@ -2,8 +2,8 @@ use std::collections::{BTreeSet, HashSet};
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, App, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, Styled, Subscription, Task, Window, div, px,
+    AnyElement, App, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    Render, SharedString, Styled, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::checkbox::Checkbox;
@@ -12,14 +12,11 @@ use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::note::{CodeExcerpt, Effort, ReviewNote, ReviewPoint, Severity};
 use periscope_core::pr::PrKey;
-use periscope_core::session_log::{LogEntry, LogKind, parse_log};
 use rust_i18n::t;
-use std::time::Duration;
 
 use crate::app_state::{AppState, PrBody, ReviewDisplay};
 use crate::theme::{Palette, c, palette, severity_colors};
 use crate::ui::pr_list::severity_label;
-use crate::ui::question::QuestionBox;
 use crate::ui::root::OpenSettings;
 use crate::ui::{call_tree, diagram};
 
@@ -42,16 +39,11 @@ pub struct NotePane {
     /// The PR and reviewed head the diagram position belongs to; a new
     /// selection or a new note starts the diagram over.
     shown_for: Option<(PrKey, Option<String>)>,
-    pub question: Entity<QuestionBox>,
-    /// The session log of the selected PR, followed while shown.
-    pub log: Option<Vec<LogEntry>>,
-    _log_task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl NotePane {
-    pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let question = cx.new(|cx| QuestionBox::new(state.clone(), window, cx));
+    pub fn new(state: Entity<AppState>, _window: &mut Window, cx: &mut Context<Self>) -> Self {
         let subscriptions = vec![cx.observe(&state, |this, state, cx| {
             let state = state.read(cx);
             let selected = state.selected.clone().map(|k| {
@@ -76,47 +68,8 @@ impl NotePane {
             step: None,
             collapsed: HashSet::new(),
             shown_for: None,
-            question,
-            log: None,
-            _log_task: None,
             _subscriptions: subscriptions,
         }
-    }
-
-    /// Shows the newest session log of the selected PR and rereads it every
-    /// second, so a running review can be followed.
-    pub fn set_log_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
-        self.log = shown.then(Vec::new);
-        self._log_task = shown.then(|| {
-            cx.spawn(async move |this, cx| {
-                loop {
-                    let Ok(path) = this.update(cx, |this, cx| {
-                        let s = this.state.read(cx);
-                        s.selected.as_ref().and_then(|k| s.latest_log(k))
-                    }) else {
-                        return;
-                    };
-                    let entries = cx
-                        .background_spawn(async move {
-                            path.and_then(|p| std::fs::read_to_string(p).ok())
-                                .map(|text| parse_log(&text))
-                                .unwrap_or_default()
-                        })
-                        .await;
-                    let updated = this.update(cx, |this, cx| {
-                        if this.log.as_ref() != Some(&entries) {
-                            this.log = Some(entries);
-                            cx.notify();
-                        }
-                    });
-                    if updated.is_err() {
-                        return;
-                    }
-                    cx.background_executor().timer(Duration::from_secs(1)).await;
-                }
-            })
-        });
-        cx.notify();
     }
 
     /// The review points the filter lets through.
@@ -317,96 +270,17 @@ impl Render for NotePane {
             }
         }
 
-        let has_log = matches!(
-            display,
-            Some(ReviewDisplay::Waiting | ReviewDisplay::Running)
-        ) || state.latest_log(&key).is_some();
-        body.child(panel)
-            .when(has_log, |el| el.child(self.log_view(p, &mono, cx)))
-            .child(div().mt_4().child(self.question.clone()))
-            .child(
-                div()
-                    .mt_3()
-                    .text_size(px(12.))
-                    .text_color(c(p.muted))
-                    .child(t!("note.footer").to_string()),
-            )
+        body.child(panel).child(
+            div()
+                .mt_3()
+                .text_size(px(12.))
+                .text_color(c(p.muted))
+                .child(t!("note.footer").to_string()),
+        )
     }
 }
 
 impl NotePane {
-    fn log_view(&self, p: &Palette, mono: &SharedString, cx: &Context<Self>) -> AnyElement {
-        let toggle = Button::new("session-log-toggle")
-            .ghost()
-            .xsmall()
-            .label(if self.log.is_some() {
-                t!("note.hide_log").to_string()
-            } else {
-                t!("note.show_log").to_string()
-            })
-            .on_click(cx.listener(|this, _, _, cx| {
-                let shown = this.log.is_none();
-                this.set_log_shown(shown, cx);
-            }));
-        let mut view = v_flex()
-            .id("session-log")
-            .debug_selector(|| "session-log".into())
-            .mt_3()
-            .items_start()
-            .child(toggle);
-        let Some(entries) = &self.log else {
-            return view.into_any_element();
-        };
-        let rows = v_flex()
-            .w_full()
-            .mt_1()
-            .p_3()
-            .gap_1()
-            .rounded(px(6.))
-            .border_1()
-            .border_color(c(p.line))
-            .bg(c(p.surface))
-            .text_size(px(12.))
-            .when(entries.is_empty(), |el| {
-                el.child(
-                    div()
-                        .text_color(c(p.muted))
-                        .child(t!("note.log_empty").to_string()),
-                )
-            })
-            .children(entries.iter().map(|e| {
-                let secs = e.elapsed_ms / 1000;
-                let color = match e.kind {
-                    LogKind::ToolError | LogKind::Failed => p.severity[0].0,
-                    LogKind::Tool | LogKind::Info => p.muted,
-                    LogKind::Text | LogKind::Done => p.fg,
-                };
-                h_flex()
-                    .items_start()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .w(px(44.))
-                            .font_family(mono.clone())
-                            .text_color(c(p.muted))
-                            .child(format!("{}:{:02}", secs / 60, secs % 60)),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .when(matches!(e.kind, LogKind::Tool), |d| {
-                                d.font_family(mono.clone())
-                            })
-                            .text_color(c(color))
-                            .child(e.text.clone()),
-                    )
-            }));
-        view = view.child(rows);
-        view.into_any_element()
-    }
-
     fn facts(
         &self,
         state: &AppState,

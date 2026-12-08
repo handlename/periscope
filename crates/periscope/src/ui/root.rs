@@ -11,6 +11,7 @@ use rust_i18n::t;
 
 use crate::app_state::AppState;
 use crate::theme::{c, palette};
+use crate::ui::agent_pane::AgentPane;
 use crate::ui::note_pane::NotePane;
 use crate::ui::pr_list::{PrListView, grouped};
 use crate::ui::pr_pane::{PrPane, PrTab};
@@ -21,6 +22,7 @@ actions!(
     [
         OpenSettings,
         ToggleRightPane,
+        ToggleAgentPane,
         SelectPrevPr,
         SelectNextPr,
         Rereview,
@@ -45,6 +47,7 @@ pub fn set_menus(cx: &mut gpui::App) {
             MenuItem::action(t!("menu.quit").to_string(), Quit),
         ]),
         Menu::new(t!("menu.view").to_string()).items([
+            MenuItem::action(t!("menu.toggle_agents").to_string(), ToggleAgentPane),
             MenuItem::action(t!("menu.toggle_pr").to_string(), ToggleRightPane),
             MenuItem::action(t!("pr.description").to_string(), ShowDescription),
             MenuItem::action(t!("pr.diff").to_string(), ShowDiff),
@@ -61,8 +64,8 @@ pub fn set_menus(cx: &mut gpui::App) {
 
 /// The default width of each pane, left to right; double-clicking a divider
 /// restores the pane beside it that is not the note pane.
-pub const PANE_WIDTHS: [f32; 3] = [260., 520., 600.];
-const NOTE_PANE: usize = 1;
+pub const PANE_WIDTHS: [f32; 4] = [260., 340., 520., 600.];
+const NOTE_PANE: usize = 2;
 /// How far from a divider a double click still counts as on it: the width of
 /// the band that drags it.
 const DIVIDER_SLOP: f32 = 5.;
@@ -93,6 +96,7 @@ pub fn bind_keys(cx: &mut gpui::App) {
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-,", OpenSettings, None),
         KeyBinding::new("cmd-\\", ToggleRightPane, None),
+        KeyBinding::new("alt-cmd-\\", ToggleAgentPane, None),
         KeyBinding::new("up", SelectPrevPr, Some("Panes")),
         KeyBinding::new("down", SelectNextPr, Some("Panes")),
         KeyBinding::new("cmd-r", Rereview, None),
@@ -109,6 +113,7 @@ pub fn bind_keys(cx: &mut gpui::App) {
 pub struct RootView {
     pub state: Entity<AppState>,
     pub pr_list: Entity<PrListView>,
+    pub agents: Entity<AgentPane>,
     pub note: Entity<NotePane>,
     pub pr_pane: Entity<PrPane>,
     pub settings: Option<Entity<SettingsView>>,
@@ -121,6 +126,7 @@ pub struct RootView {
 impl RootView {
     pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let pr_list = cx.new(|cx| PrListView::new(state.clone(), window, cx));
+        let agents = cx.new(|cx| AgentPane::new(state.clone(), window, cx));
         let note = cx.new(|cx| NotePane::new(state.clone(), window, cx));
         let pr_pane = cx.new(|cx| PrPane::new(state.clone(), window, cx));
         let focus = cx.focus_handle();
@@ -129,6 +135,7 @@ impl RootView {
         Self {
             state,
             pr_list,
+            agents,
             note,
             pr_pane,
             settings: None,
@@ -150,6 +157,14 @@ impl RootView {
         self.settings = None;
         window.focus(&self.focus, cx);
         cx.notify();
+    }
+
+    pub fn toggle_agent_pane(&mut self, cx: &mut Context<Self>) {
+        self.state.update(cx, |s, cx| {
+            let mut settings = s.settings.clone();
+            settings.agent_pane = !settings.agent_pane;
+            s.save_error = s.save_settings(settings, cx).err();
+        });
     }
 
     /// Moves the selection through the PRs in the order the list shows them.
@@ -220,6 +235,7 @@ impl Render for RootView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let in_settings = self.settings.is_some();
+        let agents_open = self.state.read(cx).settings.agent_pane;
         let toolbar = h_flex()
             .h(px(40.))
             .flex_none()
@@ -239,6 +255,18 @@ impl Render for RootView {
                     .gap_1()
                     .when(!in_settings, |el| {
                         el.child(
+                            Button::new("toggle-agents")
+                                .ghost()
+                                .small()
+                                .selected(agents_open)
+                                .label(if agents_open {
+                                    t!("root.hide_agents").to_string()
+                                } else {
+                                    t!("root.show_agents").to_string()
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| this.toggle_agent_pane(cx))),
+                        )
+                        .child(
                             Button::new("toggle-right")
                                 .ghost()
                                 .small()
@@ -299,7 +327,20 @@ impl Render for RootView {
                                 ),
                         )
                         .child(
-                            resizable_panel().size(px(PANE_WIDTHS[1])).child(
+                            resizable_panel()
+                                .visible(agents_open)
+                                .size(px(PANE_WIDTHS[1]))
+                                .child(
+                                    div()
+                                        .debug_selector(|| "pane-agents".into())
+                                        .size_full()
+                                        .border_r_1()
+                                        .border_color(c(p.line))
+                                        .child(self.agents.clone()),
+                                ),
+                        )
+                        .child(
+                            resizable_panel().size(px(PANE_WIDTHS[2])).child(
                                 div()
                                     .debug_selector(|| "pane-note".into())
                                     .size_full()
@@ -309,7 +350,7 @@ impl Render for RootView {
                         .child(
                             resizable_panel()
                                 .visible(self.right_open)
-                                .size(px(PANE_WIDTHS[2]))
+                                .size(px(PANE_WIDTHS[3]))
                                 .child(
                                     div()
                                         .debug_selector(|| "pane-pr".into())
@@ -339,6 +380,7 @@ impl Render for RootView {
                 this.right_open = !this.right_open;
                 cx.notify();
             }))
+            .on_action(cx.listener(|this, _: &ToggleAgentPane, _, cx| this.toggle_agent_pane(cx)))
             .on_action(cx.listener(|this, _: &SelectPrevPr, _, cx| this.select_relative(-1, cx)))
             .on_action(cx.listener(|this, _: &SelectNextPr, _, cx| this.select_relative(1, cx)))
             .on_action(cx.listener(|this, _: &RefreshList, _, cx| {
