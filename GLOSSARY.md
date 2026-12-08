@@ -85,7 +85,7 @@ The names for the parts of the main window. Each number in the figure matches a 
 
 ![The main window of periscope, with the parts numbered](doc/images/screen-anatomy.png)
 
-The figure was taken from a debug build with one-off tooling and is not generated from the repository, so a part that moves keeps its old place in the figure until it is redrawn. Parts that appear only in some states are not in it: the session log and the question box in the note pane, the draft editor in the diff, the review form, and the Settings view.
+The figure was taken from a debug build with one-off tooling and is not generated from the repository, so a part that moves keeps its old place in the figure until it is redrawn. The figure predates the agent conversations pane, which now sits between the PR list and the note pane; it has no number yet. Parts that appear only in some states are not in it: the call tree in the note pane, the draft editor in the diff, the review form, and the Settings view.
 
 | # | Term | Identifier | UI label (en) | UI label (ja) | Definition |
 |---|---|---|---|---|---|
@@ -100,7 +100,7 @@ The figure was taken from a debug build with one-off tooling and is not generate
 | 9 | Reviewer | `Reviewer`, `ReviewerState` | ○ / ✎ / ± / ✓ | ○ / ✎ / ± / ✓ | A requested reviewer or someone who reviewed: review requested, commented, changes requested, approved |
 | 10 | Draft | `is_draft` | Draft | ドラフト | A draft PR. Its title is muted |
 | 11 | Clone path not set | `unconfigured` | Clone path not set / Set clone path… | クローン先未設定 / クローン先を設定… | A PR whose repository has no clone path, with the button that picks one in Finder |
-| 12 | Note pane | `NotePane` | — | — | The middle pane: the review note of the selected PR |
+| 12 | Note pane | `NotePane` | — | — | The review note of the selected PR, right of the agent conversations pane |
 | 13 | Facts | `NotePane::facts` | Author / Base / Files / head / CI / Review state / Effort | 作成者 / ベース / ファイル / head / CI / レビュー状態 / 工数 | One line of facts about the PR and its note |
 | 14 | Summary | `ReviewNote::summary`, `key_changes` | Summary | 概要 | What the PR does, then its key changes as a list. Rendered as Markdown |
 | 15 | Focus | `ReviewNote::focus` | Focus | 注目点 | What a reviewer should check first |
@@ -113,4 +113,6 @@ The figure was taken from a debug build with one-off tooling and is not generate
 | 22 | Submit review | `ReviewSubmission` | Submit review (N) | レビューを送信 (N) | Opens the review form; N is the number of draft comments |
 | 23 | Diff view | `diff` | — | — | The PR's diff, file by file. A draft comment starts from the "+" on a line |
 | 24 | File list | — | Hide file list | ファイル一覧を隠す | The changed files with their added and removed lines; selecting one scrolls the diff to it |
-| 25 | Window buttons | `RootView` | Hide PR pane / Settings | PR ペインを隠す / 設定 | Toggles the PR pane and opens the Settings view |
+| 25 | Window buttons | `RootView` | Hide agent pane / Hide PR pane / Settings | 対話ペインを隠す / PR ペインを隠す / 設定 | Toggles the agent conversations pane and the PR pane, and opens the Settings view |
+| — | Agent conversations pane | `AgentPane` | Agent conversations | エージェントとの対話 | The pane between the PR list and the note pane: the session log of the latest review and the questions to the agent with their answers. Hidden and shown with ⌥⌘\\; whether it is shown is saved in the settings |
+| — | Call tree | `ReviewNote::call_tree`, `CallNode` | Call tree / Added / Changed / Existing | 呼び出しツリー / 追加 / 変更 / 既存 | The functions the PR adds or changes and the calls between them, drawn as boxes. Each box with callees folds |

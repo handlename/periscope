@@ -1,3 +1,5 @@
+agent:
+  title: エージェントとの対話
 call:
   added: 追加
   changed: 変更
@@ -45,6 +47,7 @@ list:
   no_hits: "クエリに一致する PR がありません。GitHub の検索は、トークンが読めないリポジトリを結果から除きます。fine-grained token はリソースオーナーのリポジトリのうち許可したものしか読めず、組織側の承認が要る場合もあります。classic token は SAML を使う組織に対して SSO の承認が必要です。"
   unconfigured: クローン先未設定
 menu:
+  toggle_agents: エージェントとの対話ペインを表示 / 非表示
   refresh: 一覧を再取得
   review: 選択中の PR をレビュー
   settings: 設定…
@@ -82,6 +85,8 @@ pr:
   load_failed: PR の読み込みに失敗しました
   no_description: 説明はありません。
 root:
+  hide_agents: 対話ペインを隠す
+  show_agents: 対話ペインを表示
   settings: 設定
   close_settings: 設定を閉じる
   hide_pr: PR ペインを隠す

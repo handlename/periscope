@@ -80,12 +80,13 @@ Every build is a new ad-hoc signature, so after an update macOS asks again wheth
 | ⇧⌘R | Refresh the PR list now |
 | ⌘1 / ⌘2 / ⌘3 | Description / Diff / Comments tab |
 | ⌘\\ | Show or hide the PR pane |
+| ⌥⌘\\ | Show or hide the agent conversations pane |
 | ⌘Enter | Ask the question you typed |
 | ⌘Q | Quit |
 
 Changing the query or the poll interval in Settings also refreshes the list right away.
 
-Drag the dividers between the panes to resize them. Double-clicking a divider puts the pane beside it back at its default width: 260 pt for the PR list and 600 pt for the PR pane. The note pane takes the rest.
+Drag the dividers between the panes to resize them. Double-clicking a divider puts the pane beside it back at its default width: 260 pt for the PR list, 340 pt for the agent conversations pane and 600 pt for the PR pane. The note pane takes the rest.
 
 Each PR in the list shows its reviewers: ○ review requested, ✎ commented, ± changes requested, ✓ approved. A reviewer asked again after reviewing counts as requested. Next to the PR number are the head commit's checks (✓ passed, ✗ failed, ● running).
 

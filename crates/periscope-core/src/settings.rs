@@ -21,6 +21,8 @@ pub struct Settings {
     /// First-pass reviews the poller queues by itself at a time; the rest wait
     /// for a manual start or a free slot.
     pub max_auto_reviews: usize,
+    /// Whether the agent conversations pane is shown.
+    pub agent_pane: bool,
 }
 
 impl Default for Settings {
@@ -32,6 +34,7 @@ impl Default for Settings {
             repos: Vec::new(),
             locale: Locale::En,
             max_auto_reviews: DEFAULT_MAX_AUTO_REVIEWS,
+            agent_pane: true,
         }
     }
 }

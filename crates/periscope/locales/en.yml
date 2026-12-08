@@ -1,3 +1,5 @@
+agent:
+  title: Agent conversations
 call:
   added: Added
   changed: Changed
@@ -45,6 +47,7 @@ list:
   no_hits: "No PRs match the query. GitHub search leaves out repositories the token cannot read: a fine-grained token sees only the repositories of its resource owner that it was granted (an organization may also need to approve it), and a classic token needs SSO authorization for organizations that use SAML."
   unconfigured: Clone path not set
 menu:
+  toggle_agents: Show or hide the agent conversations pane
   refresh: Refresh list
   review: Review the selected PR
   settings: Settings…
@@ -82,6 +85,8 @@ pr:
   load_failed: Loading the PR failed
   no_description: No description provided.
 root:
+  hide_agents: Hide agent pane
+  show_agents: Show agent pane
   settings: Settings
   close_settings: Close settings
   hide_pr: Hide PR pane
