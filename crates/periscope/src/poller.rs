@@ -81,6 +81,7 @@ impl Jobs {
             &files,
             DIFF_LIMIT_BYTES,
         );
+        let before = self.status(&wt)?;
         let result = self.runner.review(&ReviewRequest {
             cwd: wt.clone(),
             prompt,
@@ -88,7 +89,7 @@ impl Jobs {
             timeout: REVIEW_TIMEOUT,
             log: Some(self.store.new_log_path(key, "review")),
         });
-        self.ensure_untouched(&wt)?;
+        self.ensure_untouched(&wt, &before)?;
         result
             .map(|o| JobOutcome::Reviewed(Box::new(o)))
             .map_err(|e| e.to_string())
@@ -109,6 +110,7 @@ impl Jobs {
             .find(|q| q.id == question_id)
             .ok_or("the question no longer exists")?;
         let wt = self.prepare_worktree(key, clone, head, false)?;
+        let before = self.status(&wt)?;
         let result = self.runner.ask(&AskRequest {
             cwd: wt.clone(),
             session_id,
@@ -116,7 +118,7 @@ impl Jobs {
             timeout: ASK_TIMEOUT,
             log: Some(self.store.new_log_path(key, "ask")),
         });
-        self.ensure_untouched(&wt)?;
+        self.ensure_untouched(&wt, &before)?;
         result.map(JobOutcome::Answered).map_err(|e| e.to_string())
     }
 
@@ -150,12 +152,17 @@ impl Jobs {
         Ok(wt)
     }
 
-    /// The runtime check of ADR 7: a job that left any file behind fails.
-    fn ensure_untouched(&self, wt: &Path) -> Result<(), String> {
-        match self.git.is_clean(wt) {
-            Ok(true) => Ok(()),
-            Ok(false) => Err("the agent changed files in the worktree".into()),
-            Err(e) => Err(e.to_string()),
+    fn status(&self, wt: &Path) -> Result<String, String> {
+        self.git.status(wt).map_err(|e| e.to_string())
+    }
+
+    /// The runtime check of ADR 7: a job that left any file behind fails. Files
+    /// that were there before the agent ran are not its doing.
+    fn ensure_untouched(&self, wt: &Path, before: &str) -> Result<(), String> {
+        if self.status(wt)? == before {
+            Ok(())
+        } else {
+            Err("the agent changed files in the worktree".into())
         }
     }
 }
@@ -348,6 +355,22 @@ mod tests {
             matches!(result, Err(ref m) if m.contains("changed files")),
             "{result:?}"
         );
+    }
+
+    #[test]
+    fn files_left_before_the_agent_ran_do_not_fail_the_review() {
+        let mut e = env(FakeRunner::default());
+        mock_pr(&mut e.server, &e.head, "open");
+        e.jobs
+            .run(&review_job(&e.head), &e.settings, &PrRecord::default())
+            .unwrap();
+        let wt = e.jobs.store.worktree_path(&key());
+        std::fs::write(wt.join(".env.local"), "x").unwrap();
+        let again = e
+            .jobs
+            .run(&review_job(&e.head), &e.settings, &PrRecord::default());
+        assert!(matches!(again, Ok(JobOutcome::Reviewed(_))), "{again:?}");
+        assert!(!wt.join(".env.local").exists());
     }
 
     #[test]
