@@ -4,6 +4,8 @@ pub mod app_state;
 pub mod claude;
 #[cfg(all(feature = "dev-mcp", debug_assertions))]
 pub mod dev_mcp;
+#[cfg(target_os = "macos")]
+pub mod dock_icon;
 pub mod env;
 pub mod git;
 pub mod github;

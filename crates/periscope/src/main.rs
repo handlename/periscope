@@ -42,6 +42,8 @@ fn main() {
         .with_assets(gpui_kit_assets::Assets)
         .run(move |cx: &mut App| {
             gpui_component::init(cx);
+            #[cfg(target_os = "macos")]
+            periscope::dock_icon::set();
             rust_i18n::set_locale(settings.locale.code());
             let keymap_errors = match &keymap {
                 Ok(text) => ui::root::bind_keys(text.as_deref(), cx),

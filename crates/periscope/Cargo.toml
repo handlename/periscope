@@ -20,6 +20,11 @@ ureq = { version = "3", features = ["json"] }
 rust-i18n = "4"
 base64 = { version = "0.22", optional = true }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSImage", "NSResponder"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSData"] }
+
 [features]
 # A development MCP server, compiled only into debug builds (ADR 15).
 dev-mcp = ["dep:base64"]
