@@ -123,6 +123,7 @@ settings:
   save: 設定を保存
   saved: 設定を保存しました。
 draft:
+  label_lines: "下書き · %{start}〜%{end} 行目"
   placeholder: この行へのコメントを書く
   save: 下書きを保存
   cancel: キャンセル

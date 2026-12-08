@@ -8,7 +8,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::diff::{
-    Diff, DiffAnnotation, DiffLinePosition, DiffLineRange, DiffSide, DiffState,
+    Diff, DiffAnnotation, DiffDecoration, DiffLinePosition, DiffLineRange, DiffSide, DiffState,
 };
 use gpui_component::input::{Textarea, TextareaState};
 use gpui_component::link::Link;
@@ -49,6 +49,8 @@ pub struct PrPane {
 
 pub struct DraftEditor {
     pub key: PrKey,
+    /// The lines the comment is on; it is shown under the last.
+    pub range: DiffLineRange,
     pub position: DiffLinePosition,
     pub input: Entity<TextareaState>,
 }
@@ -62,12 +64,33 @@ fn side_of(side: DiffSide) -> Side {
     }
 }
 
-fn position_of(comment: &DraftComment) -> DiffLinePosition {
-    let side = match comment.side {
+fn diff_side(side: Side) -> DiffSide {
+    match side {
         Side::Left => DiffSide::Original,
         Side::Right => DiffSide::Modified,
-    };
-    DiffLinePosition::new(comment.path.clone(), side, comment.line as usize)
+    }
+}
+
+fn position_of(comment: &DraftComment) -> DiffLinePosition {
+    DiffLinePosition::new(
+        comment.path.clone(),
+        diff_side(comment.side),
+        comment.line as usize,
+    )
+}
+
+/// The lines a multi-line draft covers, to mark in the diff.
+fn range_of(comment: &DraftComment) -> Option<DiffLineRange> {
+    let start = comment.start_line?;
+    Some(
+        DiffLineRange::new(
+            comment.path.clone(),
+            diff_side(comment.start_side.unwrap_or(comment.side)),
+            start as usize,
+            comment.line as usize,
+        )
+        .with_end_side(diff_side(comment.side)),
+    )
 }
 
 impl PrPane {
@@ -98,8 +121,8 @@ impl PrPane {
         cx.notify();
     }
 
-    /// A multi-line selection is commented on its last line; GitHub's
-    /// single-line comments are all the drafts send.
+    /// Starts a draft on the selected lines. A selection of several lines
+    /// becomes a comment on that range, shown under its last line.
     pub fn open_editor(
         &mut self,
         range: &DiffLineRange,
@@ -118,6 +141,7 @@ impl PrPane {
         input.update(cx, |s, cx| s.focus(window, cx));
         self.editor = Some(DraftEditor {
             key,
+            range: range.clone(),
             position,
             input,
         });
@@ -136,16 +160,16 @@ impl PrPane {
             return;
         }
         let head = meta.head_sha.clone();
-        let Some(DraftEditor { key, position, .. }) = self.editor.take() else {
+        let Some(DraftEditor { key, range, .. }) = self.editor.take() else {
             return;
         };
         cx.notify();
-        let comment = DraftComment {
-            path: position.path().to_string(),
-            line: position.line() as u32,
-            side: side_of(position.side()),
+        let comment = DraftComment::on_lines(
+            range.path().to_string(),
+            (side_of(range.side()), range.start() as u32),
+            (side_of(range.end_side()), range.end() as u32),
             body,
-        };
+        );
         self.state
             .update(cx, |s, cx| s.add_draft(key, comment, head, cx));
     }
@@ -232,6 +256,18 @@ impl PrPane {
         if let Some(e) = editor {
             annotations.push(DiffAnnotation::line(EDITOR_ID, e.position.clone()));
         }
+        let decorations: Vec<DiffDecoration> = drafts
+            .iter()
+            .filter_map(|d| range_of(&d.comment))
+            .chain(
+                editor
+                    .filter(|e| {
+                        e.range.start() != e.range.end() || e.range.side() != e.range.end_side()
+                    })
+                    .map(|e| e.range.clone()),
+            )
+            .map(|r| DiffDecoration::new(r).with_background(c(palette(cx).severity[1].1)))
+            .collect();
         let editor = editor.map(|e| e.input.clone());
         let pane = cx.entity();
         let state = self.state.clone();
@@ -239,6 +275,7 @@ impl PrPane {
         let on_add = pane.clone();
         Diff::new(diff)
             .annotations(annotations)
+            .decorations(decorations)
             .render_annotation(move |a, _, cx| {
                 let p = palette(cx);
                 let ElementId::Name(name) = a.id() else {
@@ -328,7 +365,13 @@ fn draft_view(d: &Draft, key: &PrKey, state: &Entity<AppState>, p: &Palette) -> 
                     div()
                         .text_size(px(11.))
                         .text_color(c(p.severity[1].0))
-                        .child(t!("draft.label").to_string()),
+                        .child(match d.comment.start_line {
+                            Some(start) => {
+                                t!("draft.label_lines", start = start, end = d.comment.line)
+                                    .to_string()
+                            }
+                            None => t!("draft.label").to_string(),
+                        }),
                 )
                 .child(
                     Button::new(SharedString::from(format!("draft-remove-{id}")))

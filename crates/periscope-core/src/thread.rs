@@ -11,6 +11,9 @@ pub struct ReviewComment {
     pub path: String,
     /// None when the comment is on a line the current diff no longer has.
     pub line: Option<u32>,
+    /// The first line of a comment on a range of lines.
+    #[serde(default)]
+    pub start_line: Option<u32>,
     pub side: Option<Side>,
     pub author: String,
     pub body: String,
@@ -70,6 +73,7 @@ mod tests {
             in_reply_to_id: reply_to,
             path: "src/lib.rs".into(),
             line: Some(3),
+            start_line: None,
             side: Some(Side::Right),
             author: "dev".into(),
             body: format!("comment {id}"),

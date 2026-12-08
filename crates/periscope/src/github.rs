@@ -43,13 +43,34 @@ pub enum ReviewEvent {
     RequestChanges,
 }
 
-/// A comment on a diff line, sent with a review submission.
+/// A comment on a diff line, or on the lines from `start_line` to `line`,
+/// sent with a review submission.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct DraftComment {
     pub path: String,
     pub line: u32,
     pub side: Side,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_line: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_side: Option<Side>,
     pub body: String,
+}
+
+impl DraftComment {
+    /// A comment on the lines from `start` to `end`; one line is a plain
+    /// single-line comment.
+    pub fn on_lines(path: String, start: (Side, u32), end: (Side, u32), body: String) -> Self {
+        let range = start != end;
+        Self {
+            path,
+            line: end.1,
+            side: end.0,
+            start_line: range.then_some(start.1),
+            start_side: range.then_some(start.0),
+            body,
+        }
+    }
 }
 
 /// A comment on the conversation tab.
@@ -413,6 +434,7 @@ fragment pr on PullRequest {
                     in_reply_to_id: c["in_reply_to_id"].as_u64(),
                     path: str_of(&c["path"]),
                     line: c["line"].as_u64().map(|l| l as u32),
+                    start_line: c["start_line"].as_u64().map(|l| l as u32),
                     side: serde_json::from_value(c["side"].clone()).ok(),
                     author: str_of(&c["user"]["login"]),
                     body: str_of(&c["body"]),
@@ -1040,25 +1062,33 @@ mod tests {
                 "body": "See comments",
                 "comments": [
                     { "path": "a.rs", "line": 3, "side": "RIGHT", "body": "Why?" },
-                    { "path": "a.rs", "line": 1, "side": "LEFT", "body": "Gone?" }
+                    { "path": "a.rs", "line": 1, "side": "LEFT", "body": "Gone?" },
+                    { "path": "a.rs", "line": 9, "side": "RIGHT",
+                      "start_line": 2, "start_side": "LEFT", "body": "This block" }
                 ]
             })))
             .with_status(200)
             .with_body("{}")
             .create();
         let drafts = vec![
-            DraftComment {
-                path: "a.rs".into(),
-                line: 3,
-                side: Side::Right,
-                body: "Why?".into(),
-            },
-            DraftComment {
-                path: "a.rs".into(),
-                line: 1,
-                side: Side::Left,
-                body: "Gone?".into(),
-            },
+            DraftComment::on_lines(
+                "a.rs".into(),
+                (Side::Right, 3),
+                (Side::Right, 3),
+                "Why?".into(),
+            ),
+            DraftComment::on_lines(
+                "a.rs".into(),
+                (Side::Left, 1),
+                (Side::Left, 1),
+                "Gone?".into(),
+            ),
+            DraftComment::on_lines(
+                "a.rs".into(),
+                (Side::Left, 2),
+                (Side::Right, 9),
+                "This block".into(),
+            ),
         ];
         GitHubClient::new(server.url(), "t")
             .create_review(
