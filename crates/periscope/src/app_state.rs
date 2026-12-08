@@ -231,6 +231,7 @@ impl AppState {
                     let shown = search.items().to_vec();
                     let _ = this.update(cx, |s, cx| {
                         s.prs = shown;
+                        s.mark_selected_seen();
                         cx.notify();
                     });
                 };
@@ -291,6 +292,7 @@ impl AppState {
         let plan = periscope_core::poll::plan_poll(&self.records, &list, &self.settings.repos);
         self.poll_error = None;
         self.prs = list.items;
+        self.mark_selected_seen();
         self.queue_auto_reviews();
         self.pump(cx);
         cx.notify();
@@ -330,8 +332,32 @@ impl AppState {
         self.settings.clone_path(key).is_none()
     }
 
+    /// Whether the PR has activity or a new note the user has not opened.
+    pub fn is_unread(&self, pr: &PrSummary) -> bool {
+        self.records
+            .get(&pr.key)
+            .is_none_or(|r| r.is_unread(&pr.updated_at))
+    }
+
+    /// Records the selected PR as seen as it is now.
+    fn mark_selected_seen(&mut self) {
+        let Some(key) = self.selected.clone() else {
+            return;
+        };
+        let Some(pr) = self.prs.iter().find(|p| p.key == key) else {
+            return;
+        };
+        let record = self.records.entry(key.clone()).or_default();
+        let seen = record.seen_now(&pr.updated_at);
+        if record.seen.as_ref() != Some(&seen) {
+            record.seen = Some(seen);
+            self.save_record(&key);
+        }
+    }
+
     pub fn select(&mut self, key: PrKey, cx: &mut Context<Self>) {
         self.selected = Some(key.clone());
+        self.mark_selected_seen();
         self.editor_error = None;
         cx.notify();
         if !matches!(
@@ -731,6 +757,7 @@ impl AppState {
             let _ = this.update(cx, |s, cx| {
                 s.job_task = None;
                 s.apply_result(job, result, before);
+                s.mark_selected_seen();
                 s.queue_auto_reviews();
                 s.pump(cx);
                 cx.notify();

@@ -1236,3 +1236,31 @@ fn palette_runs_commands_and_finds_prs(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(bounds(cx, "command-palette".into()).is_none());
 }
+
+#[gpui::test]
+fn unread_badge_clears_on_open_and_returns_on_activity(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    let dot = |n| format!("unread-{}", key(n).file_stem());
+    assert!(bounds(cx, dot(1)).is_some());
+    assert!(bounds(cx, dot(2)).is_some());
+
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(2), cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, dot(2)).is_none());
+    assert!(bounds(cx, dot(1)).is_some());
+
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.update(|_, cx| {
+        state.update(cx, |s, cx| {
+            s.prs[1].updated_at = "2026-12-09T00:00:00Z".into();
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    assert!(
+        bounds(cx, dot(2)).is_some(),
+        "a comment after it was opened"
+    );
+    assert!(bounds(cx, dot(1)).is_none());
+}

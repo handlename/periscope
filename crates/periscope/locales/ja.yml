@@ -27,6 +27,7 @@ job:
   done: 完了
   not_reviewed: 未レビュー
 list:
+  unread: 前回開いてから更新があります
   updated_on: "%{time} (UTC) に更新"
   age:
     now: "たった今"

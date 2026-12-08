@@ -114,6 +114,7 @@ The figure was taken from a debug build with one-off tooling and is not generate
 | 23 | Diff view | `diff` | — | — | The PR's diff, file by file. A draft comment starts from the "+" on a line |
 | 24 | File list | — | Hide file list | ファイル一覧を隠す | The changed files with their added and removed lines; selecting one scrolls the diff to it |
 | 25 | Window buttons | `RootView` | Hide agent pane / Hide PR pane / Command Palette / Settings | 対話ペインを隠す / PR ペインを隠す / コマンドパレット / 設定 | Icon buttons. The status bar has the agent conversations pane toggle on the left and the PR pane toggle on the right; the title bar has the command palette and the Settings view |
+| — | Unread badge | `PrRecord::seen`, `unread-{stem}` | — | — | A dot before the PR key: the PR has activity on GitHub or a new note since it was last opened |
 | — | Title bar | `TitleBar` | — | — | The top of the window, drawn by the app beside the traffic lights: the selected PR, the command palette button and the Settings button |
 | — | Status bar | `StatusBar` | — | — | The bottom of the window: the pane toggles and the poll status |
 | — | Command palette | `CommandPalette` | Command Palette | コマンドパレット | Every command with its shortcut (⌘K); after `#`, the PRs in the list |
