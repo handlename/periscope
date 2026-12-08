@@ -8,12 +8,12 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{ActiveTheme, Disableable, Sizable, h_flex, v_flex};
 use periscope_core::note::Severity;
-use periscope_core::pr::PrSummary;
+use periscope_core::pr::{PrSummary, ReviewerState};
 use rust_i18n::t;
 use std::time::SystemTime;
 
 use crate::app_state::{AppState, ReviewDisplay};
-use crate::theme::{c, palette, severity_colors};
+use crate::theme::{Palette, c, palette, severity_colors};
 use crate::ui::root::OpenSettings;
 
 pub struct PrListView {
@@ -362,7 +362,39 @@ impl PrListView {
                     .child(pr.title.clone()),
             )
             .child(meta)
+            .when(!pr.reviewers.is_empty(), |el| el.child(reviewers(pr, p)))
     }
+}
+
+fn reviewers(pr: &PrSummary, p: &Palette) -> impl IntoElement + use<> {
+    let stem = pr.key.file_stem();
+    h_flex()
+        .debug_selector({
+            let stem = stem.clone();
+            move || format!("reviewers-{stem}")
+        })
+        .flex_wrap()
+        .gap_x_2()
+        .text_size(px(11.))
+        .children(pr.reviewers.iter().map(|r| {
+            let (mark, color, label) = match r.state {
+                ReviewerState::Pending => ("○", p.muted, t!("reviewer.pending")),
+                ReviewerState::Commented => ("✎", p.muted, t!("reviewer.commented")),
+                ReviewerState::ChangesRequested => {
+                    ("±", p.severity[0].0, t!("reviewer.changes_requested"))
+                }
+                ReviewerState::Approved => ("✓", p.ok, t!("reviewer.approved")),
+            };
+            let tip = format!("{}: {label}", r.login);
+            h_flex()
+                .id(SharedString::from(format!("reviewer-{stem}-{}", r.login)))
+                .gap_1()
+                .tooltip(move |window, cx| {
+                    gpui_component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                })
+                .child(div().text_color(c(color)).child(mark))
+                .child(div().text_color(c(p.muted)).child(r.login.clone()))
+        }))
 }
 
 pub fn severity_label(s: Severity) -> &'static str {

@@ -72,6 +72,7 @@ fn state() -> AppState {
             title: format!("PR number {n}"),
             author: "octocat".into(),
             updated_at: "2026-12-08T00:00:00Z".into(),
+            reviewers: vec![],
         });
     }
     let tools = Tools {
@@ -731,6 +732,7 @@ fn auto_reviews_are_capped_and_rest_start_by_hand(cx: &mut TestAppContext) {
             title: format!("PR number {n}"),
             author: "octocat".into(),
             updated_at: format!("2026-12-0{n}T00:00:00Z"),
+            reviewers: vec![],
         });
     }
     s.settings.repos = vec![periscope_core::settings::RepoSetting {
@@ -775,6 +777,7 @@ fn with_unreviewed(mut s: AppState, n: u64) -> AppState {
         title: format!("PR number {n}"),
         author: "octocat".into(),
         updated_at: "2026-12-08T00:00:00Z".into(),
+        reviewers: vec![],
     });
     s.has_pat = true;
     s
@@ -906,6 +909,7 @@ fn stacked_pr_opens_in_the_app(cx: &mut TestAppContext) {
         title: "Base of the stack".into(),
         author: "octocat".into(),
         updated_at: "2026-12-08T00:00:00Z".into(),
+        reviewers: vec![],
     };
     s.stacks.insert(
         key(1),
@@ -931,4 +935,23 @@ fn stacked_pr_opens_in_the_app(cx: &mut TestAppContext) {
     });
     assert_eq!(selected, Some(key(9)));
     assert_eq!(title.as_deref(), Some("Base of the stack"));
+}
+
+#[gpui::test]
+fn reviewers_are_listed_with_their_state(cx: &mut TestAppContext) {
+    use periscope_core::pr::{Reviewer, ReviewerState};
+    let mut s = state();
+    s.prs[0].reviewers = vec![
+        Reviewer {
+            login: "alice".into(),
+            state: ReviewerState::Approved,
+        },
+        Reviewer {
+            login: "bob".into(),
+            state: ReviewerState::Pending,
+        },
+    ];
+    let (_root, cx) = setup_with(cx, s);
+    assert!(bounds(cx, format!("reviewers-{}", key(1).file_stem())).is_some());
+    assert!(bounds(cx, format!("reviewers-{}", key(2).file_stem())).is_none());
 }

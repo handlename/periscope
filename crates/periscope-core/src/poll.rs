@@ -71,6 +71,7 @@ mod tests {
             title: format!("PR {number}"),
             author: "dev".into(),
             updated_at: "2026-12-08T00:00:00Z".into(),
+            reviewers: vec![],
         }
     }
 

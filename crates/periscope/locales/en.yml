@@ -134,3 +134,8 @@ threads:
   react: Add reaction
   load_failed: Loading the comments failed
   action_failed: Posting to GitHub failed
+reviewer:
+  pending: Review requested
+  commented: Commented
+  changes_requested: Changes requested
+  approved: Approved
