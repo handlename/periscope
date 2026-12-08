@@ -3,14 +3,14 @@ use std::collections::{BTreeSet, HashSet};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    Render, SharedString, Styled, Subscription, Window, div, px,
+    Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme, Selectable, Sizable, h_flex, v_flex};
-use periscope_core::note::{CodeExcerpt, Effort, ReviewNote, ReviewPoint, Severity};
+use periscope_core::note::{CodeExcerpt, Effort, PointTarget, ReviewNote, ReviewPoint, Severity};
 use periscope_core::pr::PrKey;
 use rust_i18n::t;
 
@@ -26,6 +26,11 @@ const SEVERITIES: [Severity; 4] = [
     Severity::Question,
     Severity::Nit,
 ];
+
+/// Asks for the diff at a review point's lines.
+pub struct RevealPoint(pub PointTarget);
+
+impl gpui::EventEmitter<RevealPoint> for NotePane {}
 
 pub struct NotePane {
     state: Entity<AppState>,
@@ -241,7 +246,7 @@ impl Render for NotePane {
                         self.visible_points(note)
                             .into_iter()
                             .enumerate()
-                            .map(|(i, r)| point_view(r, i, p, &mono)),
+                            .map(|(i, r)| point_view(r, i, p, &mono, cx)),
                     );
                 if let Some(d) = &note.diagram {
                     panel = panel
@@ -530,7 +535,34 @@ impl NotePane {
     }
 }
 
-fn point_view(r: &ReviewPoint, ix: usize, p: &Palette, mono: &SharedString) -> impl IntoElement {
+fn point_view(
+    r: &ReviewPoint,
+    ix: usize,
+    p: &Palette,
+    mono: &SharedString,
+    cx: &Context<NotePane>,
+) -> impl IntoElement {
+    let location = div()
+        .font_family(mono.clone())
+        .text_size(px(11.5))
+        .text_color(c(p.muted))
+        .child(r.location.clone());
+    let location = match r.target() {
+        Some(target) => div()
+            .id(SharedString::from(format!("point-open-{ix}")))
+            .debug_selector(move || format!("point-open-{ix}"))
+            .cursor_pointer()
+            .text_color(c(p.accent))
+            .hover(|s| s.underline())
+            .tooltip(|window, cx| {
+                gpui_component::tooltip::Tooltip::new(t!("note.open_in_diff").to_string())
+                    .build(window, cx)
+            })
+            .on_click(cx.listener(move |_, _, _, cx| cx.emit(RevealPoint(target.clone()))))
+            .child(location)
+            .into_any_element(),
+        None => location.into_any_element(),
+    };
     let (fg, soft) = severity_colors(p, r.severity);
     h_flex()
         .id(SharedString::from(format!("point-{ix}")))
@@ -556,13 +588,7 @@ fn point_view(r: &ReviewPoint, ix: usize, p: &Palette, mono: &SharedString) -> i
                 .flex_1()
                 .min_w_0()
                 .child(div().font_weight(FontWeight::BOLD).child(r.title.clone()))
-                .child(
-                    div()
-                        .font_family(mono.clone())
-                        .text_size(px(11.5))
-                        .text_color(c(p.muted))
-                        .child(r.location.clone()),
-                )
+                .child(location)
                 .child(md(format!("point-detail-{ix}"), &r.detail))
                 .children(r.code.as_ref().map(|code| excerpt(code, p, mono))),
         )

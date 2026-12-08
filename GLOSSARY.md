@@ -107,7 +107,7 @@ The figure was taken from a debug build with one-off tooling and is not generate
 | 14 | Summary | `ReviewNote::summary`, `key_changes` | Summary | 概要 | What the PR does, then its key changes as a list. Rendered as Markdown |
 | 15 | Focus | `ReviewNote::focus` | Focus | 注目点 | What a reviewer should check first |
 | 16 | Severity filter | `NotePane::filters` | must / should / question / nit | must / should / question / nit | Shows or hides the review points of each severity |
-| 17 | Review point | `ReviewPoint` | — | — | One finding: severity, title, location, detail |
+| 17 | Review point | `ReviewPoint` | Show these lines in the diff | 差分でこの行を表示 | One finding: severity, title, location, detail. A location with a file and line links to the diff (`PointTarget`) |
 | 18 | Code excerpt | `CodeExcerpt` | — | — | The lines a review point is about, with the line it points at highlighted |
 | 19 | PR pane | `PrPane` | — | — | The right pane: the PR on GitHub. Hidden and shown with ⌘\\ |
 | 20 | Stack line | `PrPane::stack_line`, `PrStack` | Stacked on | この PR の土台: | The open PRs this one is stacked on and that are stacked on it. Each opens in the app |
