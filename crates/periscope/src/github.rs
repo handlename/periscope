@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::time::Duration;
 
 use periscope_core::diff::Side;
@@ -221,6 +222,29 @@ impl GitHubClient {
             review_state: pr["reviewDecision"].as_str().map(str::to_string),
             open_threads,
         })
+    }
+
+    /// The REST ids of the first comments of resolved review threads (the first
+    /// 100 threads). REST has no resolved state.
+    pub fn resolved_threads(&self, key: &PrKey) -> Result<HashSet<u64>, GitHubError> {
+        const GQL: &str = "query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100) { nodes { isResolved comments(first: 1) { nodes { databaseId } } } }
+    }
+  }
+}";
+        let data = self.graphql(
+            GQL,
+            json!({ "owner": key.owner, "name": key.repo, "number": key.number }),
+        )?;
+        Ok(data["repository"]["pullRequest"]["reviewThreads"]["nodes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|t| t["isResolved"] == true)
+            .filter_map(|t| t["comments"]["nodes"][0]["databaseId"].as_u64())
+            .collect())
     }
 
     pub fn pr_commits(&self, key: &PrKey) -> Result<Vec<CommitInfo>, GitHubError> {
@@ -596,6 +620,29 @@ mod tests {
             .list_prs("x")
             .unwrap_err();
         assert!(matches!(err, GitHubError::GraphQl(m) if m == "bad query"));
+    }
+
+    #[test]
+    fn resolved_threads_by_root_comment() {
+        let mut server = Server::new();
+        server
+            .mock("POST", "/graphql")
+            .match_body(Matcher::PartialJson(json!({
+                "variables": { "owner": "acme", "name": "app", "number": 7 }
+            })))
+            .with_body(
+                json!({ "data": { "repository": { "pullRequest": { "reviewThreads": { "nodes": [
+                    { "isResolved": true, "comments": { "nodes": [{ "databaseId": 11 }] } },
+                    { "isResolved": false, "comments": { "nodes": [{ "databaseId": 12 }] } },
+                    { "isResolved": true, "comments": { "nodes": [] } }
+                ] } } } } })
+                .to_string(),
+            )
+            .create();
+        let resolved = GitHubClient::new(server.url(), "t")
+            .resolved_threads(&key())
+            .unwrap();
+        assert_eq!(resolved, HashSet::from([11]));
     }
 
     #[test]

@@ -122,6 +122,12 @@ impl ReviewQueue {
         self.running.as_ref()
     }
 
+    pub fn is_ask_running(&self, key: &PrKey, question_id: u64) -> bool {
+        self.running
+            .as_ref()
+            .is_some_and(|j| &j.key == key && j.kind == JobKind::Ask { question_id })
+    }
+
     /// The review state shown in the PR list.
     pub fn state(&self, key: &PrKey) -> Option<JobState> {
         let is_review = |j: &ReviewJob| &j.key == key && matches!(j.kind, JobKind::Review { .. });
@@ -314,8 +320,11 @@ mod tests {
         let review = q.start_next().unwrap();
         assert!(q.start_next().is_none());
         q.finish(review.id, Ok(()));
+        assert!(!q.is_ask_running(&key(1), 1));
         let ask = q.start_next().unwrap();
         assert_eq!(ask.kind, JobKind::Ask { question_id: 1 });
+        assert!(q.is_ask_running(&key(1), 1));
+        assert!(!q.is_ask_running(&key(1), 2));
         // An Ask does not change the PR's review state.
         q.finish(ask.id, Err("timeout".into()));
         assert_eq!(q.state(&key(1)), Some(JobState::Done));

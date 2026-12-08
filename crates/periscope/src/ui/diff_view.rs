@@ -47,6 +47,7 @@ pub fn new_state(files: &[FileChange], cx: &mut App) -> Entity<DiffState> {
 
 /// The diff with a file list on the right; clicking a file scrolls to it.
 pub fn render(
+    diff: Diff,
     state: &Entity<DiffState>,
     files: &[FileChange],
     show_files: bool,
@@ -103,13 +104,7 @@ pub fn render(
         }));
     h_flex()
         .size_full()
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .child(Diff::new(state).size_full()),
-        )
+        .child(div().flex_1().min_w_0().h_full().child(diff.size_full()))
         .when(show_files, |d| d.child(list))
 }
 

@@ -2,27 +2,36 @@ use std::collections::HashMap;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
-    SharedString, Styled, Subscription, Window, div, px,
+    AnyElement, App, AppContext, Context, DismissEvent, ElementId, Entity, FontWeight,
+    InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled, Subscription,
+    Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::diff::DiffState;
+use gpui_component::diff::{
+    Diff, DiffAnnotation, DiffLinePosition, DiffLineRange, DiffSide, DiffState,
+};
+use gpui_component::input::{Textarea, TextareaState};
 use gpui_component::link::Link;
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::tab::{Tab, TabBar};
 use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme, Sizable, h_flex, v_flex};
+use periscope_core::diff::Side;
 use periscope_core::pr::PrKey;
 use rust_i18n::t;
 
-use crate::app_state::{AppState, PrBody};
-use crate::theme::{c, palette};
+use crate::app_state::{AppState, Draft, PrBody};
+use crate::github::DraftComment;
+use crate::theme::{Palette, c, palette};
 use crate::ui::diff_view;
+use crate::ui::review_form::ReviewForm;
+use crate::ui::threads::ThreadsView;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrTab {
     Description,
     Diff,
+    Comments,
 }
 
 pub struct PrPane {
@@ -30,11 +39,40 @@ pub struct PrPane {
     pub tab: PrTab,
     show_files: bool,
     diffs: HashMap<PrKey, Entity<DiffState>>,
+    /// The line a draft is being written on.
+    pub editor: Option<DraftEditor>,
+    pub review_form: Option<Entity<ReviewForm>>,
+    pub threads: Entity<ThreadsView>,
+    _form_subscription: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
 
+pub struct DraftEditor {
+    pub key: PrKey,
+    pub position: DiffLinePosition,
+    pub input: Entity<TextareaState>,
+}
+
+const EDITOR_ID: &str = "draft-editor";
+
+fn side_of(side: DiffSide) -> Side {
+    match side {
+        DiffSide::Original => Side::Left,
+        DiffSide::Modified => Side::Right,
+    }
+}
+
+fn position_of(comment: &DraftComment) -> DiffLinePosition {
+    let side = match comment.side {
+        Side::Left => DiffSide::Original,
+        Side::Right => DiffSide::Modified,
+    };
+    DiffLinePosition::new(comment.path.clone(), side, comment.line as usize)
+}
+
 impl PrPane {
-    pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
+    pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let threads = cx.new(|cx| ThreadsView::new(state.clone(), window, cx));
         let subscriptions = vec![cx.observe(&state, |this, state, cx| {
             // Drop diffs whose PR body was refetched or dropped.
             let bodies = &state.read(cx).bodies;
@@ -47,6 +85,10 @@ impl PrPane {
             tab: PrTab::Description,
             show_files: true,
             diffs: HashMap::new(),
+            editor: None,
+            review_form: None,
+            _form_subscription: None,
+            threads,
             _subscriptions: subscriptions,
         }
     }
@@ -55,6 +97,205 @@ impl PrPane {
         self.tab = tab;
         cx.notify();
     }
+
+    /// A multi-line selection is commented on its last line; GitHub's
+    /// single-line comments are all the drafts send.
+    pub fn open_editor(
+        &mut self,
+        range: &DiffLineRange,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(key) = self.state.read(cx).selected.clone() else {
+            return;
+        };
+        let position = DiffLinePosition::new(range.path().clone(), range.end_side(), range.end());
+        let input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .rows(3)
+                .placeholder(t!("draft.placeholder").to_string())
+        });
+        input.update(cx, |s, cx| s.focus(window, cx));
+        self.editor = Some(DraftEditor {
+            key,
+            position,
+            input,
+        });
+        cx.notify();
+    }
+
+    pub fn save_draft(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = &self.editor else {
+            return;
+        };
+        let body = editor.input.read(cx).value().trim().to_string();
+        let Some(PrBody::Loaded { meta, .. }) = self.state.read(cx).bodies.get(&editor.key) else {
+            return;
+        };
+        if body.is_empty() {
+            return;
+        }
+        let head = meta.head_sha.clone();
+        let Some(DraftEditor { key, position, .. }) = self.editor.take() else {
+            return;
+        };
+        cx.notify();
+        let comment = DraftComment {
+            path: position.path().to_string(),
+            line: position.line() as u32,
+            side: side_of(position.side()),
+            body,
+        };
+        self.state
+            .update(cx, |s, cx| s.add_draft(key, comment, head, cx));
+    }
+
+    pub fn open_review_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(key) = self.state.read(cx).selected.clone() else {
+            return;
+        };
+        let state = self.state.clone();
+        let form = cx.new(|cx| ReviewForm::new(state, key, window, cx));
+        self._form_subscription = Some(cx.subscribe(&form, |this, _, _: &DismissEvent, cx| {
+            this.review_form = None;
+            this._form_subscription = None;
+            cx.notify();
+        }));
+        self.review_form = Some(form);
+        cx.notify();
+    }
+
+    fn diff_element(&self, diff: &Entity<DiffState>, key: &PrKey, cx: &mut Context<Self>) -> Diff {
+        let drafts = self
+            .state
+            .read(cx)
+            .drafts
+            .get(key)
+            .cloned()
+            .unwrap_or_default();
+        let mut annotations: Vec<DiffAnnotation> = drafts
+            .iter()
+            .map(|d| {
+                DiffAnnotation::line(
+                    SharedString::from(format!("draft-{}", d.id)),
+                    position_of(&d.comment),
+                )
+            })
+            .collect();
+        let editor = self.editor.as_ref().filter(|e| &e.key == key);
+        if let Some(e) = editor {
+            annotations.push(DiffAnnotation::line(EDITOR_ID, e.position.clone()));
+        }
+        let editor = editor.map(|e| e.input.clone());
+        let pane = cx.entity();
+        let state = self.state.clone();
+        let key = key.clone();
+        let on_add = pane.clone();
+        Diff::new(diff)
+            .annotations(annotations)
+            .render_annotation(move |a, _, cx| {
+                let p = palette(cx);
+                let ElementId::Name(name) = a.id() else {
+                    return div().into_any_element();
+                };
+                if name.as_ref() == EDITOR_ID {
+                    return match &editor {
+                        Some(input) => draft_editor(input, &pane, p),
+                        None => div().into_any_element(),
+                    };
+                }
+                match drafts
+                    .iter()
+                    .find(|d| format!("draft-{}", d.id) == name.as_ref())
+                {
+                    Some(d) => draft_view(d, &key, &state, p),
+                    None => div().into_any_element(),
+                }
+            })
+            .on_add_annotation(move |range, window, cx| {
+                on_add.update(cx, |this, cx| this.open_editor(range, window, cx));
+            })
+    }
+}
+
+fn annotation_box(p: &Palette) -> gpui::Div {
+    v_flex()
+        .gap_1()
+        .mx_2()
+        .my_1()
+        .p_2()
+        .rounded(px(6.))
+        .border_1()
+        .border_dashed()
+        .border_color(c(p.severity[1].0))
+        .bg(c(p.surface))
+        .text_size(px(12.5))
+}
+
+fn draft_editor(input: &Entity<TextareaState>, pane: &Entity<PrPane>, p: &Palette) -> AnyElement {
+    let save = pane.clone();
+    let cancel = pane.clone();
+    annotation_box(p)
+        .id(EDITOR_ID)
+        .debug_selector(|| EDITOR_ID.into())
+        .child(Textarea::new(input).h(px(64.)))
+        .child(
+            h_flex()
+                .gap_2()
+                .child(
+                    Button::new("draft-save")
+                        .primary()
+                        .xsmall()
+                        .label(t!("draft.save").to_string())
+                        .on_click(move |_, _, cx: &mut App| {
+                            save.update(cx, |this, cx| this.save_draft(cx));
+                        }),
+                )
+                .child(
+                    Button::new("draft-cancel")
+                        .ghost()
+                        .xsmall()
+                        .label(t!("draft.cancel").to_string())
+                        .on_click(move |_, _, cx: &mut App| {
+                            cancel.update(cx, |this, cx| {
+                                this.editor = None;
+                                cx.notify();
+                            });
+                        }),
+                ),
+        )
+        .into_any_element()
+}
+
+fn draft_view(d: &Draft, key: &PrKey, state: &Entity<AppState>, p: &Palette) -> AnyElement {
+    let id = d.id;
+    let key = key.clone();
+    let state = state.clone();
+    let selector = format!("draft-{id}");
+    annotation_box(p)
+        .id(SharedString::from(selector.clone()))
+        .debug_selector(move || selector)
+        .child(
+            h_flex()
+                .justify_between()
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(c(p.severity[1].0))
+                        .child(t!("draft.label").to_string()),
+                )
+                .child(
+                    Button::new(SharedString::from(format!("draft-remove-{id}")))
+                        .ghost()
+                        .xsmall()
+                        .label(t!("draft.remove").to_string())
+                        .on_click(move |_, _, cx: &mut App| {
+                            state.update(cx, |s, cx| s.remove_draft(&key, id, cx));
+                        }),
+                ),
+        )
+        .child(div().text_color(c(p.fg)).child(d.comment.body.clone()))
+        .into_any_element()
 }
 
 impl Render for PrPane {
@@ -72,6 +313,8 @@ impl Render for PrPane {
         };
         let key = pr.key.clone();
         let body = state.bodies.get(&key).cloned();
+        let has_pat = state.has_pat;
+        let drafts = state.drafts.get(&key).map_or(0, Vec::len);
         let url = format!(
             "https://github.com/{}/pull/{}",
             key.repo_full_name(),
@@ -82,70 +325,82 @@ impl Render for PrPane {
             .selected_index(match self.tab {
                 PrTab::Description => 0,
                 PrTab::Diff => 1,
+                PrTab::Comments => 2,
             })
             .child(Tab::new().label(t!("pr.description").to_string()))
             .child(Tab::new().label(t!("pr.diff").to_string()))
+            .child(Tab::new().label(t!("pr.comments").to_string()))
             .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                this.set_tab(
-                    if *ix == 0 {
-                        PrTab::Description
-                    } else {
-                        PrTab::Diff
-                    },
-                    cx,
-                )
+                let tab = match ix {
+                    0 => PrTab::Description,
+                    1 => PrTab::Diff,
+                    _ => PrTab::Comments,
+                };
+                this.set_tab(tab, cx)
             }));
-        let header =
-            v_flex()
-                .px_4()
-                .pt_3()
-                .border_b_1()
-                .border_color(c(p.line))
-                .child(
-                    div()
-                        .id(SharedString::from(format!("pr-title-{}", key.file_stem())))
-                        .debug_selector({
-                            let id = format!("pr-title-{}", key.file_stem());
-                            move || id
-                        })
-                        .text_size(px(15.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(c(p.fg))
-                        .child(pr.title.clone()),
-                )
-                .child(
+        let header = v_flex()
+            .px_4()
+            .pt_3()
+            .border_b_1()
+            .border_color(c(p.line))
+            .child(
+                div()
+                    .id(SharedString::from(format!("pr-title-{}", key.file_stem())))
+                    .debug_selector({
+                        let id = format!("pr-title-{}", key.file_stem());
+                        move || id
+                    })
+                    .text_size(px(15.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(c(p.fg))
+                    .child(pr.title.clone()),
+            )
+            .child(
+                h_flex()
+                    .gap_3()
+                    .text_size(px(12.))
+                    .text_color(c(p.muted))
+                    .child(div().font_family(mono.clone()).child(key.to_string()))
+                    .child(
+                        Link::new("open-github")
+                            .href(url)
+                            .child(t!("pr.open_github").to_string()),
+                    ),
+            )
+            .child(
+                h_flex().justify_between().child(tabs).child(
                     h_flex()
-                        .gap_3()
-                        .text_size(px(12.))
-                        .text_color(c(p.muted))
-                        .child(div().font_family(mono.clone()).child(key.to_string()))
+                        .gap_2()
+                        .when(self.tab == PrTab::Diff, |el| {
+                            el.child(
+                                Button::new("toggle-files")
+                                    .ghost()
+                                    .xsmall()
+                                    .label(if self.show_files {
+                                        t!("pr.hide_files").to_string()
+                                    } else {
+                                        t!("pr.show_files").to_string()
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.show_files = !this.show_files;
+                                        cx.notify();
+                                    })),
+                            )
+                        })
                         .child(
-                            Link::new("open-github")
-                                .href(url)
-                                .child(t!("pr.open_github").to_string()),
-                        ),
-                )
-                .child(h_flex().justify_between().child(tabs).when(
-                    self.tab == PrTab::Diff,
-                    |el| {
-                        el.child(
-                            Button::new("toggle-files")
-                                .ghost()
+                            Button::new("open-review")
+                                .outline()
                                 .xsmall()
-                                .label(if self.show_files {
-                                    t!("pr.hide_files").to_string()
-                                } else {
-                                    t!("pr.show_files").to_string()
-                                })
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.show_files = !this.show_files;
-                                    cx.notify();
+                                .label(t!("review.open", n = drafts).to_string())
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_review_form(window, cx)
                                 })),
-                        )
-                    },
-                ));
+                        ),
+                ),
+            );
         let content = match body {
-            None if !state.has_pat => div()
+            _ if self.tab == PrTab::Comments => self.threads.clone().into_any_element(),
+            None if !has_pat => div()
                 .p_4()
                 .text_color(c(p.muted))
                 .child(t!("list.no_pat").to_string())
@@ -161,6 +416,7 @@ impl Render for PrPane {
                 .child(format!("{}: {reason}", t!("pr.load_failed")))
                 .into_any_element(),
             Some(PrBody::Loaded { meta, files }) => match self.tab {
+                PrTab::Comments => unreachable!("handled above"),
                 PrTab::Description => div()
                     .id("pr-description")
                     .debug_selector(|| "pr-description".into())
@@ -189,12 +445,24 @@ impl Render for PrPane {
                         .id("pr-diff")
                         .debug_selector(|| "pr-diff".into())
                         .size_full()
-                        .child(diff_view::render(&diff, &files, self.show_files, p, mono))
+                        .child(diff_view::render(
+                            self.diff_element(&diff, &key, cx),
+                            &diff,
+                            &files,
+                            self.show_files,
+                            p,
+                            mono,
+                        ))
                         .into_any_element()
                 }
             },
         };
+        let form = self
+            .review_form
+            .clone()
+            .filter(|f| f.read(cx).key() == &key);
         root.child(header)
+            .children(form)
             .child(div().flex_1().min_h_0().child(content))
     }
 }

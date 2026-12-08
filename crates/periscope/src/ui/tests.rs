@@ -7,17 +7,24 @@ use gpui::{
     AppContext, Bounds, Entity, Modifiers, Pixels, TestAppContext, VisualTestContext, px, size,
 };
 use gpui_component::Root;
+use gpui_component::diff::{DiffLineRange, DiffSide};
+use periscope_core::diff::Side;
 use periscope_core::note::{ReviewNote, Severity, parse_note};
 use periscope_core::pr::{PrKey, PrSummary};
 use periscope_core::prompt::{FileChange, PrMeta};
 use periscope_core::record::PrRecord;
 use periscope_core::settings::Settings;
 
-use crate::app_state::{AppState, PrBody};
+use crate::app_state::{AppState, PrBody, ReplyTarget, SubmitState, ThreadsBody};
+use crate::claude::ClaudeCodeRunner;
 use crate::env::Tools;
+use crate::git::Git;
+use crate::github::{GitHubClient, Reaction, ReactionTarget, ReviewEvent};
+use crate::poller::Jobs;
 use crate::store::Store;
 use crate::ui::pr_pane::PrTab;
-use crate::ui::root::{RootView, ShowDiff};
+use crate::ui::question::{QuestionStatus, question_status};
+use crate::ui::root::{RootView, ShowComments, ShowDiff};
 
 const NOTE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -95,11 +102,18 @@ fn state() -> AppState {
 }
 
 fn setup(cx: &mut TestAppContext) -> (Entity<RootView>, &mut VisualTestContext) {
+    setup_with(cx, state())
+}
+
+fn setup_with(
+    cx: &mut TestAppContext,
+    app_state: AppState,
+) -> (Entity<RootView>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
         crate::ui::root::bind_keys(cx);
     });
-    let app_state = cx.new(|_| state());
+    let app_state = cx.new(|_| app_state);
     let (root, vcx) = cx.add_window_view(|window, cx| {
         let view = cx.new(|cx| RootView::new(app_state, window, cx));
         Root::new(view, window, cx)
@@ -184,4 +198,358 @@ fn severity_filter(cx: &mut TestAppContext) {
     assert_eq!(shown, [Severity::Must]);
     assert!(bounds(cx, "point-must".into()).is_some());
     assert!(bounds(cx, "point-should".into()).is_none());
+}
+
+/// The fixture state with a GitHub client pointed at `url`. Nothing is queued,
+/// so the runner and git are never called.
+fn state_with_github(url: String) -> AppState {
+    let mut s = state();
+    let dir = std::env::temp_dir().join("periscope-ui-tests");
+    let jobs = Jobs {
+        github: GitHubClient::new(url, "t"),
+        git: Git::new("git", OsString::new()),
+        runner: std::sync::Arc::new(ClaudeCodeRunner::new(None, OsString::new())),
+        store: Store::new(dir.clone()),
+    };
+    let mut fresh = AppState::new(
+        s.settings.clone(),
+        std::mem::take(&mut s.records),
+        Store::new(dir),
+        s.tools.clone(),
+        Some(jobs),
+    );
+    fresh.prs = s.prs;
+    fresh.bodies = s.bodies;
+    fresh
+}
+
+fn write_draft(root: &Entity<RootView>, cx: &mut VisualTestContext, line: usize, body: &str) {
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    cx.update(|window, cx| {
+        pane.update(cx, |p, cx| {
+            p.open_editor(
+                &DiffLineRange::new("src/lib.rs", DiffSide::Modified, line, line),
+                window,
+                cx,
+            );
+            let input = p.editor.as_ref().unwrap().input.clone();
+            input.update(cx, |s, cx| s.set_value(body.to_string(), window, cx));
+        })
+    });
+    cx.run_until_parked();
+    assert!(bounds(cx, "draft-editor".into()).is_some());
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.save_draft(cx)));
+    cx.run_until_parked();
+}
+
+fn pr_detail_mock(server: &mut mockito::Server) -> mockito::Mock {
+    server
+        .mock("GET", "/repos/acme/app/pulls/1")
+        .with_body(format!(
+            r#"{{"state":"open","head":{{"sha":"{:040}"}}}}"#,
+            1
+        ))
+        .create()
+}
+
+#[gpui::test]
+fn draft_shown_in_diff_and_submitted(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let _detail = pr_detail_mock(&mut server);
+    let review = server
+        .mock("POST", "/repos/acme/app/pulls/1/reviews")
+        .match_body(mockito::Matcher::PartialJson(serde_json::json!({
+            "commit_id": format!("{:040}", 1),
+            "event": "COMMENT",
+            "comments": [{ "path": "src/lib.rs", "line": 1, "side": "RIGHT", "body": "Why new?" }]
+        })))
+        .with_body("{}")
+        .create();
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+
+    write_draft(&root, cx, 1, "Why new?");
+    let draft = cx.update(|_, cx| state.read(cx).drafts[&key(1)][0].clone());
+    assert_eq!((draft.comment.line, draft.comment.side), (1, Side::Right));
+    assert!(bounds(cx, format!("draft-{}", draft.id)).is_some());
+    assert!(bounds(cx, "draft-editor".into()).is_none());
+
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    cx.update(|window, cx| pane.update(cx, |p, cx| p.open_review_form(window, cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, "review-form".into()).is_some());
+    let form = cx.update(|_, cx| pane.read(cx).review_form.clone().unwrap());
+    cx.update(|_, cx| form.update(cx, |f, cx| f.submit(ReviewEvent::Comment, cx)));
+    cx.run_until_parked();
+
+    review.assert();
+    cx.update(|_, cx| {
+        let s = state.read(cx);
+        assert_eq!(s.submits.get(&key(1)), Some(&SubmitState::Sent));
+        assert!(s.drafts[&key(1)].is_empty());
+    });
+}
+
+#[gpui::test]
+fn refused_review_keeps_drafts(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let _detail = pr_detail_mock(&mut server);
+    server
+        .mock("POST", "/repos/acme/app/pulls/1/reviews")
+        .with_status(422)
+        .with_body(
+            r#"{"message":"Unprocessable Entity","errors":["line must be part of the diff"]}"#,
+        )
+        .create();
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    write_draft(&root, cx, 1, "Why new?");
+
+    cx.update(|_, cx| {
+        state.update(cx, |s, cx| {
+            s.submit_review(key(1), ReviewEvent::Approve, String::new(), cx)
+        })
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let s = state.read(cx);
+        assert!(
+            matches!(s.submits.get(&key(1)), Some(SubmitState::Failed(m)) if m.contains("part of the diff")),
+            "{:?}",
+            s.submits.get(&key(1))
+        );
+        assert_eq!(s.drafts[&key(1)].len(), 1);
+    });
+}
+
+#[gpui::test]
+fn outdated_drafts_counted(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    write_draft(&root, cx, 1, "a");
+    assert_eq!(
+        cx.update(|_, cx| state.read(cx).outdated_drafts(&key(1))),
+        0
+    );
+    cx.update(|_, cx| state.update(cx, |s, _| s.prs[0].head_sha = "f".repeat(40)));
+    assert_eq!(
+        cx.update(|_, cx| state.read(cx).outdated_drafts(&key(1))),
+        1
+    );
+}
+
+#[gpui::test]
+fn question_waits_in_queue(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let (state, note) = cx.update(|_, cx| {
+        let r = root.read(cx);
+        (r.state.clone(), r.note.clone())
+    });
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, "question-input".into()).is_some());
+    let input = cx.update(|_, cx| note.read(cx).question.read(cx).input.clone());
+    let question = cx.update(|_, cx| note.read(cx).question.clone());
+    cx.update(|window, cx| {
+        input.update(cx, |s, cx| s.set_value("Why a mutex?", window, cx));
+        question.update(cx, |q, cx| q.ask(window, cx));
+    });
+    cx.run_until_parked();
+
+    let (q, status) = cx.update(|_, cx| {
+        let s = state.read(cx);
+        let q = s.records[&key(1)].questions[0].clone();
+        let status = question_status(s, &key(1), &q);
+        (q, status)
+    });
+    assert_eq!(q.text, "Why a mutex?");
+    assert_eq!(q.head_sha, Some(format!("{:040}", 1)));
+    assert_eq!(status, QuestionStatus::Waiting);
+    assert!(cx.update(|_, cx| input.read(cx).value().is_empty()));
+    assert!(bounds(cx, format!("question-{}-{}", key(1).file_stem(), q.id)).is_some());
+
+    cx.update(|_, cx| state.update(cx, |s, _| s.queue.start_next()));
+    let status = cx.update(|_, cx| question_status(state.read(cx), &key(1), &q));
+    assert_eq!(status, QuestionStatus::Running);
+}
+
+#[gpui::test]
+fn no_question_box_without_note(cx: &mut TestAppContext) {
+    let mut s = state();
+    s.records.get_mut(&key(1)).unwrap().reviewed_head_sha = None;
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, "question-input".into()).is_none());
+}
+
+fn thread_mocks(server: &mut mockito::Server) -> Vec<mockito::Mock> {
+    let comment = |id: u64, reply: Option<u64>, body: &str| {
+        serde_json::json!({
+            "id": id, "in_reply_to_id": reply, "path": "src/lib.rs", "line": 1, "side": "RIGHT",
+            "user": { "login": "dev" }, "body": body, "created_at": "2026-12-08T00:00:00Z"
+        })
+    };
+    vec![
+        server
+            .mock("GET", "/repos/acme/app/pulls/1/comments")
+            .match_query(mockito::Matcher::Any)
+            .with_body(
+                serde_json::json!([
+                    comment(11, None, "Resolved one"),
+                    comment(12, None, "Open one"),
+                    comment(13, Some(12), "A reply")
+                ])
+                .to_string(),
+            )
+            .create(),
+        server
+            .mock("POST", "/graphql")
+            .with_body(
+                serde_json::json!({ "data": { "repository": { "pullRequest": { "reviewThreads": { "nodes": [
+                    { "isResolved": true, "comments": { "nodes": [{ "databaseId": 11 }] } },
+                    { "isResolved": false, "comments": { "nodes": [{ "databaseId": 12 }] } }
+                ] } } } } })
+                .to_string(),
+            )
+            .create(),
+        server
+            .mock("GET", "/repos/acme/app/issues/1/comments")
+            .match_query(mockito::Matcher::Any)
+            .with_body(
+                serde_json::json!([{ "id": 21, "user": { "login": "lead" }, "body": "Ship it?\nSoon.", "created_at": "2026-12-08T01:00:00Z" }])
+                    .to_string(),
+            )
+            .create(),
+    ]
+}
+
+#[gpui::test]
+fn comments_tab_shows_resolved_and_replies(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let _mocks = thread_mocks(&mut server);
+    let thread_reply = server
+        .mock("POST", "/repos/acme/app/pulls/1/comments/12/replies")
+        .match_body(mockito::Matcher::Json(
+            serde_json::json!({ "body": "Fixed." }),
+        ))
+        .with_status(201)
+        .with_body("{}")
+        .create();
+    let issue_reply = server
+        .mock("POST", "/repos/acme/app/issues/1/comments")
+        .match_body(mockito::Matcher::Json(serde_json::json!({
+            "body": "> @lead wrote:\n> Ship it?\n> Soon.\n\nYes."
+        })))
+        .with_status(201)
+        .with_body("{}")
+        .create();
+    let reaction = server
+        .mock("POST", "/repos/acme/app/pulls/comments/13/reactions")
+        .match_body(mockito::Matcher::Json(
+            serde_json::json!({ "content": "+1" }),
+        ))
+        .with_status(201)
+        .with_body("{}")
+        .create();
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowComments);
+    cx.run_until_parked();
+
+    assert!(bounds(cx, "threads".into()).is_some());
+    assert!(bounds(cx, "thread-11-resolved".into()).is_some());
+    assert!(bounds(cx, "thread-12".into()).is_some());
+    let open = bounds(cx, "thread-12".into()).unwrap();
+    let done = bounds(cx, "thread-11-resolved".into()).unwrap();
+    assert!(open.top() < done.top(), "unresolved threads come first");
+
+    let threads = cx.update(|_, cx| root.read(cx).pr_pane.read(cx).threads.clone());
+    let send = |cx: &mut VisualTestContext, target: ReplyTarget, text: &'static str| {
+        cx.update(|window, cx| {
+            threads.update(cx, |t, cx| {
+                t.start_reply(target, window, cx);
+                t.input.update(cx, |s, cx| s.set_value(text, window, cx));
+            })
+        });
+        cx.run_until_parked();
+        assert!(bounds(cx, "reply-box".into()).is_some());
+        cx.update(|window, cx| threads.update(cx, |t, cx| t.send_reply(window, cx)));
+        cx.run_until_parked();
+    };
+    send(cx, ReplyTarget::Thread(12), "Fixed.");
+    let issue = match cx.update(|_, cx| state.read(cx).threads[&key(1)].clone()) {
+        ThreadsBody::Loaded { issue, .. } => issue[0].clone(),
+        other => panic!("{other:?}"),
+    };
+    send(cx, ReplyTarget::Issue(issue), "Yes.");
+    cx.update(|_, cx| {
+        state.update(cx, |s, cx| {
+            s.react(
+                key(1),
+                ReactionTarget::ReviewComment(13),
+                Reaction::ThumbsUp,
+                cx,
+            )
+        })
+    });
+    cx.run_until_parked();
+
+    thread_reply.assert();
+    issue_reply.assert();
+    reaction.assert();
+    assert!(cx.update(|_, cx| state.read(cx).thread_errors.is_empty()));
+}
+
+#[gpui::test]
+fn draft_editor_stays_with_its_pr(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let (state, pane) = cx.update(|_, cx| {
+        let r = root.read(cx);
+        (r.state.clone(), r.pr_pane.clone())
+    });
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        pane.update(cx, |p, cx| {
+            p.open_editor(
+                &DiffLineRange::new("src/lib.rs", DiffSide::Modified, 1, 1),
+                window,
+                cx,
+            );
+            let input = p.editor.as_ref().unwrap().input.clone();
+            input.update(cx, |s, cx| s.set_value("For PR 1", window, cx));
+        })
+    });
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(2), cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, "draft-editor".into()).is_none());
+
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.save_draft(cx)));
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let s = state.read(cx);
+        assert_eq!(s.drafts[&key(1)][0].comment.body, "For PR 1");
+        assert!(!s.drafts.contains_key(&key(2)));
+    });
+
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.update(|window, cx| pane.update(cx, |p, cx| p.open_review_form(window, cx)));
+    cx.run_until_parked();
+    let id = cx.update(|_, cx| state.read(cx).drafts[&key(1)][0].id);
+    assert!(bounds(cx, "review-form".into()).is_some());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.remove_draft(&key(1), id, cx)));
+    assert!(cx.update(|_, cx| state.read(cx).drafts[&key(1)].is_empty()));
 }

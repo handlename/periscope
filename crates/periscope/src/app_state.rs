@@ -1,21 +1,24 @@
 //! `AppState`: the one entity that holds the PR list, the queue and the PR
 //! records, and the only writer of stored data (plan D2-A).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use gpui::{AppContext, Context, Task};
 use periscope_core::pr::{PrKey, PrSummary};
 use periscope_core::prompt::{FileChange, PrMeta};
 use periscope_core::queue::{JobKind, ReviewJob, ReviewQueue};
-use periscope_core::record::PrRecord;
+use periscope_core::record::{PrRecord, Question, utc_timestamp};
 use periscope_core::settings::Settings;
+use periscope_core::thread::{CommentThread, build_threads, quote_reply};
 
 use crate::claude::ClaudeCodeRunner;
 use crate::env::Tools;
 use crate::git::Git;
-use crate::github::{API_URL, GitHubClient};
+use crate::github::{
+    API_URL, DraftComment, GitHubClient, IssueComment, Reaction, ReactionTarget, ReviewEvent,
+};
 use crate::poller::{JobOutcome, JobResult, Jobs, confirm_closed};
 use crate::store::Store;
 
@@ -31,6 +34,42 @@ pub enum PrBody {
     Failed(String),
 }
 
+/// The PR's comments, fetched with its body and again after each reply or reaction.
+#[derive(Debug, Clone)]
+pub enum ThreadsBody {
+    Loading,
+    Loaded {
+        review: Vec<CommentThread>,
+        /// Root comment ids of resolved review threads.
+        resolved: HashSet<u64>,
+        issue: Vec<IssueComment>,
+    },
+    Failed(String),
+}
+
+/// What a reply answers: a review thread by its root comment, or an issue comment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReplyTarget {
+    Thread(u64),
+    Issue(IssueComment),
+}
+
+/// A line comment kept until the review is submitted. Drafts live only in memory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Draft {
+    pub id: u64,
+    pub comment: DraftComment,
+    /// The head of the diff the comment was written on.
+    pub head_sha: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SubmitState {
+    Sending,
+    Failed(String),
+    Sent,
+}
+
 pub struct AppState {
     pub settings: Settings,
     pub records: HashMap<PrKey, PrRecord>,
@@ -42,6 +81,12 @@ pub struct AppState {
     pub save_error: Option<String>,
     pub tools: Tools,
     pub has_pat: bool,
+    pub threads: HashMap<PrKey, ThreadsBody>,
+    /// The last failed reply or reaction per PR.
+    pub thread_errors: HashMap<PrKey, String>,
+    pub drafts: HashMap<PrKey, Vec<Draft>>,
+    pub submits: HashMap<PrKey, SubmitState>,
+    next_draft_id: u64,
     store: Store,
     jobs: Option<Jobs>,
     poll_task: Option<Task<()>>,
@@ -57,10 +102,16 @@ impl AppState {
         tools: Tools,
         jobs: Option<Jobs>,
     ) -> Self {
+        let mut queue = ReviewQueue::new();
+        for (key, record) in &records {
+            for id in record.pending_questions() {
+                queue.push_ask(key.clone(), id);
+            }
+        }
         Self {
             settings,
             records,
-            queue: ReviewQueue::new(),
+            queue,
             prs: Vec::new(),
             selected: None,
             bodies: HashMap::new(),
@@ -68,6 +119,11 @@ impl AppState {
             save_error: None,
             tools,
             has_pat: jobs.is_some(),
+            threads: HashMap::new(),
+            thread_errors: HashMap::new(),
+            drafts: HashMap::new(),
+            submits: HashMap::new(),
+            next_draft_id: 0,
             store,
             jobs,
             poll_task: None,
@@ -167,6 +223,12 @@ impl AppState {
     pub fn select(&mut self, key: PrKey, cx: &mut Context<Self>) {
         self.selected = Some(key.clone());
         cx.notify();
+        if !matches!(
+            self.threads.get(&key),
+            Some(ThreadsBody::Loading | ThreadsBody::Loaded { .. })
+        ) {
+            self.load_threads(key.clone(), cx);
+        }
         if matches!(
             self.bodies.get(&key),
             Some(PrBody::Loading | PrBody::Loaded { .. })
@@ -198,6 +260,88 @@ impl AppState {
         .detach();
     }
 
+    pub fn load_threads(&mut self, key: PrKey, cx: &mut Context<Self>) {
+        let Some(github) = self.jobs.as_ref().map(|j| j.github.clone()) else {
+            return;
+        };
+        if !matches!(self.threads.get(&key), Some(ThreadsBody::Loaded { .. })) {
+            self.threads.insert(key.clone(), ThreadsBody::Loading);
+        }
+        cx.spawn(async move |this, cx| {
+            let fetch_key = key.clone();
+            let body = cx
+                .background_spawn(async move {
+                    Ok::<_, crate::github::GitHubError>(ThreadsBody::Loaded {
+                        review: build_threads(&github.review_comments(&fetch_key)?),
+                        resolved: github.resolved_threads(&fetch_key)?,
+                        issue: github.issue_comments(&fetch_key)?,
+                    })
+                })
+                .await
+                .unwrap_or_else(|e| ThreadsBody::Failed(e.to_string()));
+            let _ = this.update(cx, |s, cx| {
+                s.threads.insert(key, body);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn reply(&mut self, key: PrKey, target: ReplyTarget, body: String, cx: &mut Context<Self>) {
+        if body.trim().is_empty() {
+            return;
+        }
+        self.thread_action(key, cx, move |github, key| match target {
+            ReplyTarget::Thread(root) => github.reply_to_comment(key, root, &body),
+            ReplyTarget::Issue(c) => {
+                github.create_issue_comment(key, &quote_reply(&c.author, &c.body, &body))
+            }
+        });
+    }
+
+    /// Adds only; GitHub's rollup does not say whether the reaction is already ours.
+    pub fn react(
+        &mut self,
+        key: PrKey,
+        target: ReactionTarget,
+        reaction: Reaction,
+        cx: &mut Context<Self>,
+    ) {
+        self.thread_action(key, cx, move |github, key| {
+            github.add_reaction(key, target, reaction)
+        });
+    }
+
+    fn thread_action(
+        &mut self,
+        key: PrKey,
+        cx: &mut Context<Self>,
+        action: impl FnOnce(&GitHubClient, &PrKey) -> Result<(), crate::github::GitHubError>
+        + Send
+        + 'static,
+    ) {
+        let Some(github) = self.jobs.as_ref().map(|j| j.github.clone()) else {
+            return;
+        };
+        self.thread_errors.remove(&key);
+        cx.spawn(async move |this, cx| {
+            let run_key = key.clone();
+            let result = cx
+                .background_spawn(async move { action(&github, &run_key) })
+                .await;
+            let _ = this.update(cx, |s, cx| {
+                match result {
+                    Ok(()) => s.load_threads(key, cx),
+                    Err(e) => {
+                        s.thread_errors.insert(key, e.to_string());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub fn selected_summary(&self) -> Option<&PrSummary> {
         let key = self.selected.as_ref()?;
         self.prs.iter().find(|p| &p.key == key)
@@ -213,6 +357,113 @@ impl AppState {
             return;
         };
         self.queue.push_review(key.clone(), head, true);
+        self.pump(cx);
+        cx.notify();
+    }
+
+    pub fn add_draft(
+        &mut self,
+        key: PrKey,
+        comment: DraftComment,
+        head_sha: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.next_draft_id += 1;
+        self.drafts.entry(key).or_default().push(Draft {
+            id: self.next_draft_id,
+            comment,
+            head_sha,
+        });
+        cx.notify();
+    }
+
+    pub fn remove_draft(&mut self, key: &PrKey, id: u64, cx: &mut Context<Self>) {
+        if let Some(drafts) = self.drafts.get_mut(key) {
+            drafts.retain(|d| d.id != id);
+        }
+        cx.notify();
+    }
+
+    /// Drafts written on a head older than the PR's latest one.
+    pub fn outdated_drafts(&self, key: &PrKey) -> usize {
+        let Some(head) = self.prs.iter().find(|p| &p.key == key).map(|p| &p.head_sha) else {
+            return 0;
+        };
+        self.drafts
+            .get(key)
+            .map_or(0, |ds| ds.iter().filter(|d| &d.head_sha != head).count())
+    }
+
+    /// Sends the drafts as one review on the head at send time. The drafts stay
+    /// when GitHub refuses them.
+    pub fn submit_review(
+        &mut self,
+        key: PrKey,
+        event: ReviewEvent,
+        body: String,
+        cx: &mut Context<Self>,
+    ) {
+        if self.submits.get(&key) == Some(&SubmitState::Sending) {
+            return;
+        }
+        let Some(github) = self.jobs.as_ref().map(|j| j.github.clone()) else {
+            return;
+        };
+        let drafts = self.drafts.get(&key).cloned().unwrap_or_default();
+        self.submits.insert(key.clone(), SubmitState::Sending);
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let send_key = key.clone();
+            let sent_ids: Vec<u64> = drafts.iter().map(|d| d.id).collect();
+            let result = cx
+                .background_spawn(async move {
+                    let head = github.pr_detail(&send_key)?.meta.head_sha;
+                    let comments: Vec<DraftComment> =
+                        drafts.into_iter().map(|d| d.comment).collect();
+                    github.create_review(&send_key, &head, event, &body, &comments)
+                })
+                .await;
+            let _ = this.update(cx, |s, cx| {
+                let state = match result {
+                    Ok(()) => {
+                        // Drafts added while sending stay for the next review.
+                        if let Some(ds) = s.drafts.get_mut(&key) {
+                            ds.retain(|d| !sent_ids.contains(&d.id));
+                        }
+                        SubmitState::Sent
+                    }
+                    Err(e) => SubmitState::Failed(e.to_string()),
+                };
+                s.submits.insert(key, state);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Saves the question and queues it behind any running job. It resumes the
+    /// PR's Claude Code session, so a PR without a note cannot be asked.
+    pub fn ask(&mut self, key: PrKey, text: String, cx: &mut Context<Self>) {
+        let Some(record) = self.records.get_mut(&key) else {
+            return;
+        };
+        if record.reviewed_head_sha.is_none() || text.trim().is_empty() {
+            return;
+        }
+        let secs = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let id = record.next_question_id();
+        record.questions.push(Question {
+            id,
+            asked_at: utc_timestamp(secs),
+            text,
+            head_sha: record.reviewed_head_sha.clone(),
+            answer: None,
+            error: None,
+        });
+        self.save_record(&key);
+        self.queue.push_ask(key, id);
         self.pump(cx);
         cx.notify();
     }
@@ -239,6 +490,7 @@ impl AppState {
         self.jobs = Self::make_jobs(pat, &self.tools, &self.store);
         self.has_pat = self.jobs.is_some();
         self.bodies.clear();
+        self.threads.clear();
         self.start(cx);
         cx.notify();
     }

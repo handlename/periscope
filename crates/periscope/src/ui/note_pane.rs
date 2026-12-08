@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    Render, SharedString, Styled, Subscription, Window, div, px,
+    AnyElement, App, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, Render, SharedString, Styled, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::checkbox::Checkbox;
@@ -17,6 +17,7 @@ use crate::app_state::{AppState, PrBody, ReviewDisplay};
 use crate::theme::{Palette, c, palette, severity_colors};
 use crate::ui::diagram;
 use crate::ui::pr_list::severity_label;
+use crate::ui::question::QuestionBox;
 
 const SEVERITIES: [Severity; 4] = [
     Severity::Must,
@@ -35,11 +36,13 @@ pub struct NotePane {
     /// The PR and reviewed head the diagram position belongs to; a new
     /// selection or a new note starts the diagram over.
     shown_for: Option<(PrKey, Option<String>)>,
+    pub question: Entity<QuestionBox>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl NotePane {
-    pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
+    pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let question = cx.new(|cx| QuestionBox::new(state.clone(), window, cx));
         let subscriptions = vec![cx.observe(&state, |this, state, cx| {
             let state = state.read(cx);
             let selected = state.selected.clone().map(|k| {
@@ -62,6 +65,7 @@ impl NotePane {
             scene: 0,
             step: None,
             shown_for: None,
+            question,
             _subscriptions: subscriptions,
         }
     }
@@ -233,13 +237,15 @@ impl Render for NotePane {
             }
         }
 
-        body.child(panel).child(
-            div()
-                .mt_3()
-                .text_size(px(12.))
-                .text_color(c(p.muted))
-                .child(t!("note.footer").to_string()),
-        )
+        body.child(panel)
+            .child(div().mt_4().child(self.question.clone()))
+            .child(
+                div()
+                    .mt_3()
+                    .text_size(px(12.))
+                    .text_color(c(p.muted))
+                    .child(t!("note.footer").to_string()),
+            )
     }
 }
 

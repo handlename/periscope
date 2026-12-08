@@ -1,0 +1,184 @@
+use gpui::{
+    AppContext, Context, DismissEvent, Entity, EventEmitter, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, Render, SharedString, Styled, Window, div, px,
+};
+use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::input::{Textarea, TextareaState};
+use gpui_component::{ActiveTheme, Disableable, Sizable, h_flex, v_flex};
+use periscope_core::pr::PrKey;
+use rust_i18n::t;
+
+use crate::app_state::{AppState, SubmitState};
+use crate::github::ReviewEvent;
+use crate::theme::{c, palette};
+
+/// The body and event of a review that carries the PR's drafts.
+pub struct ReviewForm {
+    state: Entity<AppState>,
+    key: PrKey,
+    pub body: Entity<TextareaState>,
+}
+
+impl EventEmitter<DismissEvent> for ReviewForm {}
+
+impl ReviewForm {
+    pub fn new(
+        state: Entity<AppState>,
+        key: PrKey,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        state.update(cx, |s, _| {
+            if s.submits.get(&key) != Some(&SubmitState::Sending) {
+                s.submits.remove(&key);
+            }
+        });
+        cx.observe(&state, |_, _, cx| cx.notify()).detach();
+        let body = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .rows(4)
+                .placeholder(t!("review.body_placeholder").to_string())
+        });
+        Self { state, key, body }
+    }
+
+    pub fn key(&self) -> &PrKey {
+        &self.key
+    }
+
+    pub fn submit(&mut self, event: ReviewEvent, cx: &mut Context<Self>) {
+        let body = self.body.read(cx).value().to_string();
+        let key = self.key.clone();
+        self.state
+            .update(cx, |s, cx| s.submit_review(key, event, body, cx));
+    }
+}
+
+impl Render for ReviewForm {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = palette(cx);
+        let state = self.state.read(cx);
+        let drafts = state.drafts.get(&self.key).map_or(0, Vec::len);
+        let outdated = state.outdated_drafts(&self.key);
+        let submit = state.submits.get(&self.key).cloned();
+        let sending = submit == Some(SubmitState::Sending);
+        // A sent form is closed and reopened for the next review, so the same body is not sent twice.
+        let disabled = sending || submit == Some(SubmitState::Sent) || !state.has_pat;
+        let draft_rows: Vec<_> = state
+            .drafts
+            .get(&self.key)
+            .into_iter()
+            .flatten()
+            .map(|d| {
+                let id = d.id;
+                let key = self.key.clone();
+                let app = self.state.clone();
+                h_flex()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_none()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .text_color(c(p.muted))
+                            .child(format!("{}:{}", d.comment.path, d.comment.line)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(d.comment.body.clone()),
+                    )
+                    .child(
+                        Button::new(SharedString::from(format!("form-remove-draft-{id}")))
+                            .ghost()
+                            .xsmall()
+                            .label(t!("draft.remove").to_string())
+                            .on_click(move |_, _, cx| {
+                                app.update(cx, |s, cx| s.remove_draft(&key, id, cx));
+                            }),
+                    )
+            })
+            .collect();
+        let event_button = |id: &'static str, label: String, event: ReviewEvent| {
+            Button::new(id)
+                .small()
+                .label(label)
+                .disabled(disabled)
+                .on_click(cx.listener(move |this, _, _, cx| this.submit(event, cx)))
+        };
+        let status = match &submit {
+            Some(SubmitState::Sending) => Some((t!("review.sending").to_string(), p.muted)),
+            Some(SubmitState::Failed(reason)) => Some((
+                format!("{}: {reason}", t!("review.failed")),
+                p.severity[0].0,
+            )),
+            Some(SubmitState::Sent) => Some((t!("review.sent").to_string(), p.ok)),
+            None if !state.has_pat => Some((t!("list.no_pat").to_string(), p.muted)),
+            None => None,
+        };
+        v_flex()
+            .id("review-form")
+            .debug_selector(|| "review-form".into())
+            .gap_2()
+            .px_4()
+            .py_3()
+            .border_b_1()
+            .border_color(c(p.line))
+            .bg(c(p.bg))
+            .text_size(px(12.5))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(c(p.fg))
+                            .child(t!("review.title").to_string()),
+                    )
+                    .child(
+                        div()
+                            .text_color(c(p.muted))
+                            .child(t!("review.drafts", n = drafts).to_string()),
+                    ),
+            )
+            .children((outdated > 0).then(|| {
+                div()
+                    .text_color(c(p.severity[1].0))
+                    .child(t!("review.outdated", n = outdated).to_string())
+            }))
+            .children(draft_rows)
+            .child(Textarea::new(&self.body).h(px(80.)))
+            .children(status.map(|(text, color)| div().text_color(c(color)).child(text)))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(event_button(
+                        "review-comment",
+                        t!("review.comment").to_string(),
+                        ReviewEvent::Comment,
+                    ))
+                    .child(
+                        event_button(
+                            "review-approve",
+                            t!("review.approve").to_string(),
+                            ReviewEvent::Approve,
+                        )
+                        .primary(),
+                    )
+                    .child(event_button(
+                        "review-request-changes",
+                        t!("review.request_changes").to_string(),
+                        ReviewEvent::RequestChanges,
+                    ))
+                    .child(div().flex_1())
+                    .child(
+                        Button::new("review-close")
+                            .ghost()
+                            .small()
+                            .label(t!("review.close").to_string())
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(DismissEvent))),
+                    ),
+            )
+    }
+}
