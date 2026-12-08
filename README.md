@@ -85,6 +85,8 @@ Every build is a new ad-hoc signature, so after an update macOS asks again wheth
 | ⌘\\ | Show or hide the PR pane |
 | ⌥⌘\\ | Show or hide the agent conversations pane |
 | ⌘Enter | Ask the question you typed |
+| ⌘H / ⌥⌘H | Hide periscope / hide the other apps |
+| ⌘M | Minimize the window |
 | ⌘Q | Quit |
 
 ### Command palette
@@ -120,11 +122,16 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope::OpenOnGitHub` | | |
 | `periscope::OpenReviewForm` | | |
 | `periscope::ToggleFileTree` | | |
+| `periscope::Hide` / `periscope::HideOthers` / `periscope::ShowAll` | `cmd-h` / `alt-cmd-h` / | |
+| `periscope::Minimize` / `periscope::Zoom` | `cmd-m` / | |
+| `periscope::OpenHelp` | | |
 | `periscope::Quit` | `cmd-q` | |
 
 `Panes` is the main window outside text fields; `Settings` is the settings screen. A binding without a context works everywhere.
 
 Changing the query or the poll interval in Settings also refreshes the list right away.
+
+The title bar shows the selected PR and has buttons for the command palette and Settings. The status bar at the bottom has the agent conversations pane toggle and the poll status on the left, and the PR pane toggle on the right. The menu bar has every command too, with its shortcut.
 
 Drag the dividers between the panes to resize them. Double-clicking a divider puts the pane beside it back at its default width: 260 pt for the PR list, 340 pt for the agent conversations pane and 600 pt for the PR pane. The note pane takes the rest.
 

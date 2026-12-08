@@ -21,6 +21,9 @@ use serde::Deserialize;
 pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
     (None, "cmd-q", "periscope::Quit"),
     (None, "cmd-k", "periscope::ToggleCommandPalette"),
+    (None, "cmd-h", "periscope::Hide"),
+    (None, "alt-cmd-h", "periscope::HideOthers"),
+    (None, "cmd-m", "periscope::Minimize"),
     (None, "cmd-,", "periscope::OpenSettings"),
     (None, "cmd-\\", "periscope::ToggleRightPane"),
     (None, "alt-cmd-\\", "periscope::ToggleAgentPane"),

@@ -1,5 +1,5 @@
 use gpui::{App, AppContext, Bounds, TaskExt, WindowBounds, WindowOptions, px, size};
-use gpui_component::Root;
+use gpui_component::{Root, TitleBar};
 
 use periscope::app_state::AppState;
 use periscope::env::Tools;
@@ -73,7 +73,7 @@ fn main() {
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     window_min_size: Some(size(px(900.), px(600.))),
-                    ..Default::default()
+                    ..TitleBar::window_options()
                 },
                 |window, cx| {
                     theme::apply(window, cx);

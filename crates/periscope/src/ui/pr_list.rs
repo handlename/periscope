@@ -6,7 +6,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement;
-use gpui_component::{ActiveTheme, Disableable, Sizable, h_flex, v_flex};
+use gpui_component::{ActiveTheme, Sizable, h_flex, v_flex};
 use periscope_core::note::Severity;
 use periscope_core::pr::{Age, CiState, PrKey, PrSummary, ReviewerState, age};
 use rust_i18n::t;
@@ -101,33 +101,6 @@ impl Render for PrListView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let state = self.state.read(cx);
-        let status = if state.polling {
-            t!("list.refreshing").to_string()
-        } else if let Some(t) = state.last_polled {
-            t!("list.updated", time = local_time(t)).to_string()
-        } else {
-            String::new()
-        };
-        let poll_status = h_flex()
-            .id("poll-status")
-            .debug_selector(|| "poll-status".into())
-            .px_3()
-            .pb_1()
-            .justify_between()
-            .text_xs()
-            .text_color(c(p.muted))
-            .child(div().child(status))
-            .child(
-                Button::new("refresh-list")
-                    .ghost()
-                    .xsmall()
-                    .label(t!("menu.refresh").to_string())
-                    .tooltip("⇧⌘R")
-                    .disabled(!state.has_pat)
-                    .on_click(
-                        cx.listener(|this, _, _, cx| this.state.update(cx, |s, cx| s.refresh(cx))),
-                    ),
-            );
         let mut list = v_flex().id("pr-list-rows").flex_1().overflow_y_scrollbar();
         if !state.has_pat {
             list = list.child(
@@ -251,7 +224,6 @@ impl Render for PrListView {
                     .p_2()
                     .child(Input::new(&self.search).small().cleanable(true)),
             )
-            .child(poll_status)
             .child(list)
     }
 }
@@ -325,7 +297,11 @@ impl PrListView {
         let entity = self.state.clone();
         let rereview_entity = self.state.clone();
         let rereview_key = key.clone();
-        let mut meta = h_flex().gap_2().text_size(px(11.)).text_color(c(p.muted));
+        let mut meta = h_flex()
+            .flex_wrap()
+            .gap_x_2()
+            .text_size(px(11.))
+            .text_color(c(p.muted));
         if let Some(a) = age(&pr.updated_at, now_secs()) {
             let stem = key.file_stem();
             let label = match a {
@@ -411,6 +387,8 @@ impl PrListView {
             })
             .child(
                 h_flex()
+                    .flex_wrap()
+                    .gap_x_2()
                     .justify_between()
                     .child(
                         h_flex()
