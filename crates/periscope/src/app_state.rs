@@ -964,14 +964,12 @@ mod tests {
         let bin = fake_editor(dir.path());
         let worktree = dir.path().join("wt $(touch pwned)");
         std::fs::create_dir(&worktree).unwrap();
-        launch_editor(r#"fake-editor --new "a b;c""#, &worktree, bin.as_os_str()).unwrap();
+        // The editor runs detached, so the test learns it finished from a FIFO:
+        // reading blocks until the editor opens it and ends when it exits.
         let args = dir.path().join("args");
-        for _ in 0..200 {
-            if std::fs::read_to_string(&args).is_ok_and(|s| s.lines().count() == 3) {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+        let fifo = std::ffi::CString::new(args.as_os_str().as_encoded_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        launch_editor(r#"fake-editor --new "a b;c""#, &worktree, bin.as_os_str()).unwrap();
         assert_eq!(
             std::fs::read_to_string(&args).unwrap(),
             format!("--new\na b;c\n{}\n", worktree.display())
