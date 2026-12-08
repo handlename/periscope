@@ -286,14 +286,22 @@ impl NotePane {
         state: &AppState,
         key: &PrKey,
         note: Option<&ReviewNote>,
-        p: &Palette,
+        p: &'static Palette,
         mono: &SharedString,
     ) -> impl IntoElement {
         let pr = state.selected_summary();
         let mut facts: Vec<(SharedString, String)> = Vec::new();
-        if let Some(pr) = pr {
-            facts.push((t!("facts.author").into(), pr.author.clone()));
-        }
+        let author = pr.map(|pr| {
+            h_flex()
+                .gap_1()
+                .child(
+                    div()
+                        .text_color(c(p.muted))
+                        .child(t!("facts.author").to_string()),
+                )
+                .child(crate::ui::avatar::avatar(&pr.author, false, 16., p))
+                .child(div().font_family(mono.clone()).child(pr.author.clone()))
+        });
         if let Some(PrBody::Loaded { meta, files }) = state.bodies.get(key) {
             facts.push((t!("facts.base").into(), meta.base_ref.clone()));
             let (add, del) = files
@@ -326,6 +334,7 @@ impl NotePane {
             .gap_y_1()
             .mt_2()
             .text_size(px(12.))
+            .children(author)
             .children(facts.into_iter().map(|(label, value)| {
                 h_flex()
                     .gap_1()

@@ -123,6 +123,9 @@ fn unix_secs(t: &str) -> Option<i64> {
 pub struct Reviewer {
     pub login: String,
     pub state: ReviewerState,
+    /// A team asked to review; `login` is its slug.
+    #[serde(default)]
+    pub team: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,6 +163,7 @@ pub fn reviewers(
         .map(|login| Reviewer {
             login: login.clone(),
             state: ReviewerState::Pending,
+            team: false,
         })
         .collect();
     for (login, state) in opinionated.iter().chain(latest) {
@@ -170,6 +174,7 @@ pub fn reviewers(
             out.push(Reviewer {
                 login: login.clone(),
                 state,
+                team: false,
             });
         }
     }

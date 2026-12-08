@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use periscope_core::diff::Side;
 use periscope_core::poll::FetchedList;
-use periscope_core::pr::{CiState, PrKey, PrSummary, reviewers};
+use periscope_core::pr::{CiState, PrKey, PrSummary, ReviewerState, reviewers};
 use periscope_core::prompt::{CommitInfo, FileChange, PrMeta, PrStatus, ThreadExcerpt};
 use periscope_core::thread::ReviewComment;
 use serde::Serialize;
@@ -669,17 +669,22 @@ fn pr_summary(node: &Value) -> Option<PrSummary> {
             .unwrap_or("ghost")
             .to_string(),
         updated_at: str_of(&node["updatedAt"]),
-        reviewers: reviewers(
-            node["author"]["login"].as_str().unwrap_or("ghost"),
-            &nodes(&node["reviewRequests"])
-                .filter_map(|n| {
-                    let r = &n["requestedReviewer"];
-                    r["login"].as_str().or(r["slug"].as_str()).map(String::from)
-                })
-                .collect::<Vec<_>>(),
-            &reviews(&node["latestOpinionatedReviews"]),
-            &reviews(&node["latestReviews"]),
-        ),
+        reviewers: {
+            let requested = || nodes(&node["reviewRequests"]).map(|n| &n["requestedReviewer"]);
+            let teams: Vec<&str> = requested().filter_map(|r| r["slug"].as_str()).collect();
+            let mut list = reviewers(
+                node["author"]["login"].as_str().unwrap_or("ghost"),
+                &requested()
+                    .filter_map(|r| r["login"].as_str().or(r["slug"].as_str()).map(String::from))
+                    .collect::<Vec<_>>(),
+                &reviews(&node["latestOpinionatedReviews"]),
+                &reviews(&node["latestReviews"]),
+            );
+            for r in &mut list {
+                r.team = r.state == ReviewerState::Pending && teams.contains(&r.login.as_str());
+            }
+            list
+        },
         ci: node["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"]
             .as_str()
             .and_then(CiState::from_rollup),
