@@ -20,8 +20,8 @@ use crate::claude::ClaudeCodeRunner;
 use crate::env::Tools;
 use crate::git::Git;
 use crate::github::{
-    API_URL, DraftComment, GitHubClient, IssueComment, PrSearch, Reaction, ReactionGroup,
-    ReactionTarget, Reactions, ReviewEvent,
+    API_URL, DraftComment, GitHubClient, GitHubError, IssueComment, PrSearch, Reaction,
+    ReactionGroup, ReactionTarget, Reactions, ReviewEvent,
 };
 use crate::poller::{JobOutcome, JobResult, Jobs, confirm_closed};
 use crate::store::Store;
@@ -101,6 +101,10 @@ pub struct AppState {
     pub threads: HashMap<PrKey, ThreadsBody>,
     /// The last failed reply or reaction per PR.
     pub thread_errors: HashMap<PrKey, String>,
+    /// PRs being fetched again by `refresh_pr`.
+    pub refreshing: HashSet<PrKey>,
+    /// Why the last `refresh_pr` of a PR failed.
+    pub refresh_errors: HashMap<PrKey, String>,
     pub drafts: HashMap<PrKey, Vec<Draft>>,
     pub submits: HashMap<PrKey, SubmitState>,
     next_draft_id: u64,
@@ -160,6 +164,8 @@ impl AppState {
             poll_task: None,
             polling: false,
             refresh_pending: false,
+            refreshing: HashSet::new(),
+            refresh_errors: HashMap::new(),
             last_polled: None,
             unlisted_total: None,
             job_task: None,
@@ -400,19 +406,7 @@ impl AppState {
         cx.spawn(async move |this, cx| {
             let fetch_key = key.clone();
             let body = cx
-                .background_spawn(async move {
-                    let detail = github.pr_detail(&fetch_key)?;
-                    let files = github.pr_files(&fetch_key)?;
-                    // A stack is extra; a failure to read it leaves the PR shown.
-                    let stack = github.pr_stack(&fetch_key).unwrap_or_default();
-                    Ok::<_, crate::github::GitHubError>((
-                        PrBody::Loaded {
-                            meta: Box::new(detail.meta),
-                            files,
-                        },
-                        stack,
-                    ))
-                })
+                .background_spawn(async move { fetch_body(&github, &fetch_key) })
                 .await;
             let body = match body {
                 Ok((body, stack)) => {
@@ -429,6 +423,44 @@ impl AppState {
         .detach();
     }
 
+    /// Fetches everything shown for the PR again, keeping what is on screen
+    /// until the new data arrives, and searches the list again for its checks
+    /// and reviewers. A refresh already in flight is not started twice.
+    pub fn refresh_pr(&mut self, key: PrKey, cx: &mut Context<Self>) {
+        let Some(github) = self.jobs.as_ref().map(|j| j.github.clone()) else {
+            return;
+        };
+        if !self.refreshing.insert(key.clone()) {
+            return;
+        }
+        self.refresh_errors.remove(&key);
+        self.refresh(cx);
+        cx.spawn(async move |this, cx| {
+            let fetch_key = key.clone();
+            let fetched = cx
+                .background_spawn(async move {
+                    let body = fetch_body(&github, &fetch_key)?;
+                    Ok::<_, GitHubError>((body, fetch_threads(&github, &fetch_key)?))
+                })
+                .await;
+            let _ = this.update(cx, |s, cx| {
+                s.refreshing.remove(&key);
+                match fetched {
+                    Ok(((body, stack), threads)) => {
+                        s.bodies.insert(key.clone(), body);
+                        s.stacks.insert(key.clone(), stack);
+                        s.threads.insert(key, threads);
+                    }
+                    Err(e) => {
+                        s.refresh_errors.insert(key, e.to_string());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub fn load_threads(&mut self, key: PrKey, cx: &mut Context<Self>) {
         let Some(github) = self.jobs.as_ref().map(|j| j.github.clone()) else {
             return;
@@ -439,15 +471,7 @@ impl AppState {
         cx.spawn(async move |this, cx| {
             let fetch_key = key.clone();
             let body = cx
-                .background_spawn(async move {
-                    Ok::<_, crate::github::GitHubError>(ThreadsBody::Loaded {
-                        review: build_threads(&github.review_comments(&fetch_key)?),
-                        resolved: github.resolved_threads(&fetch_key)?,
-                        issue: github.issue_comments(&fetch_key)?,
-                        // Only decoration: the comments show without them.
-                        reactions: github.reactions(&fetch_key).unwrap_or_default(),
-                    })
-                })
+                .background_spawn(async move { fetch_threads(&github, &fetch_key) })
                 .await
                 .unwrap_or_else(|e| ThreadsBody::Failed(e.to_string()));
             let _ = this.update(cx, |s, cx| {
@@ -1049,6 +1073,30 @@ pub fn launch_editor(
         .map_err(|e| format!("{program}: {e}"))?;
     std::thread::spawn(move || child.wait());
     Ok(())
+}
+
+fn fetch_body(github: &GitHubClient, key: &PrKey) -> Result<(PrBody, Vec<PrSummary>), GitHubError> {
+    let detail = github.pr_detail(key)?;
+    let files = github.pr_files(key)?;
+    // A stack is extra; a failure to read it leaves the PR shown.
+    let stack = github.pr_stack(key).unwrap_or_default();
+    Ok((
+        PrBody::Loaded {
+            meta: Box::new(detail.meta),
+            files,
+        },
+        stack,
+    ))
+}
+
+fn fetch_threads(github: &GitHubClient, key: &PrKey) -> Result<ThreadsBody, GitHubError> {
+    Ok(ThreadsBody::Loaded {
+        review: build_threads(&github.review_comments(key)?),
+        resolved: github.resolved_threads(key)?,
+        issue: github.issue_comments(key)?,
+        // Only decoration: the comments show without them.
+        reactions: github.reactions(key).unwrap_or_default(),
+    })
 }
 
 /// Flips the viewer's `reaction` in `reactions` and returns whether it was

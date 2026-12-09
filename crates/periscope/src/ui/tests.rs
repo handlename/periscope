@@ -25,7 +25,7 @@ use crate::poller::Jobs;
 use crate::store::Store;
 use crate::ui::pr_pane::PrTab;
 use crate::ui::question::{QuestionStatus, question_status};
-use crate::ui::root::{RefreshList, RootView, ShowComments, ShowDiff};
+use crate::ui::root::{RefreshList, RefreshPr, RootView, ShowComments, ShowDiff};
 
 const NOTE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -2049,4 +2049,66 @@ fn emoji_are_completed_after_a_colon(cx: &mut TestAppContext) {
     cx.simulate_click(tada.center(), Modifiers::default());
     cx.run_until_parked();
     assert!(text(cx).ends_with(":sm\n🎉"), "{:?}", text(cx));
+}
+
+#[gpui::test]
+fn the_open_pr_is_fetched_again(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let _threads = thread_mocks(&mut server);
+    let detail = server
+        .mock("GET", "/repos/acme/app/pulls/1")
+        .with_body(format!(
+            r#"{{"state":"open","title":"t","body":"Fresh description","head":{{"sha":"{:040}"}}}}"#,
+            2
+        ))
+        .expect(1)
+        .create();
+    let files = server
+        .mock("GET", "/repos/acme/app/pulls/1/files")
+        .match_query(mockito::Matcher::Any)
+        .with_body(
+            serde_json::json!([{ "filename": "src/new.rs", "status": "added",
+                "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+fn new() {}" }])
+            .to_string(),
+        )
+        .create();
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let body = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| match &state.read(cx).bodies[&key(1)] {
+            PrBody::Loaded { meta, files } => (meta.body.clone(), files.len()),
+            other => panic!("{other:?}"),
+        })
+    };
+    let before = body(cx);
+    assert_ne!(before.0, "Fresh description");
+
+    // A second request while the first is out starts nothing.
+    cx.update(|_, cx| {
+        state.update(cx, |s, cx| {
+            s.refresh_pr(key(1), cx);
+            s.refresh_pr(key(1), cx);
+        })
+    });
+    assert!(cx.update(|_, cx| state.read(cx).refreshing.contains(&key(1))));
+    cx.run_until_parked();
+    detail.assert();
+    files.assert();
+    assert_eq!(body(cx), ("Fresh description".to_string(), 1));
+    assert!(!cx.update(|_, cx| state.read(cx).refreshing.contains(&key(1))));
+    assert!(bounds(cx, "refresh-error".into()).is_none());
+
+    // A failure says so and keeps what is shown.
+    detail.remove();
+    let _failing = server
+        .mock("GET", "/repos/acme/app/pulls/1")
+        .with_status(500)
+        .with_body("{}")
+        .create();
+    cx.dispatch_action(RefreshPr);
+    cx.run_until_parked();
+    assert!(bounds(cx, "refresh-error".into()).is_some());
+    assert_eq!(body(cx), ("Fresh description".to_string(), 1));
 }

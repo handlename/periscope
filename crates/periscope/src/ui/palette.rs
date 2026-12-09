@@ -72,6 +72,7 @@ pub fn commands() -> Vec<(String, Box<dyn Action>)> {
         (t!("cmd.next_pr").into(), Box::new(SelectNextPr)),
         (t!("cmd.review").into(), Box::new(Rereview)),
         (t!("cmd.refresh").into(), Box::new(RefreshList)),
+        (t!("cmd.refresh_pr").into(), Box::new(RefreshPr)),
         (t!("cmd.open_editor").into(), Box::new(OpenInEditor)),
         (t!("cmd.open_line").into(), Box::new(OpenLineInEditor)),
         (t!("cmd.find").into(), Box::new(FindInPane)),

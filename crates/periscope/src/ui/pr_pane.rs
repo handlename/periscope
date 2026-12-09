@@ -18,7 +18,7 @@ use gpui_component::input::{
 use gpui_component::link::Link;
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::tab::{Tab, TabBar};
-use gpui_component::{ActiveTheme, Icon, Selectable, Sizable, h_flex, v_flex};
+use gpui_component::{ActiveTheme, Disableable, Icon, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::diff::Side;
 use periscope_core::emoji::Completion;
 use periscope_core::find::DiffMatch;
@@ -905,6 +905,8 @@ impl Render for PrPane {
         let drafts = state.drafts.get(&key).map_or(0, Vec::len);
         let state_editor_error = state.editor_error.clone();
         let comment_error = state.comment_errors.get(&key).cloned();
+        let refreshing = state.refreshing.contains(&key);
+        let refresh_error = state.refresh_errors.get(&key).cloned();
         let url = format!(
             "https://github.com/{}/pull/{}",
             key.repo_full_name(),
@@ -952,6 +954,26 @@ impl Render for PrPane {
                     .text_color(c(p.muted))
                     .child(div().font_family(mono.clone()).child(key.to_string()))
                     .child(
+                        Button::new("refresh-pr")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::RefreshCw)
+                            .loading(refreshing)
+                            .disabled(refreshing || !has_pat)
+                            .tooltip_with_action(
+                                t!("pr.refresh").to_string(),
+                                &crate::ui::root::RefreshPr,
+                                None,
+                            )
+                            .on_click({
+                                let state = self.state.clone();
+                                let key = key.clone();
+                                move |_, _, cx| {
+                                    state.update(cx, |s, cx| s.refresh_pr(key.clone(), cx))
+                                }
+                            }),
+                    )
+                    .child(
                         Link::new("open-github")
                             .href(url)
                             .child(t!("pr.open_github").to_string()),
@@ -969,6 +991,14 @@ impl Render for PrPane {
                     )
                     .when_some(state_editor_error.clone(), |el, e| {
                         el.child(div().text_color(c(p.severity[0].0)).child(e))
+                    })
+                    .when_some(refresh_error, |el, e| {
+                        el.child(
+                            div()
+                                .debug_selector(|| "refresh-error".into())
+                                .text_color(c(p.severity[0].0))
+                                .child(t!("pr.refresh_failed", reason = e).to_string()),
+                        )
                     })
                     .when_some(comment_error, |el, e| {
                         el.child(
