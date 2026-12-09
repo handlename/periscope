@@ -73,6 +73,19 @@ pub fn commands() -> Vec<(String, Box<dyn Action>)> {
         (t!("cmd.review").into(), Box::new(Rereview)),
         (t!("cmd.refresh").into(), Box::new(RefreshList)),
         (t!("cmd.refresh_pr").into(), Box::new(RefreshPr)),
+        (t!("cmd.group_by_topic").into(), Box::new(GroupByTopic)),
+        (
+            t!("cmd.group_by_repository").into(),
+            Box::new(GroupByRepository),
+        ),
+        (
+            t!("cmd.group_by_created_oldest").into(),
+            Box::new(GroupByCreatedOldest),
+        ),
+        (
+            t!("cmd.group_by_created_newest").into(),
+            Box::new(GroupByCreatedNewest),
+        ),
         (t!("cmd.open_editor").into(), Box::new(OpenInEditor)),
         (t!("cmd.open_line").into(), Box::new(OpenLineInEditor)),
         (t!("cmd.find").into(), Box::new(FindInPane)),

@@ -34,6 +34,12 @@ job:
   done: Done
   not_reviewed: Not reviewed
 list:
+  group_by: "Group by"
+  grouping:
+    topic: Topic
+    repository: Repository
+    created_oldest: Created, oldest first
+    created_newest: Created, newest first
   stacked: In a stack with other PRs
   unread: New activity since you last opened it
   updated_on: "Updated %{time}"
@@ -233,6 +239,10 @@ ci:
   failed: CI failed
   running: CI running
 cmd:
+  group_by_topic: "PR list: Group by topic"
+  group_by_repository: "PR list: Group by repository"
+  group_by_created_oldest: "PR list: Group by creation date, oldest first"
+  group_by_created_newest: "PR list: Group by creation date, newest first"
   add_review_comment: "Draft: Add to the review"
   add_single_comment: "Draft: Post as a single comment"
   draft_preview: "Draft: Switch between writing and preview"

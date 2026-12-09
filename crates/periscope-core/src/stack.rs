@@ -92,6 +92,7 @@ mod tests {
             title: String::new(),
             author: String::new(),
             updated_at: String::new(),
+            created_at: String::new(),
             reviewers: vec![],
             ci: None,
             is_draft: false,

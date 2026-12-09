@@ -3,10 +3,12 @@ use gpui::{
     SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::menu::DropdownMenu;
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{ActiveTheme, Icon, Sizable, h_flex, v_flex};
 use periscope_core::note::Severity;
 use periscope_core::pr::{Age, CiState, PrKey, PrSummary, ReviewerState, age};
+use periscope_core::settings::PrGrouping;
 use periscope_core::stack::order_by_stack;
 use rust_i18n::t;
 use std::time::SystemTime;
@@ -14,7 +16,9 @@ use std::time::SystemTime;
 use crate::app_state::{AppState, ReviewDisplay};
 use crate::icons::IconName;
 use crate::theme::{Palette, c, palette, severity_colors};
-use crate::ui::root::OpenSettings;
+use crate::ui::root::{
+    GroupByCreatedNewest, GroupByCreatedOldest, GroupByRepository, GroupByTopic, OpenSettings,
+};
 
 pub struct PrListView {
     state: Entity<AppState>,
@@ -79,32 +83,105 @@ pub fn local_time(t: SystemTime) -> String {
 /// A listed PR and its depth in its stack.
 pub type ListItem<'a> = (&'a PrSummary, Option<usize>);
 
-/// The listed PRs, grouped by the note's `group` in name order,
-/// each with its depth when it is in a stack. PRs without a note go to the
-/// "Other" group, listed last. A stack stays together, in the group of its
-/// first PR in the list.
-pub fn grouped(state: &AppState) -> Vec<(Option<&str>, Vec<ListItem<'_>>)> {
+/// The listed PRs in groups as the settings ask, each with its depth when it
+/// is in a stack: by the note's `group` or by repository, in name order, or
+/// by the local day the PR was created, in time order. PRs with no group
+/// (no note, or no creation time) go to the "Other" group, listed last. A
+/// stack stays together, in the group of its first PR in the list, and is
+/// ordered by that PR's creation time.
+pub fn grouped(state: &AppState) -> Vec<(Option<String>, Vec<ListItem<'_>>)> {
     let prs: Vec<&PrSummary> = state.prs.iter().collect();
-    let mut groups: Vec<(Option<&str>, Vec<ListItem>)> = Vec::new();
-    for unit in order_by_stack(&prs, &state.stack_pool()) {
-        let group = state
-            .records
-            .get(&unit[0].0.key)
-            .and_then(|r| r.note.as_ref())
-            .map(|n| n.group.as_str())
-            .filter(|g| !g.is_empty());
+    let by = state.settings.pr_grouping;
+    let mut units = order_by_stack(&prs, &state.stack_pool());
+    match by {
+        PrGrouping::CreatedOldest => {
+            units.sort_by(|a, b| a[0].0.created_at.cmp(&b[0].0.created_at))
+        }
+        PrGrouping::CreatedNewest => {
+            units.sort_by(|a, b| b[0].0.created_at.cmp(&a[0].0.created_at))
+        }
+        PrGrouping::Topic | PrGrouping::Repository => {}
+    }
+    let mut groups: Vec<(Option<String>, Vec<ListItem>)> = Vec::new();
+    for unit in units {
+        let first = unit[0].0;
+        let group = match by {
+            PrGrouping::Topic => state
+                .records
+                .get(&first.key)
+                .and_then(|r| r.note.as_ref())
+                .map(|n| n.group.clone())
+                .filter(|g| !g.is_empty()),
+            PrGrouping::Repository => Some(format!("{}/{}", first.key.owner, first.key.repo)),
+            PrGrouping::CreatedOldest | PrGrouping::CreatedNewest => Some(&first.created_at)
+                .filter(|t| !t.is_empty())
+                .map(|t| github_time(t).chars().take(10).collect()),
+        };
         match groups.iter_mut().find(|(g, _)| *g == group) {
             Some((_, prs)) => prs.extend(unit),
             None => groups.push((group, unit)),
         }
     }
-    groups.sort_by(|a, b| match (a.0, b.0) {
-        (None, None) => std::cmp::Ordering::Equal,
-        (None, _) => std::cmp::Ordering::Greater,
-        (_, None) => std::cmp::Ordering::Less,
-        (Some(x), Some(y)) => x.cmp(y),
-    });
+    match by {
+        PrGrouping::Topic | PrGrouping::Repository => {
+            groups.sort_by(|a, b| (a.0.is_none(), &a.0).cmp(&(b.0.is_none(), &b.0)))
+        }
+        PrGrouping::CreatedOldest | PrGrouping::CreatedNewest => {
+            groups.sort_by_key(|(g, _)| g.is_none())
+        }
+    }
     groups
+}
+
+pub const GROUPINGS: [PrGrouping; 4] = [
+    PrGrouping::Topic,
+    PrGrouping::Repository,
+    PrGrouping::CreatedOldest,
+    PrGrouping::CreatedNewest,
+];
+
+pub fn grouping_name(g: PrGrouping) -> String {
+    match g {
+        PrGrouping::Topic => t!("list.grouping.topic"),
+        PrGrouping::Repository => t!("list.grouping.repository"),
+        PrGrouping::CreatedOldest => t!("list.grouping.created_oldest"),
+        PrGrouping::CreatedNewest => t!("list.grouping.created_newest"),
+    }
+    .to_string()
+}
+
+pub fn grouping_action(g: PrGrouping) -> Box<dyn gpui::Action> {
+    match g {
+        PrGrouping::Topic => Box::new(GroupByTopic),
+        PrGrouping::Repository => Box::new(GroupByRepository),
+        PrGrouping::CreatedOldest => Box::new(GroupByCreatedOldest),
+        PrGrouping::CreatedNewest => Box::new(GroupByCreatedNewest),
+    }
+}
+
+/// The control above the list that picks how it is grouped.
+fn grouping_menu(by: PrGrouping, p: &Palette) -> impl IntoElement + use<> {
+    h_flex()
+        .px_3()
+        .pt_2()
+        .gap_1()
+        .text_size(px(11.))
+        .text_color(c(p.muted))
+        .child(t!("list.group_by").to_string())
+        .child(
+            div().debug_selector(|| "pr-grouping".into()).child(
+                Button::new("pr-grouping")
+                    .ghost()
+                    .xsmall()
+                    .label(grouping_name(by))
+                    .icon(IconName::ChevronDown)
+                    .dropdown_menu(move |menu, _, _| {
+                        GROUPINGS.iter().fold(menu, |menu, g| {
+                            menu.menu_with_check(grouping_name(*g), *g == by, grouping_action(*g))
+                        })
+                    }),
+            ),
+        )
 }
 
 impl Render for PrListView {
@@ -209,9 +286,7 @@ impl Render for PrListView {
             );
         }
         for (group, prs) in grouped(state) {
-            let name = group
-                .map(str::to_string)
-                .unwrap_or_else(|| t!("list.other_group").to_string());
+            let name = group.unwrap_or_else(|| t!("list.other_group").to_string());
             list = list.child(
                 div()
                     .px_3()
@@ -226,7 +301,11 @@ impl Render for PrListView {
                 list = list.child(self.row(pr, depth, cx));
             }
         }
-        v_flex().size_full().bg(c(p.bg)).child(list)
+        v_flex()
+            .size_full()
+            .bg(c(p.bg))
+            .child(grouping_menu(state.settings.pr_grouping, p))
+            .child(list)
     }
 }
 

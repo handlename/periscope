@@ -14,7 +14,7 @@ use periscope_core::note::{ReviewNote, Severity, parse_note};
 use periscope_core::pr::{PrKey, PrSummary};
 use periscope_core::prompt::{FileChange, PrMeta};
 use periscope_core::record::PrRecord;
-use periscope_core::settings::Settings;
+use periscope_core::settings::{PrGrouping, Settings};
 
 use crate::app_state::{AppState, PrBody, ReplyTarget, ReviewDisplay, SubmitState, ThreadsBody};
 use crate::claude::ClaudeCodeRunner;
@@ -25,7 +25,10 @@ use crate::poller::Jobs;
 use crate::store::Store;
 use crate::ui::pr_pane::PrTab;
 use crate::ui::question::{LogOwner, QuestionStatus, question_status};
-use crate::ui::root::{RefreshList, RefreshPr, RootView, ShowComments, ShowDiff};
+use crate::ui::root::{
+    GroupByCreatedNewest, GroupByCreatedOldest, GroupByRepository, RefreshList, RefreshPr,
+    RootView, ShowComments, ShowDiff,
+};
 
 const NOTE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -73,6 +76,7 @@ fn state() -> AppState {
             title: format!("PR number {n}"),
             author: "octocat".into(),
             updated_at: "2026-12-08T00:00:00Z".into(),
+            created_at: String::new(),
             reviewers: vec![],
             ci: None,
             is_draft: false,
@@ -973,6 +977,7 @@ fn auto_reviews_are_capped_and_rest_start_by_hand(cx: &mut TestAppContext) {
             title: format!("PR number {n}"),
             author: "octocat".into(),
             updated_at: format!("2026-12-0{n}T00:00:00Z"),
+            created_at: String::new(),
             reviewers: vec![],
             ci: None,
             is_draft: false,
@@ -1023,6 +1028,7 @@ fn with_unreviewed(mut s: AppState, n: u64) -> AppState {
         title: format!("PR number {n}"),
         author: "octocat".into(),
         updated_at: "2026-12-08T00:00:00Z".into(),
+        created_at: String::new(),
         reviewers: vec![],
         ci: None,
         is_draft: false,
@@ -2283,5 +2289,71 @@ fn a_thread_in_the_comments_tab_jumps_to_its_lines(cx: &mut TestAppContext) {
     assert!(
         bounds(cx, "inline-thread-41-resolved".into()).is_some(),
         "the resolved thread is unfolded"
+    );
+}
+
+#[gpui::test]
+fn the_pr_list_is_grouped_as_chosen(cx: &mut TestAppContext) {
+    let mut s = state();
+    s.prs[0].created_at = "2026-12-03T00:00:00Z".into();
+    s.prs[1].created_at = "2026-12-01T00:00:00Z".into();
+    let mut other = s.prs[0].clone();
+    other.key = PrKey::new("acme", "api", 3);
+    other.created_at = "2026-12-02T00:00:00Z".into();
+    s.prs.push(other);
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    let groups = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            crate::ui::pr_list::grouped(state.read(cx))
+                .into_iter()
+                .map(|(g, prs)| {
+                    let numbers: Vec<u64> = prs.iter().map(|(p, _)| p.key.number).collect();
+                    (g.unwrap_or_default(), numbers)
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+    let group = |name: &str, numbers: &[u64]| (name.to_string(), numbers.to_vec());
+    assert!(bounds(cx, "pr-grouping".into()).is_some());
+    assert_eq!(
+        groups(cx),
+        vec![
+            group("Docs", &[2]),
+            group("Performance", &[1]),
+            group("", &[3])
+        ]
+    );
+
+    cx.dispatch_action(GroupByRepository);
+    cx.run_until_parked();
+    assert_eq!(
+        groups(cx),
+        vec![group("acme/api", &[3]), group("acme/app", &[1, 2])]
+    );
+    let saved = cx.update(|_, cx| state.read(cx).store.load_settings().unwrap());
+    assert_eq!(saved.pr_grouping, PrGrouping::Repository);
+
+    // Each day in the local time zone; the test's zone may move a PR a day.
+    let day = |t: &str| crate::ui::pr_list::github_time(t)[..10].to_string();
+    cx.dispatch_action(GroupByCreatedOldest);
+    cx.run_until_parked();
+    let oldest = groups(cx);
+    assert_eq!(
+        oldest
+            .iter()
+            .flat_map(|(_, n)| n.clone())
+            .collect::<Vec<_>>(),
+        vec![2, 3, 1]
+    );
+    assert_eq!(oldest[0].0, day("2026-12-01T00:00:00Z"));
+    cx.dispatch_action(GroupByCreatedNewest);
+    cx.run_until_parked();
+    assert_eq!(
+        groups(cx)
+            .iter()
+            .flat_map(|(_, n)| n.clone())
+            .collect::<Vec<_>>(),
+        vec![1, 3, 2]
     );
 }

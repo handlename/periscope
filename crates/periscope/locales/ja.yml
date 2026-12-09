@@ -34,6 +34,12 @@ job:
   done: 完了
   not_reviewed: 未レビュー
 list:
+  group_by: "まとめ方"
+  grouping:
+    topic: トピック
+    repository: リポジトリ
+    created_oldest: 作成日 (古い順)
+    created_newest: 作成日 (新しい順)
   stacked: 他の PR とスタックになっています
   unread: 前回開いてから更新があります
   updated_on: "%{time} に更新"
@@ -233,6 +239,10 @@ ci:
   failed: CI 失敗
   running: CI 実行中
 cmd:
+  group_by_topic: "PR 一覧: トピック別にまとめる"
+  group_by_repository: "PR 一覧: リポジトリ別にまとめる"
+  group_by_created_oldest: "PR 一覧: 作成日別にまとめる (古い順)"
+  group_by_created_newest: "PR 一覧: 作成日別にまとめる (新しい順)"
   add_review_comment: "下書き: レビューに追加"
   add_single_comment: "下書き: 単発コメントとして送信"
   draft_preview: "下書き: 編集とプレビューを切り替える"
