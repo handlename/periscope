@@ -2477,3 +2477,33 @@ fn a_thread_in_the_diff_is_replied_to(cx: &mut TestAppContext) {
     reply.assert();
     assert!(bounds(cx, "reply-box".into()).is_none());
 }
+
+#[gpui::test]
+fn mermaid_blocks_are_drawn(cx: &mut TestAppContext) {
+    let mut s = state();
+    let note = s.records.get_mut(&key(1)).unwrap().note.as_mut().unwrap();
+    note.summary = "Flow:\n\n```mermaid\nflowchart LR\n  A[Write] --> B[Review]\n```\n\nBroken:\n\n```mermaid\nflowchart LR\n  A -->\n```\n".into();
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let id = "note-summary-1";
+    let drawn = bounds(cx, format!("mermaid-{id}")).expect("drawn");
+    assert!(drawn.size.height > px(40.), "{drawn:?}");
+    assert!(bounds(cx, "mermaid-error-note-summary-3".into()).is_some());
+
+    let toggle = bounds(cx, format!("mermaid-toggle-{id}")).unwrap();
+    cx.simulate_click(toggle.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(
+        bounds(cx, format!("mermaid-{id}")).is_none(),
+        "source shown"
+    );
+    let toggle = bounds(cx, format!("mermaid-toggle-{id}")).unwrap();
+    cx.simulate_click(toggle.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(
+        bounds(cx, format!("mermaid-{id}")).is_some(),
+        "diagram again"
+    );
+}

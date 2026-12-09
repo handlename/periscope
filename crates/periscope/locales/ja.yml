@@ -288,3 +288,7 @@ reaction:
   heart: ハート
   rocket: ロケット
   eyes: 注目
+mermaid:
+  show_source: ソース
+  show_diagram: 図
+  failed: "図を描けませんでした: %{reason}"

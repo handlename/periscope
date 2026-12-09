@@ -33,7 +33,7 @@ pub fn render(
 ) -> AnyElement {
     let blocks = split_details(text);
     if let [Block::Markdown(text)] = blocks.as_slice() {
-        return md(id.to_string(), text.clone()).into_any_element();
+        return super::mermaid::render(id, text, md);
     }
     v_flex()
         .gap_2()
@@ -55,7 +55,7 @@ fn render_blocks(
         .map(|(i, block)| {
             let id = format!("{id}-{i}");
             match block {
-                Block::Markdown(text) => md(id, text.clone()).into_any_element(),
+                Block::Markdown(text) => super::mermaid::render(&id, text, md),
                 Block::Details {
                     summary,
                     open,
