@@ -27,6 +27,7 @@ job:
   done: 完了
   not_reviewed: 未レビュー
 list:
+  stacked: 他の PR とスタックになっています
   unread: 前回開いてから更新があります
   updated_on: "%{time} (UTC) に更新"
   age:
@@ -109,8 +110,8 @@ pr:
   details: 詳細
   open_editor: エディタで開く
   comments: コメント
-  stacked_on: "この PR の土台:"
-  stacked_above: "この PR の上に積まれている:"
+  stack: スタック
+  stack_not_listed: 一覧にない PR
   description: 説明
   diff: 差分
   open_github: GitHub で開く

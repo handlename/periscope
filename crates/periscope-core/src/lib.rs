@@ -13,5 +13,6 @@ pub mod queue;
 pub mod record;
 pub mod session_log;
 pub mod settings;
+pub mod stack;
 pub mod thread;
 pub mod usage;

@@ -20,7 +20,7 @@ use crate::claude::ClaudeCodeRunner;
 use crate::env::Tools;
 use crate::git::Git;
 use crate::github::{
-    API_URL, DraftComment, GitHubClient, IssueComment, PrSearch, PrStack, Reaction, ReactionTarget,
+    API_URL, DraftComment, GitHubClient, IssueComment, PrSearch, Reaction, ReactionTarget,
     ReviewEvent,
 };
 use crate::poller::{JobOutcome, JobResult, Jobs, confirm_closed};
@@ -89,10 +89,8 @@ pub struct AppState {
     pub keymap_errors: Vec<String>,
     /// The plan usage Claude Code reported last.
     pub quota: Quota,
-    /// Stacks of the PRs whose body was loaded.
-    pub stacks: HashMap<PrKey, PrStack>,
-    /// PRs opened from a stack that the query does not list.
-    pub opened: Vec<PrSummary>,
+    /// The open PRs of the stack of each PR whose body was loaded.
+    pub stacks: HashMap<PrKey, Vec<PrSummary>>,
     /// Why the last clone path picked from a PR could not be used.
     pub clone_error: Option<String>,
     pub tools: Tools,
@@ -146,7 +144,6 @@ impl AppState {
             quota: store.load_quota(),
             clone_error: None,
             stacks: HashMap::new(),
-            opened: Vec::new(),
             tools,
             has_pat: jobs.is_some(),
             threads: HashMap::new(),
@@ -514,17 +511,19 @@ impl AppState {
         self.summary(self.selected.as_ref()?)
     }
 
-    /// A listed PR, or one opened from a stack.
     pub fn summary(&self, key: &PrKey) -> Option<&PrSummary> {
-        self.prs.iter().chain(&self.opened).find(|p| &p.key == key)
+        self.prs.iter().find(|p| &p.key == key)
     }
 
-    /// Selects `pr`, keeping it at hand when the query does not list it.
-    pub fn open_pr(&mut self, pr: PrSummary, cx: &mut Context<Self>) {
-        if self.summary(&pr.key).is_none() {
-            self.opened.push(pr.clone());
+    /// The listed PRs and the members of the stacks read so far.
+    pub fn stack_pool(&self) -> Vec<PrSummary> {
+        let mut pool = self.prs.clone();
+        for pr in self.stacks.values().flatten() {
+            if pool.iter().all(|p| p.key != pr.key) {
+                pool.push(pr.clone());
+            }
         }
-        self.select(pr.key, cx);
+        pool
     }
 
     /// The newest Claude Code session log of `key`.

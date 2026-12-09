@@ -74,6 +74,9 @@ mod tests {
             reviewers: vec![],
             ci: None,
             is_draft: false,
+            base_ref: String::new(),
+            head_ref: String::new(),
+            cross_repo: false,
         }
     }
 

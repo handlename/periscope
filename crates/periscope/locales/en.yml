@@ -27,6 +27,7 @@ job:
   done: Done
   not_reviewed: Not reviewed
 list:
+  stacked: In a stack with other PRs
   unread: New activity since you last opened it
   updated_on: "Updated %{time} (UTC)"
   age:
@@ -109,8 +110,8 @@ pr:
   details: Details
   open_editor: Open in editor
   comments: Comments
-  stacked_on: "Stacked on"
-  stacked_above: "Stacked on this:"
+  stack: Stack
+  stack_not_listed: not in the list
   description: Description
   diff: Diff
   open_github: Open on GitHub
