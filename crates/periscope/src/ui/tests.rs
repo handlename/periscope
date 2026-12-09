@@ -1135,20 +1135,36 @@ fn session_log_is_shown_and_followed(cx: &mut TestAppContext) {
     let state = cx.update(|_, cx| root.read(cx).state.clone());
     cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
     cx.run_until_parked();
-    assert!(bounds(cx, "session-log".into()).is_some());
-    cx.update(|_, cx| note.update(cx, |n, cx| n.set_log_shown(true, cx)));
-    cx.run_until_parked();
+    assert!(bounds(cx, "session-log-last".into()).is_some());
+    assert!(
+        bounds(cx, "session-log-entries".into()).is_none(),
+        "one line"
+    );
     let texts = |cx: &mut VisualTestContext| {
         cx.update(|_, cx| {
             note.read(cx)
                 .log
                 .iter()
-                .flatten()
                 .map(|e| e.text.clone())
                 .collect::<Vec<_>>()
         })
     };
     assert_eq!(texts(cx), vec!["Read src/lib.rs"]);
+
+    // The log line and the input sit at the bottom, the log right above the input.
+    let pane = bounds(cx, "agent-pane".into()).unwrap();
+    let line = bounds(cx, "session-log-last".into()).unwrap();
+    let input = bounds(cx, "question-input".into()).unwrap();
+    assert!(line.bottom() <= input.top());
+    assert!(pane.bottom() - input.bottom() < px(80.));
+
+    let center = line.center();
+    cx.simulate_click(center, Modifiers::default());
+    cx.run_until_parked();
+    assert!(
+        bounds(cx, "session-log-entries".into()).is_some(),
+        "expanded"
+    );
 
     let mut more = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
     std::io::Write::write_all(

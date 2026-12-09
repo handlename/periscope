@@ -2,9 +2,8 @@ use gpui::{
     AnyElement, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement,
     ParentElement, Render, SharedString, Styled, Subscription, Window, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::input::{InputEvent, Textarea, TextareaState};
-use gpui_component::{Sizable, h_flex, v_flex};
+use gpui_component::input::{InputEvent, TextareaState};
+use gpui_component::v_flex;
 use periscope_core::pr::PrKey;
 use periscope_core::record::Question;
 use rust_i18n::t;
@@ -113,26 +112,6 @@ impl Render for QuestionBox {
                 .child(t!("question.title").to_string().to_uppercase()),
         )
         .children(items)
-        .child(
-            div()
-                .id("question-input")
-                .debug_selector(|| "question-input".into())
-                .child(Textarea::new(&self.input).h(px(72.))),
-        )
-        .child(
-            h_flex()
-                .justify_between()
-                .text_size(px(11.5))
-                .text_color(c(p.muted))
-                .child(t!("question.hint").to_string())
-                .child(
-                    Button::new("ask")
-                        .primary()
-                        .small()
-                        .label(t!("question.ask").to_string())
-                        .on_click(cx.listener(|this, _, window, cx| this.ask(window, cx))),
-                ),
-        )
     }
 }
 
