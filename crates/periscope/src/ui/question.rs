@@ -141,7 +141,7 @@ fn question_view(
     let id = format!("question-{}-{}", key.file_stem(), q.id);
     let answer = match status {
         QuestionStatus::Answered(md) => {
-            super::markdown(format!("{id}-answer"), md).into_any_element()
+            super::markdown(super::find::Pane::Agent, format!("{id}-answer"), md).into_any_element()
         }
         QuestionStatus::Failed(reason) => div()
             .text_color(c(p.severity[0].0))

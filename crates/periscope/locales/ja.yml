@@ -13,6 +13,12 @@ diagram:
 diff:
   open_line: この行をエディタで開く
   no_patch: 差分なし
+find:
+  placeholder: このペインを検索
+  none: 見つかりません
+  next: 次の一致 (Enter)
+  previous: 前の一致 (Shift-Enter)
+  close: 閉じる (Escape)
 facts:
   files: ファイル
   author: 作成者
@@ -40,7 +46,6 @@ list:
   truncated: "%{total} 件中 %{shown} 件を表示しています。GitHub の検索結果は最大 1,000 件です。残りを見るにはクエリを絞り込んでください。"
   refreshing: 一覧を取得中…
   updated: "%{time} に更新"
-  search: PR を検索
   no_pat: 巡回を始めるには設定で Personal access token を入力してください。
   no_query: PR を一覧するには設定で検索クエリを入力してください。
   other_group: その他
@@ -215,6 +220,9 @@ ci:
   failed: CI 失敗
   running: CI 実行中
 cmd:
+  find: "ペイン: 検索"
+  find_next: "ペイン: 次を検索"
+  find_previous: "ペイン: 前を検索"
   settings: "periscope: 設定を開く"
   prev_pr: "PR 一覧: 前の PR を選ぶ"
   next_pr: "PR 一覧: 次の PR を選ぶ"

@@ -1,10 +1,8 @@
-use gpui::AppContext;
 use gpui::{
     App, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
     SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{ActiveTheme, Icon, Sizable, h_flex, v_flex};
 use periscope_core::note::Severity;
@@ -20,27 +18,14 @@ use crate::ui::root::OpenSettings;
 
 pub struct PrListView {
     state: Entity<AppState>,
-    search: Entity<InputState>,
-    query: SharedString,
     _subscriptions: Vec<Subscription>,
 }
 
 impl PrListView {
-    pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(t!("list.search")));
-        let subscriptions = vec![
-            cx.observe(&state, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&search, window, |this, input, event, _, cx| {
-                if let InputEvent::Change = event {
-                    this.query = input.read(cx).value();
-                    cx.notify();
-                }
-            }),
-        ];
+    pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
+        let subscriptions = vec![cx.observe(&state, |_, _, cx| cx.notify())];
         Self {
             state,
-            search,
-            query: SharedString::default(),
             _subscriptions: subscriptions,
         }
     }
@@ -94,24 +79,14 @@ pub fn local_time(t: SystemTime) -> String {
 /// A listed PR and its depth in its stack.
 pub type ListItem<'a> = (&'a PrSummary, Option<usize>);
 
-/// The PRs that match the search, grouped by the note's `group` in name order,
+/// The listed PRs, grouped by the note's `group` in name order,
 /// each with its depth when it is in a stack. PRs without a note go to the
 /// "Other" group, listed last. A stack stays together, in the group of its
-/// first PR in the search order.
-pub fn grouped<'a>(state: &'a AppState, query: &str) -> Vec<(Option<&'a str>, Vec<ListItem<'a>>)> {
-    let query = query.to_lowercase();
-    let matches: Vec<&PrSummary> = state
-        .prs
-        .iter()
-        .filter(|pr| {
-            query.is_empty()
-                || pr.title.to_lowercase().contains(&query)
-                || pr.author.to_lowercase().contains(&query)
-                || pr.key.to_string().to_lowercase().contains(&query)
-        })
-        .collect();
+/// first PR in the list.
+pub fn grouped(state: &AppState) -> Vec<(Option<&str>, Vec<ListItem<'_>>)> {
+    let prs: Vec<&PrSummary> = state.prs.iter().collect();
     let mut groups: Vec<(Option<&str>, Vec<ListItem>)> = Vec::new();
-    for unit in order_by_stack(&matches, &state.stack_pool()) {
+    for unit in order_by_stack(&prs, &state.stack_pool()) {
         let group = state
             .records
             .get(&unit[0].0.key)
@@ -233,7 +208,7 @@ impl Render for PrListView {
                     .child(format!("{}: {err}", t!("list.save_error"))),
             );
         }
-        for (group, prs) in grouped(state, &self.query) {
+        for (group, prs) in grouped(state) {
             let name = group
                 .map(str::to_string)
                 .unwrap_or_else(|| t!("list.other_group").to_string());
@@ -251,15 +226,7 @@ impl Render for PrListView {
                 list = list.child(self.row(pr, depth, cx));
             }
         }
-        v_flex()
-            .size_full()
-            .bg(c(p.bg))
-            .child(
-                div()
-                    .p_2()
-                    .child(Input::new(&self.search).small().cleanable(true)),
-            )
-            .child(list)
+        v_flex().size_full().bg(c(p.bg)).child(list)
     }
 }
 
