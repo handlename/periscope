@@ -1,7 +1,7 @@
 //! The note's call tree: one box per function, joined to its caller by
 //! connector lines, colored by what the PR did to it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder;
@@ -10,7 +10,7 @@ use gpui::{
     SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use gpui_component::{Icon, IconName, h_flex, v_flex};
-use periscope_core::note::{CallChange, CallNode, call_rows};
+use periscope_core::note::{CallChange, CallNode, PointTarget, call_rows};
 use rust_i18n::t;
 
 use crate::theme::{Palette, c};
@@ -93,7 +93,9 @@ fn node_box(
     p: &Palette,
     mono: &SharedString,
     on_toggle: impl Fn(&mut Window, &mut App) + 'static,
+    on_open: Option<impl Fn(&mut Window, &mut App) + 'static>,
 ) -> impl IntoElement {
+    let openable = on_open.is_some();
     let (fg, soft) = change_colors(p, n.change);
     let toggle = (children > 0).then(|| {
         h_flex()
@@ -150,11 +152,31 @@ fn node_box(
                 .child(badge(p, n.change)),
         )
         .children(n.location.clone().map(|l| {
-            div()
+            let location = div()
                 .font_family(mono.clone())
                 .text_size(px(11.))
                 .text_color(c(p.muted))
-                .child(l)
+                .child(l);
+            match on_open {
+                Some(open) => {
+                    let id = format!("call-open-{}", n.id);
+                    div()
+                        .id(SharedString::from(id.clone()))
+                        .debug_selector(move || id)
+                        .cursor_pointer()
+                        .hover(|s| s.underline())
+                        .tooltip(|window, cx| {
+                            gpui_component::tooltip::Tooltip::new(
+                                t!("note.open_in_diff").to_string(),
+                            )
+                            .build(window, cx)
+                        })
+                        .on_click(move |_, window, cx| open(window, cx))
+                        .child(location.text_color(c(p.accent)))
+                        .into_any_element()
+                }
+                None => location.into_any_element(),
+            }
         }))
         .children(
             n.note
@@ -162,18 +184,26 @@ fn node_box(
                 .map(|note| div().text_size(px(12.)).child(note)),
         )
         .when(n.change != CallChange::Existing, |d| d.bg(soft))
+        .when(!openable, |d| d.opacity(0.55))
 }
 
 /// Folds or unfolds the node with the given id.
 pub type ToggleFn = dyn Fn(&String, &mut Window, &mut App);
 
+/// Shows a function's lines in the diff.
+pub type OpenFn = dyn Fn(&PointTarget, &mut Window, &mut App);
+
 /// The tree as rows; `toggle` folds or unfolds the node with the given id.
+/// The nodes in `targets` open their lines with `open`; the others are
+/// greyed out.
 pub fn render(
     nodes: &[CallNode],
     collapsed: &HashSet<String>,
+    targets: &HashMap<String, PointTarget>,
     p: &Palette,
     mono: &SharedString,
     toggle: Rc<ToggleFn>,
+    open: Rc<OpenFn>,
 ) -> AnyElement {
     v_flex()
         .debug_selector(|| "call-tree".into())
@@ -181,6 +211,10 @@ pub fn render(
         .children(call_rows(nodes, collapsed).into_iter().map(|row| {
             let id = row.node.id.clone();
             let toggle = toggle.clone();
+            let on_open = targets.get(&row.node.id).cloned().map(|target| {
+                let open = open.clone();
+                move |window: &mut Window, cx: &mut App| open(&target, window, cx)
+            });
             h_flex()
                 .items_stretch()
                 .children(row.rails.iter().map(|&on| connector(p, false, on)))
@@ -192,6 +226,7 @@ pub fn render(
                     p,
                     mono,
                     move |window, cx| toggle(&id, window, cx),
+                    on_open,
                 ))
         }))
         .into_any_element()

@@ -185,6 +185,8 @@ Each PR in the list shows its reviewers as avatars, with the login in a tooltip 
 
 The icons are from [Lucide](https://lucide.dev) (ISC License), bundled by gpui-kit-assets.
 
+In the note's call tree, the location of a function the PR's diff shows is a link to its lines in the Diff tab. Functions outside the diff are greyed out.
+
 PRs stacked on each other (a PR whose base branch is another open PR's head branch, in the same repository) stay together in the list, bottom first, indented by their place in the stack and marked with a layers icon. The PR pane lists the whole stack, including open PRs the search does not match; click a listed one to open it.
 
 Avatars and images in PR descriptions and comments are fetched without your token.

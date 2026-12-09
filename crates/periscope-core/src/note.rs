@@ -317,6 +317,23 @@ pub fn parse_location(location: &str) -> Option<PointTarget> {
     })
 }
 
+impl CallNode {
+    /// Where the function is defined, when the PR's diff shows it: a file of
+    /// the diff, and for an unchanged function a line inside one of its hunks.
+    pub fn target(&self, files: &[crate::prompt::FileChange]) -> Option<PointTarget> {
+        let target = parse_location(self.location.as_deref()?)?;
+        let patch = files
+            .iter()
+            .find(|f| f.filename == target.path)?
+            .patch
+            .as_deref();
+        let in_hunk = crate::diff::parse_patch(patch.unwrap_or_default())
+            .iter()
+            .any(|h| (h.new_start..h.new_start + h.new_len).contains(&target.start));
+        (self.change != CallChange::Existing || in_hunk).then_some(target)
+    }
+}
+
 impl ReviewPoint {
     /// The lines the point is about: its location, or else its code excerpt.
     pub fn target(&self) -> Option<PointTarget> {
@@ -543,5 +560,38 @@ pub(crate) mod tests {
             ..point
         };
         assert_eq!(point.target(), None);
+    }
+
+    #[test]
+    fn a_call_node_opens_when_the_diff_shows_it() {
+        use crate::prompt::FileChange;
+        let files = [FileChange {
+            filename: "src/a.rs".into(),
+            status: "modified".into(),
+            additions: 1,
+            deletions: 0,
+            patch: Some("@@ -10,3 +10,4 @@ fn x\n a\n+b\n c\n d".into()),
+        }];
+        let node = |location: Option<&str>, change| CallNode {
+            id: "n".into(),
+            parent: None,
+            name: "f".into(),
+            location: location.map(String::from),
+            change,
+            note: None,
+        };
+        let open = |n: CallNode| n.target(&files).map(|t| (t.path, t.start));
+        assert_eq!(
+            open(node(Some("src/a.rs:40"), CallChange::Changed)),
+            Some(("src/a.rs".into(), 40))
+        );
+        assert_eq!(
+            open(node(Some("src/a.rs:12"), CallChange::Existing)),
+            Some(("src/a.rs".into(), 12))
+        );
+        assert_eq!(open(node(Some("src/a.rs:40"), CallChange::Existing)), None);
+        assert_eq!(open(node(Some("src/b.rs:1"), CallChange::Added)), None);
+        assert_eq!(open(node(None, CallChange::Added)), None);
+        assert_eq!(open(node(Some("main"), CallChange::Added)), None);
     }
 }

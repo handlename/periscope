@@ -246,6 +246,35 @@ fn a_review_point_opens_the_diff_at_its_lines(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_call_tree_function_opens_the_diff(cx: &mut TestAppContext) {
+    let mut s = state();
+    let note = s.records.get_mut(&key(1)).unwrap().note.as_mut().unwrap();
+    note.call_tree[1].location = Some("src/lib.rs:1".into());
+    let (root, cx) = setup_with(cx, s);
+    cx.simulate_resize(size(px(1400.), px(2400.)));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    assert!(
+        bounds(cx, "call-open-h".into()).is_none(),
+        "a file outside the diff is greyed out"
+    );
+
+    let link = bounds(cx, "call-open-c".into()).expect("link to the diff");
+    cx.simulate_click(link.center(), Modifiers::default());
+    cx.run_until_parked();
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    let (tab, highlight) = cx.update(|_, cx| {
+        let p = pane.read(cx);
+        (p.tab, p.highlight.clone())
+    });
+    assert_eq!(tab, PrTab::Diff);
+    let (_, range) = highlight.expect("marked lines");
+    assert_eq!(range.path().as_ref(), "src/lib.rs");
+    assert_eq!((range.start(), range.end()), (1, 1));
+}
+
+#[gpui::test]
 fn a_diff_line_opens_in_the_editor(cx: &mut TestAppContext) {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
