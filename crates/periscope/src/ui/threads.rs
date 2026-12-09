@@ -1,5 +1,6 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
+use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement,
     ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
@@ -7,27 +8,16 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement;
-use gpui_component::{Icon, Sizable, h_flex, v_flex};
+use gpui_component::{Icon, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::pr::PrKey;
 use periscope_core::thread::CommentThread;
 use rust_i18n::t;
 
 use crate::app_state::{AppState, ReplyTarget, ThreadsBody};
-use crate::github::{Reaction, ReactionTarget};
+use crate::github::{Reaction, ReactionGroup, ReactionTarget, Reactions};
 use crate::icons::IconName;
 use crate::theme::{Palette, c, palette};
 use crate::ui::details;
-
-const REACTIONS: [Reaction; 8] = [
-    Reaction::ThumbsUp,
-    Reaction::ThumbsDown,
-    Reaction::Laugh,
-    Reaction::Hooray,
-    Reaction::Confused,
-    Reaction::Heart,
-    Reaction::Rocket,
-    Reaction::Eyes,
-];
 
 /// The icon and the name of a reaction, in GitHub's order.
 pub fn reaction_icon(reaction: Reaction) -> (IconName, &'static str) {
@@ -211,27 +201,79 @@ fn comment_view(
         .child(reactions)
 }
 
-fn reaction_row(key: &PrKey, target: ReactionTarget, state: &Entity<AppState>) -> AnyElement {
+/// The comment's reactions as chips with their counts, the viewer's own
+/// marked, then a button for each kind; any of them adds the viewer's
+/// reaction or takes it back.
+fn reaction_row(
+    key: &PrKey,
+    target: ReactionTarget,
+    reactions: &HashMap<ReactionTarget, Reactions>,
+    state: &Entity<AppState>,
+    p: &Palette,
+) -> AnyElement {
     let id = match target {
         ReactionTarget::ReviewComment(id) => format!("r{id}"),
         ReactionTarget::IssueComment(id) => format!("i{id}"),
     };
+    let toggle = |reaction: Reaction| {
+        let key = key.clone();
+        let state = state.clone();
+        move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
+            state.update(cx, |s, cx| {
+                s.toggle_reaction(key.clone(), target, reaction, cx)
+            });
+        }
+    };
+    let groups = reactions.get(&target).map_or(&[][..], |r| &r.groups[..]);
+    let chips = groups.iter().map(|g| {
+        let (icon, name) = reaction_icon(g.reaction);
+        let selector = format!(
+            "reaction-{id}-{name}{}",
+            if g.viewer { "-mine" } else { "" }
+        );
+        div().debug_selector(move || selector).child(
+            Button::new(SharedString::from(format!("reaction-{id}-{name}")))
+                .outline()
+                .xsmall()
+                .icon(Icon::new(icon))
+                .label(g.count.to_string())
+                .selected(g.viewer)
+                .when(g.viewer, |b| b.border_color(c(p.accent)))
+                .tooltip(reactors_text(g))
+                .on_click(toggle(g.reaction)),
+        )
+    });
     h_flex()
         .gap_1()
-        .children(REACTIONS.into_iter().map(|reaction| {
-            let key = key.clone();
-            let state = state.clone();
+        .flex_wrap()
+        .children(chips)
+        .child(div().w(px(6.)))
+        .children(Reaction::ALL.into_iter().map(|reaction| {
             let (icon, name) = reaction_icon(reaction);
             Button::new(SharedString::from(format!("react-{id}-{name}")))
                 .ghost()
                 .xsmall()
                 .icon(Icon::new(icon))
                 .tooltip(t!("threads.react", reaction = t!(format!("reaction.{name}"))).to_string())
-                .on_click(move |_, _, cx| {
-                    state.update(cx, |s, cx| s.react(key.clone(), target, reaction, cx));
-                })
+                .on_click(toggle(reaction))
         }))
         .into_any_element()
+}
+
+/// Who reacted, as far as GitHub listed them.
+fn reactors_text(g: &ReactionGroup) -> String {
+    let (_, name) = reaction_icon(g.reaction);
+    let kind = t!(format!("reaction.{name}"));
+    let mut who = g.reactors.join(", ");
+    let more = g.count.saturating_sub(g.reactors.len());
+    if more > 0 {
+        if who.is_empty() {
+            who = t!("threads.reactors_count", n = more).to_string();
+        } else {
+            who = t!("threads.reactors_more", who = who, n = more).to_string();
+        }
+    }
+    format!("{kind}: {who}")
 }
 
 fn section(title: String, p: &Palette) -> impl IntoElement {
@@ -277,12 +319,13 @@ impl Render for ThreadsView {
         let error = state.thread_errors.get(&key).cloned();
         let body = state.threads.get(&key).cloned();
         let has_pat = state.has_pat;
-        let (review, resolved, issue) = match body {
+        let (review, resolved, issue, reactions) = match body {
             Some(ThreadsBody::Loaded {
                 review,
                 resolved,
                 issue,
-            }) => (review, resolved, issue),
+                reactions,
+            }) => (review, resolved, issue, reactions),
             Some(ThreadsBody::Failed(reason)) => {
                 return root.child(
                     div()
@@ -360,7 +403,9 @@ impl Render for ThreadsView {
                     reaction_row(
                         &key,
                         ReactionTarget::ReviewComment(comment.id),
+                        &reactions,
                         &state_entity,
+                        p,
                     ),
                     &folding,
                     p,
@@ -394,7 +439,13 @@ impl Render for ThreadsView {
                         &comment.author,
                         &comment.created_at,
                         &comment.body,
-                        reaction_row(&key, ReactionTarget::IssueComment(id), &state_entity),
+                        reaction_row(
+                            &key,
+                            ReactionTarget::IssueComment(id),
+                            &reactions,
+                            &state_entity,
+                            p,
+                        ),
                         &folding,
                         p,
                     ))

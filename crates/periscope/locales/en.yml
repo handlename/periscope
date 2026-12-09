@@ -206,6 +206,8 @@ review:
   failed: Submitting failed. The drafts are kept
   sent: Review submitted.
 threads:
+  reactors_more: "%{who} and %{n} more"
+  reactors_count: "%{n} people"
   review: Review threads
   conversation: Conversation
   none: No comments yet.
