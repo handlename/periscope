@@ -231,6 +231,14 @@ impl Render for NotePane {
                             .child(call_tree::render(
                                 &note.call_tree,
                                 &self.collapsed,
+                                &match state.bodies.get(&key) {
+                                    Some(PrBody::Loaded { files, .. }) => note
+                                        .call_tree
+                                        .iter()
+                                        .filter_map(|n| Some((n.id.clone(), n.target(files)?)))
+                                        .collect(),
+                                    _ => Default::default(),
+                                },
                                 p,
                                 &mono,
                                 std::rc::Rc::new(
@@ -238,6 +246,9 @@ impl Render for NotePane {
                                         this.toggle_call(id, cx)
                                     }),
                                 ),
+                                std::rc::Rc::new(cx.listener(|_, target: &PointTarget, _, cx| {
+                                    cx.emit(RevealPoint(target.clone()))
+                                })),
                             ))
                     })
                     .child(section(t!("note.review_points").into(), p))
