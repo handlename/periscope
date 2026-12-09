@@ -4,8 +4,8 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, AppContext, Context, DismissEvent, ElementId, Entity, FontWeight,
-    InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled, Subscription,
-    Window, div, px,
+    InteractiveElement, IntoElement, ParentElement, Render, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::diff::{
@@ -16,7 +16,7 @@ use gpui_component::link::Link;
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::tab::{Tab, TabBar};
 use gpui_component::text::TextView;
-use gpui_component::{ActiveTheme, Sizable, h_flex, v_flex};
+use gpui_component::{ActiveTheme, Icon, Sizable, h_flex, v_flex};
 use periscope_core::diff::Side;
 use periscope_core::note::PointTarget;
 use periscope_core::pr::PrKey;
@@ -24,6 +24,7 @@ use rust_i18n::t;
 
 use crate::app_state::{AppState, Draft, PrBody};
 use crate::github::DraftComment;
+use crate::icons::IconName;
 use crate::theme::{Palette, c, palette};
 use crate::ui::review_form::ReviewForm;
 use crate::ui::threads::ThreadsView;
@@ -203,49 +204,80 @@ impl PrPane {
             .update(cx, |s, cx| s.add_draft(key, comment, head, cx));
     }
 
-    /// "Stacked on #N" and "#M is stacked on this", each opening that PR.
+    /// The PRs of the stack `key` is in, bottom first, `key` marked. Those
+    /// the search lists select that PR; the others are only shown.
     fn stack_line(&self, key: &PrKey, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
         let p = palette(cx);
-        let stack = self.state.read(cx).stacks.get(key)?;
-        if stack.below.is_empty() && stack.above.is_empty() {
+        let state = self.state.read(cx);
+        let pool = state.stack_pool();
+        let stack = periscope_core::stack::stack_of(key, &pool);
+        if stack.is_empty() {
             return None;
         }
-        let link = |pr: &periscope_core::pr::PrSummary| {
-            let state = self.state.clone();
-            let summary = pr.clone();
+        let rows = stack.into_iter().map(|(pr, depth)| {
             let id = format!("stack-{}", pr.key.file_stem());
-            div()
-                .debug_selector({
-                    let id = id.clone();
-                    move || id
+            let current = &pr.key == key;
+            let listed = state.summary(&pr.key).is_some();
+            let row = h_flex()
+                .id(SharedString::from(id.clone()))
+                .debug_selector(move || id)
+                .gap_2()
+                .pl(px(4. + 14. * depth as f32))
+                .pr_1()
+                .rounded(px(4.))
+                .text_color(c(if current {
+                    p.fg
+                } else if listed {
+                    p.accent
+                } else {
+                    p.muted
+                }))
+                .when(current, |el| {
+                    el.bg(c(p.surface)).font_weight(FontWeight::SEMIBOLD)
                 })
-                .child(
-                    Button::new(SharedString::from(id))
-                        .link()
-                        .xsmall()
-                        .label(format!("#{} {}", pr.key.number, pr.title))
-                        .on_click(move |_, _, cx: &mut gpui::App| {
-                            state.update(cx, |s, cx| s.open_pr(summary.clone(), cx));
-                        }),
-                )
-        };
-        let row = |label: String, prs: &[periscope_core::pr::PrSummary]| {
-            (!prs.is_empty()).then(|| {
-                h_flex()
-                    .gap_2()
-                    .flex_wrap()
-                    .child(div().text_color(c(p.muted)).child(label))
-                    .children(prs.iter().map(link))
-            })
-        };
+                .child(format!("#{}", pr.key.number))
+                .child(div().flex_1().truncate().child(pr.title.clone()))
+                .when(pr.is_draft, |el| {
+                    el.child(
+                        div()
+                            .text_color(c(p.muted))
+                            .child(t!("list.draft").to_string()),
+                    )
+                })
+                .when(!listed, |el| {
+                    el.child(
+                        div()
+                            .text_color(c(p.muted))
+                            .child(t!("pr.stack_not_listed").to_string()),
+                    )
+                });
+            if current || !listed {
+                return row.into_any_element();
+            }
+            let state = self.state.clone();
+            let target = pr.key.clone();
+            row.cursor_pointer()
+                .hover(|el| el.bg(c(p.surface)))
+                .on_click(move |_, _, cx| {
+                    state.update(cx, |s, cx| s.select(target.clone(), cx));
+                })
+                .into_any_element()
+        });
         Some(
             v_flex()
                 .id("pr-stack")
                 .debug_selector(|| "pr-stack".into())
                 .py_1()
+                .gap_0p5()
                 .text_size(px(12.))
-                .children(row(t!("pr.stacked_on").to_string(), &stack.below))
-                .children(row(t!("pr.stacked_above").to_string(), &stack.above)),
+                .child(
+                    h_flex()
+                        .gap_1()
+                        .text_color(c(p.muted))
+                        .child(Icon::new(IconName::Layers).size_3())
+                        .child(t!("pr.stack").to_string()),
+                )
+                .children(rows),
         )
     }
 

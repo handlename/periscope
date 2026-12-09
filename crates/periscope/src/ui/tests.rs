@@ -76,6 +76,9 @@ fn state() -> AppState {
             reviewers: vec![],
             ci: None,
             is_draft: false,
+            base_ref: String::new(),
+            head_ref: String::new(),
+            cross_repo: false,
         });
     }
     let tools = Tools {
@@ -865,6 +868,9 @@ fn auto_reviews_are_capped_and_rest_start_by_hand(cx: &mut TestAppContext) {
             reviewers: vec![],
             ci: None,
             is_draft: false,
+            base_ref: String::new(),
+            head_ref: String::new(),
+            cross_repo: false,
         });
     }
     s.settings.repos = vec![periscope_core::settings::RepoSetting {
@@ -912,6 +918,9 @@ fn with_unreviewed(mut s: AppState, n: u64) -> AppState {
         reviewers: vec![],
         ci: None,
         is_draft: false,
+        base_ref: String::new(),
+        head_ref: String::new(),
+        cross_repo: false,
     });
     s.has_pat = true;
     s
@@ -1068,42 +1077,48 @@ fn session_log_is_shown_and_followed(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn stacked_pr_opens_in_the_app(cx: &mut TestAppContext) {
+fn a_stack_is_grouped_and_listed_in_the_pr_pane(cx: &mut TestAppContext) {
     let mut s = state();
-    let below = PrSummary {
-        key: key(9),
-        head_sha: format!("{:040}", 9),
-        title: "Base of the stack".into(),
-        author: "octocat".into(),
-        updated_at: "2026-12-08T00:00:00Z".into(),
-        reviewers: vec![],
-        ci: None,
-        is_draft: false,
-    };
-    s.stacks.insert(
-        key(1),
-        crate::github::PrStack {
-            below: vec![below],
-            above: vec![],
-        },
-    );
+    s.prs[0].base_ref = "main".into();
+    s.prs[0].head_ref = "a".into();
+    s.prs[1].base_ref = "b".into();
+    s.prs[1].head_ref = "c".into();
+    let mut between = s.prs[0].clone();
+    between.key = key(9);
+    between.title = "Not in the search".into();
+    between.base_ref = "a".into();
+    between.head_ref = "b".into();
+    s.stacks.insert(key(2), vec![between]);
     let (root, cx) = setup_with(cx, s);
     let state = cx.update(|_, cx| root.read(cx).state.clone());
-    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    for n in [1, 2] {
+        assert!(bounds(cx, format!("stacked-{}", key(n).file_stem())).is_some());
+    }
+    let y = |n: u64, cx: &mut VisualTestContext| {
+        bounds(cx, format!("pr-row-{}", key(n).file_stem()))
+            .unwrap()
+            .origin
+            .y
+    };
+    assert!(y(1, cx) < y(2, cx));
+
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(2), cx)));
     cx.run_until_parked();
+    let row = |n: u64, cx: &mut VisualTestContext| {
+        bounds(cx, format!("stack-{}", key(n).file_stem())).expect("stack row")
+    };
+    assert!(row(1, cx).origin.y < row(9, cx).origin.y);
+    assert!(row(9, cx).origin.y < row(2, cx).origin.y);
+    let selected = |cx: &mut VisualTestContext| cx.update(|_, cx| state.read(cx).selected.clone());
+    let center = row(9, cx).center();
+    cx.simulate_click(center, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(selected(cx), Some(key(2)), "not listed, so not opened");
+    let center = row(1, cx).center();
+    cx.simulate_click(center, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(selected(cx), Some(key(1)));
     assert!(bounds(cx, "pr-stack".into()).is_some());
-    let link = bounds(cx, format!("stack-{}", key(9).file_stem())).expect("stack link");
-    cx.simulate_click(link.center(), Modifiers::default());
-    cx.run_until_parked();
-    let (selected, title) = cx.update(|_, cx| {
-        let s = state.read(cx);
-        (
-            s.selected.clone(),
-            s.selected_summary().map(|p| p.title.clone()),
-        )
-    });
-    assert_eq!(selected, Some(key(9)));
-    assert_eq!(title.as_deref(), Some("Base of the stack"));
 }
 
 #[gpui::test]

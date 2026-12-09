@@ -182,6 +182,8 @@ Each PR in the list shows its reviewers as avatars, with the login in a tooltip 
 
 The icons are from [Lucide](https://lucide.dev) (ISC License), bundled by gpui-kit-assets.
 
+PRs stacked on each other (a PR whose base branch is another open PR's head branch, in the same repository) stay together in the list, bottom first, indented by their place in the stack and marked with a layers icon. The PR pane lists the whole stack, including open PRs the search does not match; click a listed one to open it.
+
 Avatars and images in PR descriptions and comments are fetched without your token.
 
 A `<details>` section in a PR description or comment is shown as its summary with an arrow; click it to unfold the rest. Sections start folded, except those whose tag has `open`, as on GitHub.

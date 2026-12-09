@@ -16,6 +16,7 @@ gpui_kit_assets::icon_assets!(
         Diff,
         FaceGrinning,
         FaceSlightlyFrowning,
+        Layers,
         PartyPopper,
         Pencil,
         Rocket,

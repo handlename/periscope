@@ -255,7 +255,7 @@ impl RootView {
         let state = self.state.read(cx);
         let order: Vec<_> = grouped(state, "")
             .into_iter()
-            .flat_map(|(_, prs)| prs.into_iter().map(|p| p.key.clone()))
+            .flat_map(|(_, prs)| prs.into_iter().map(|(p, _)| p.key.clone()))
             .collect();
         if order.is_empty() {
             return;

@@ -165,13 +165,6 @@ impl PrSearch {
     }
 }
 
-/// The open PRs next to a PR in a stack of branches.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct PrStack {
-    pub below: Vec<PrSummary>,
-    pub above: Vec<PrSummary>,
-}
-
 /// Blocking GitHub client; callers run it on the background executor.
 /// `base_url` is swapped for a mock server in tests.
 #[derive(Clone)]
@@ -212,6 +205,7 @@ impl GitHubClient {
     pageInfo { hasNextPage endCursor }
     nodes { ... on PullRequest {
       number title updatedAt headRefOid
+      baseRefName headRefName isCrossRepository
       author { login }
       repository { name owner { login } }
       reviewRequests(first: 20) { nodes { requestedReviewer {
@@ -251,53 +245,85 @@ impl GitHubClient {
         Ok(())
     }
 
-    /// Open PRs of the same repository that this PR is stacked on (their head
-    /// is its base) and that are stacked on it (their base is its head).
-    pub fn pr_stack(&self, key: &PrKey) -> Result<PrStack, GitHubError> {
-        const REFS: &str = "query($owner: String!, $name: String!, $number: Int!) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) { baseRefName headRefName }
-  }
-}";
-        const STACK: &str =
-            "query($owner: String!, $name: String!, $base: String!, $head: String!) {
-  repository(owner: $owner, name: $name) {
-    below: pullRequests(states: OPEN, headRefName: $base, first: 5) { nodes { ...pr } }
-    above: pullRequests(states: OPEN, baseRefName: $head, first: 20) { nodes { ...pr } }
-  }
-}
-fragment pr on PullRequest {
-  number title updatedAt headRefOid
+    /// The open PRs of the stack `key` is in, `key` included: down through
+    /// the PRs whose head branch is the base of the one before, then up
+    /// through those based on each head branch. Small stacks are the common
+    /// case, so this makes one query a step, up to `MAX_STEPS`.
+    pub fn pr_stack(&self, key: &PrKey) -> Result<Vec<PrSummary>, GitHubError> {
+        const MAX_STEPS: usize = 15;
+        const FRAGMENT: &str = "fragment pr on PullRequest {
+  number title updatedAt headRefOid isDraft
+  baseRefName headRefName isCrossRepository
   author { login }
   repository { name owner { login } }
 }";
-        let repo = json!({ "owner": key.owner, "name": key.repo });
-        let data = self.graphql(
-            REFS,
-            json!({ "owner": key.owner, "name": key.repo, "number": key.number }),
-        )?;
-        let pr = &data["repository"]["pullRequest"];
-        let (Some(base), Some(head)) = (pr["baseRefName"].as_str(), pr["headRefName"].as_str())
-        else {
-            return Ok(PrStack::default());
+        let pr = format!(
+            "query($owner: String!, $name: String!, $number: Int!) {{
+  repository(owner: $owner, name: $name) {{ pullRequest(number: $number) {{ ...pr }} }}
+}}
+{FRAGMENT}"
+        );
+        let by = |field: &str| {
+            format!(
+                "query($owner: String!, $name: String!, $ref: String!) {{
+  repository(owner: $owner, name: $name) {{
+    pullRequests(states: OPEN, {field}: $ref, first: 20) {{ nodes {{ ...pr }} }}
+  }}
+}}
+{FRAGMENT}"
+            )
         };
-        let mut vars = repo;
-        vars["base"] = json!(base);
-        vars["head"] = json!(head);
-        let data = self.graphql(STACK, vars)?;
-        let prs = |field: &str| -> Vec<PrSummary> {
-            data["repository"][field]["nodes"]
-                .as_array()
-                .into_iter()
-                .flatten()
+        let (by_head, by_base) = (by("headRefName"), by("baseRefName"));
+        let repo = |extra: Value| {
+            let mut vars = json!({ "owner": key.owner, "name": key.repo });
+            vars.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            vars
+        };
+        let steps = std::cell::Cell::new(0);
+        let find = |query: &str, git_ref: &str| -> Result<Vec<PrSummary>, GitHubError> {
+            steps.set(steps.get() + 1);
+            let data = self.graphql(query, repo(json!({ "ref": git_ref })))?;
+            Ok(nodes(&data["repository"]["pullRequests"])
                 .filter_map(pr_summary)
-                .filter(|p| &p.key != key)
-                .collect()
+                .collect())
         };
-        Ok(PrStack {
-            below: prs("below"),
-            above: prs("above"),
-        })
+        let data = self.graphql(&pr, repo(json!({ "number": key.number })))?;
+        let Some(first) = pr_summary(&data["repository"]["pullRequest"]) else {
+            return Ok(Vec::new());
+        };
+        let mut found = vec![first.clone()];
+        let mut bottom = first;
+        while steps.get() < MAX_STEPS {
+            let below = find(&by_head, &bottom.base_ref)?;
+            let new = |p: &PrSummary| !p.cross_repo && found.iter().all(|f| f.key != p.key);
+            match below.into_iter().find(new) {
+                Some(p) => {
+                    found.push(p.clone());
+                    bottom = p;
+                }
+                None => break,
+            }
+        }
+        let mut todo = vec![bottom];
+        let mut walked = std::collections::HashSet::new();
+        while let Some(pr) = todo.pop() {
+            if steps.get() >= MAX_STEPS
+                || pr.cross_repo
+                || pr.head_ref.is_empty()
+                || !walked.insert(pr.key.clone())
+            {
+                continue;
+            }
+            for p in find(&by_base, &pr.head_ref)? {
+                if found.iter().all(|f| f.key != p.key) {
+                    found.push(p.clone());
+                }
+                todo.push(p);
+            }
+        }
+        Ok(found)
     }
 
     pub fn pr_detail(&self, key: &PrKey) -> Result<PrDetail, GitHubError> {
@@ -689,6 +715,9 @@ fn pr_summary(node: &Value) -> Option<PrSummary> {
             .as_str()
             .and_then(CiState::from_rollup),
         is_draft: node["isDraft"].as_bool().unwrap_or(false),
+        base_ref: str_of(&node["baseRefName"]),
+        head_ref: str_of(&node["headRefName"]),
+        cross_repo: node["isCrossRepository"].as_bool().unwrap_or(false),
     })
 }
 
@@ -858,40 +887,77 @@ mod tests {
     }
 
     #[test]
-    fn stack_from_branch_names() {
+    fn stack_walks_down_then_up() {
         let mut server = Server::new();
-        server
-            .mock("POST", "/graphql")
-            .match_body(Matcher::PartialJson(
-                json!({ "variables": { "number": 7 } }),
-            ))
-            .with_body(
-                json!({ "data": { "repository": { "pullRequest": {
-                    "baseRefName": "feature-a", "headRefName": "feature-b"
-                } } } })
-                .to_string(),
-            )
-            .create();
-        let stack = server
-            .mock("POST", "/graphql")
-            .match_body(Matcher::PartialJson(
-                json!({ "variables": { "base": "feature-a", "head": "feature-b" } }),
-            ))
-            .with_body(
-                json!({ "data": { "repository": {
-                    "below": { "nodes": [node(6)] },
-                    "above": { "nodes": [node(8), node(7)] }
-                } } })
-                .to_string(),
-            )
-            .create();
+        let pr = |n: u64, base: &str, head: &str| {
+            let mut v = node(n);
+            v["baseRefName"] = json!(base);
+            v["headRefName"] = json!(head);
+            v
+        };
+        let reply = |field: &str, nodes: Vec<Value>| {
+            json!({ "data": { "repository": { field: { "nodes": nodes } } } }).to_string()
+        };
+        let mut mock = |field: &str, vars: Value, body: String| {
+            server
+                .mock("POST", "/graphql")
+                .match_body(Matcher::AllOf(vec![
+                    Matcher::Regex(format!("{field}[:(]")),
+                    Matcher::PartialJson(json!({ "variables": vars })),
+                ]))
+                .with_body(body)
+                .create()
+        };
+        let own = json!({ "data": { "repository": { "pullRequest": pr(7, "b", "c") } } });
+        let _m = [
+            mock("pullRequest", json!({ "number": 7 }), own.to_string()),
+            mock(
+                "headRefName",
+                json!({ "ref": "b" }),
+                reply("pullRequests", vec![pr(6, "a", "b")]),
+            ),
+            mock(
+                "headRefName",
+                json!({ "ref": "a" }),
+                reply("pullRequests", vec![pr(5, "main", "a")]),
+            ),
+            mock(
+                "headRefName",
+                json!({ "ref": "main" }),
+                reply("pullRequests", vec![]),
+            ),
+            mock(
+                "baseRefName",
+                json!({ "ref": "a" }),
+                reply("pullRequests", vec![pr(6, "a", "b"), pr(9, "a", "x")]),
+            ),
+            mock(
+                "baseRefName",
+                json!({ "ref": "b" }),
+                reply("pullRequests", vec![pr(7, "b", "c")]),
+            ),
+            mock(
+                "baseRefName",
+                json!({ "ref": "c" }),
+                reply("pullRequests", vec![pr(8, "c", "d")]),
+            ),
+            mock(
+                "baseRefName",
+                json!({ "ref": "d" }),
+                reply("pullRequests", vec![]),
+            ),
+            mock(
+                "baseRefName",
+                json!({ "ref": "x" }),
+                reply("pullRequests", vec![]),
+            ),
+        ];
         let found = GitHubClient::new(server.url(), "t")
             .pr_stack(&key())
             .unwrap();
-        stack.assert();
-        let numbers = |prs: &[PrSummary]| prs.iter().map(|p| p.key.number).collect::<Vec<_>>();
-        assert_eq!(numbers(&found.below), vec![6]);
-        assert_eq!(numbers(&found.above), vec![8]);
+        let mut numbers: Vec<_> = found.iter().map(|p| p.key.number).collect();
+        numbers.sort();
+        assert_eq!(numbers, vec![5, 6, 7, 8, 9]);
     }
 
     #[test]

@@ -9,6 +9,7 @@ use gpui_component::scroll::ScrollableElement;
 use gpui_component::{ActiveTheme, Icon, Sizable, h_flex, v_flex};
 use periscope_core::note::Severity;
 use periscope_core::pr::{Age, CiState, PrKey, PrSummary, ReviewerState, age};
+use periscope_core::stack::order_by_stack;
 use rust_i18n::t;
 use std::time::SystemTime;
 
@@ -65,28 +66,36 @@ pub fn local_time(t: SystemTime) -> String {
     format!("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec)
 }
 
-/// The PRs that match the search, grouped by the note's `group` in name order.
-/// PRs without a note go to the "Other" group, listed last.
-pub fn grouped<'a>(state: &'a AppState, query: &str) -> Vec<(Option<&'a str>, Vec<&'a PrSummary>)> {
+/// A listed PR and its depth in its stack.
+pub type ListItem<'a> = (&'a PrSummary, Option<usize>);
+
+/// The PRs that match the search, grouped by the note's `group` in name order,
+/// each with its depth when it is in a stack. PRs without a note go to the
+/// "Other" group, listed last. A stack stays together, in the group of its
+/// first PR in the search order.
+pub fn grouped<'a>(state: &'a AppState, query: &str) -> Vec<(Option<&'a str>, Vec<ListItem<'a>>)> {
     let query = query.to_lowercase();
-    let mut groups: Vec<(Option<&str>, Vec<&PrSummary>)> = Vec::new();
-    for pr in &state.prs {
-        let matches = query.is_empty()
-            || pr.title.to_lowercase().contains(&query)
-            || pr.author.to_lowercase().contains(&query)
-            || pr.key.to_string().to_lowercase().contains(&query);
-        if !matches {
-            continue;
-        }
+    let matches: Vec<&PrSummary> = state
+        .prs
+        .iter()
+        .filter(|pr| {
+            query.is_empty()
+                || pr.title.to_lowercase().contains(&query)
+                || pr.author.to_lowercase().contains(&query)
+                || pr.key.to_string().to_lowercase().contains(&query)
+        })
+        .collect();
+    let mut groups: Vec<(Option<&str>, Vec<ListItem>)> = Vec::new();
+    for unit in order_by_stack(&matches, &state.stack_pool()) {
         let group = state
             .records
-            .get(&pr.key)
+            .get(&unit[0].0.key)
             .and_then(|r| r.note.as_ref())
             .map(|n| n.group.as_str())
             .filter(|g| !g.is_empty());
         match groups.iter_mut().find(|(g, _)| *g == group) {
-            Some((_, prs)) => prs.push(pr),
-            None => groups.push((group, vec![pr])),
+            Some((_, prs)) => prs.extend(unit),
+            None => groups.push((group, unit)),
         }
     }
     groups.sort_by(|a, b| match (a.0, b.0) {
@@ -213,8 +222,8 @@ impl Render for PrListView {
                     .text_color(c(p.muted))
                     .child(name.to_uppercase()),
             );
-            for pr in prs {
-                list = list.child(self.row(pr, cx));
+            for (pr, depth) in prs {
+                list = list.child(self.row(pr, depth, cx));
             }
         }
         v_flex()
@@ -230,7 +239,12 @@ impl Render for PrListView {
 }
 
 impl PrListView {
-    fn row(&self, pr: &PrSummary, cx: &Context<Self>) -> impl IntoElement + use<> {
+    fn row(
+        &self,
+        pr: &PrSummary,
+        depth: Option<usize>,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
         let p = palette(cx);
         let state = self.state.read(cx);
         let key = pr.key.clone();
@@ -380,7 +394,8 @@ impl PrListView {
         div()
             .id(id.clone())
             .debug_selector(move || id.to_string())
-            .px_3()
+            .pr_3()
+            .pl(px(12. + 14. * depth.unwrap_or(0) as f32))
             .py_2()
             .border_l(px(3.))
             .border_color(if selected {
@@ -423,6 +438,19 @@ impl PrListView {
                                         }),
                                 )
                             })
+                            .children(depth.map(|_| {
+                                let id = format!("stacked-{}", key.file_stem());
+                                div()
+                                    .id(SharedString::from(id.clone()))
+                                    .debug_selector(move || id)
+                                    .child(Icon::new(IconName::Layers).size_3())
+                                    .tooltip(|window, cx| {
+                                        gpui_component::tooltip::Tooltip::new(
+                                            t!("list.stacked").to_string(),
+                                        )
+                                        .build(window, cx)
+                                    })
+                            }))
                             .child(pr.key.to_string())
                             .children(pr.ci.map(|ci| ci_mark(ci, &key, p))),
                     )

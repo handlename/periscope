@@ -110,7 +110,7 @@ The figure was taken from a debug build with one-off tooling and is not generate
 | 17 | Review point | `ReviewPoint` | Show these lines in the diff | 差分でこの行を表示 | One finding: severity, title, location, detail. A location with a file and line links to the diff (`PointTarget`) |
 | 18 | Code excerpt | `CodeExcerpt` | — | — | The lines a review point is about, with the line it points at highlighted |
 | 19 | PR pane | `PrPane` | — | — | The right pane: the PR on GitHub. Hidden and shown with ⌘\\ |
-| 20 | Stack line | `PrPane::stack_line`, `PrStack` | Stacked on | この PR の土台: | The open PRs this one is stacked on and that are stacked on it. Each opens in the app |
+| 20 | Stack | `PrPane::stack_line`, `stack::stack_of` | Stack | スタック | The open PRs stacked with this one (a PR whose base is another's head), bottom first. The listed ones open on click; the others are only shown |
 | 21 | Tabs | `PrTab` | Description / Diff / Comments | 説明 / 差分 / コメント | The PR's description, diff and comment threads (⌘1 / ⌘2 / ⌘3) |
 | 22 | Submit review | `ReviewSubmission` | Submit review (N) | レビューを送信 (N) | Opens the review form; N is the number of draft comments |
 | 23 | Diff view | `diff` | — | — | The PR's diff, file by file. A draft comment starts from the "+" on a line |

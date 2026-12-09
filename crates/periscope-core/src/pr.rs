@@ -59,6 +59,14 @@ pub struct PrSummary {
     pub ci: Option<CiState>,
     #[serde(default)]
     pub is_draft: bool,
+    /// The branch the PR merges into.
+    #[serde(default)]
+    pub base_ref: String,
+    #[serde(default)]
+    pub head_ref: String,
+    /// Whether the head branch is in a fork.
+    #[serde(default)]
+    pub cross_repo: bool,
 }
 
 /// The head commit's check rollup.
