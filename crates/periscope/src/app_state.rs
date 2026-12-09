@@ -105,6 +105,9 @@ pub struct AppState {
     pub refreshing: HashSet<PrKey>,
     /// Why the last `refresh_pr` of a PR failed.
     pub refresh_errors: HashMap<PrKey, String>,
+    /// How many times each PR was fetched again, so views built from its
+    /// files know to rebuild.
+    pub refreshes: HashMap<PrKey, u64>,
     pub drafts: HashMap<PrKey, Vec<Draft>>,
     pub submits: HashMap<PrKey, SubmitState>,
     next_draft_id: u64,
@@ -166,6 +169,7 @@ impl AppState {
             refresh_pending: false,
             refreshing: HashSet::new(),
             refresh_errors: HashMap::new(),
+            refreshes: HashMap::new(),
             last_polled: None,
             unlisted_total: None,
             job_task: None,
@@ -448,6 +452,7 @@ impl AppState {
                 match fetched {
                     Ok(((body, stack), threads)) => {
                         s.bodies.insert(key.clone(), body);
+                        *s.refreshes.entry(key.clone()).or_default() += 1;
                         s.stacks.insert(key.clone(), stack);
                         s.threads.insert(key, threads);
                     }

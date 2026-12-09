@@ -2084,6 +2084,8 @@ fn the_open_pr_is_fetched_again(cx: &mut TestAppContext) {
     };
     let before = body(cx);
     assert_ne!(before.0, "Fresh description");
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
 
     // A second request while the first is out starts nothing.
     cx.update(|_, cx| {
@@ -2098,6 +2100,15 @@ fn the_open_pr_is_fetched_again(cx: &mut TestAppContext) {
     files.assert();
     assert_eq!(body(cx), ("Fresh description".to_string(), 1));
     assert!(!cx.update(|_, cx| state.read(cx).refreshing.contains(&key(1))));
+    // The diff is built again from the new files.
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    let diff = cx.update(|_, cx| pane.read(cx).diffs_for_test(&key(1)).unwrap());
+    assert!(cx.update(|_, cx| {
+        diff.read(cx)
+            .has_line(&DiffLinePosition::new("src/new.rs", DiffSide::Modified, 1))
+    }));
     assert!(bounds(cx, "refresh-error".into()).is_none());
 
     // A failure says so and keeps what is shown.
