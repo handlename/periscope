@@ -661,6 +661,24 @@ impl AppState {
         .detach();
     }
 
+    /// Replaces the comment of draft `id`, keeping the head it was written on.
+    pub fn update_draft(
+        &mut self,
+        key: &PrKey,
+        id: u64,
+        comment: DraftComment,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(d) = self
+            .drafts
+            .get_mut(key)
+            .and_then(|ds| ds.iter_mut().find(|d| d.id == id))
+        {
+            d.comment = comment;
+        }
+        cx.notify();
+    }
+
     pub fn remove_draft(&mut self, key: &PrKey, id: u64, cx: &mut Context<Self>) {
         if let Some(drafts) = self.drafts.get_mut(key) {
             drafts.retain(|d| d.id != id);

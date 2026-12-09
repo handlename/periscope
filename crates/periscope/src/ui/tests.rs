@@ -2285,3 +2285,53 @@ fn a_thread_in_the_comments_tab_jumps_to_its_lines(cx: &mut TestAppContext) {
         "the resolved thread is unfolded"
     );
 }
+
+#[gpui::test]
+fn a_draft_can_be_edited(cx: &mut TestAppContext) {
+    let (root, cx) = setup_with(cx, state());
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    write_draft(&root, cx, 1, "Why new?");
+    let id = cx.update(|_, cx| state.read(cx).drafts[&key(1)][0].id);
+    let body = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| state.read(cx).drafts[&key(1)][0].comment.body.clone())
+    };
+
+    let edit = bounds(cx, format!("draft-edit-{id}")).unwrap();
+    cx.simulate_click(edit.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(bounds(cx, "draft-editor".into()).is_some());
+    assert!(
+        bounds(cx, format!("draft-{id}")).is_none(),
+        "replaced by the editor"
+    );
+    let input = cx.update(|_, cx| pane.read(cx).editor.as_ref().unwrap().input.clone());
+    assert_eq!(cx.update(|_, cx| input.read(cx).value()), "Why new?");
+
+    cx.update(|window, cx| input.update(cx, |s, cx| s.set_value("Why not reuse?", window, cx)));
+    // As the cancel button does; the narrow test window clips it.
+    cx.update(|_, cx| {
+        pane.update(cx, |p, cx| {
+            p.editor = None;
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    assert_eq!(body(cx), "Why new?", "cancel keeps the draft");
+    assert!(bounds(cx, format!("draft-{id}")).is_some());
+
+    let edit = bounds(cx, format!("draft-edit-{id}")).unwrap();
+    cx.simulate_click(edit.center(), Modifiers::default());
+    cx.run_until_parked();
+    let input = cx.update(|_, cx| pane.read(cx).editor.as_ref().unwrap().input.clone());
+    cx.update(|window, cx| input.update(cx, |s, cx| s.set_value("Why not reuse?", window, cx)));
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.save_draft(cx)));
+    cx.run_until_parked();
+    let drafts = cx.update(|_, cx| state.read(cx).drafts[&key(1)].clone());
+    assert_eq!(drafts.len(), 1);
+    assert_eq!((drafts[0].id, drafts[0].comment.line), (id, 1));
+    assert_eq!(body(cx), "Why not reuse?");
+}
