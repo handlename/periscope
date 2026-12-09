@@ -191,7 +191,11 @@ fn comment_view(
                         .text_color(c(p.fg))
                         .child(author.to_string()),
                 )
-                .child(div().text_color(c(p.muted)).child(created_at.to_string())),
+                .child(
+                    div()
+                        .text_color(c(p.muted))
+                        .child(crate::ui::pr_list::github_time(created_at)),
+                ),
         )
         .child(details::render(
             &format!("comment-{id}"),
