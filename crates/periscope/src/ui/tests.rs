@@ -1731,3 +1731,50 @@ fn a_selection_is_quoted_into_the_question(cx: &mut TestAppContext) {
         "{v}"
     );
 }
+
+#[gpui::test]
+fn a_draft_comment_can_be_previewed(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    cx.update(|window, cx| {
+        pane.update(cx, |p, cx| {
+            p.open_editor(
+                &DiffLineRange::new("src/lib.rs", DiffSide::Modified, 1, 1),
+                window,
+                cx,
+            );
+            let input = p.editor.as_ref().unwrap().input.clone();
+            input.update(cx, |s, cx| {
+                s.set_value("**bold**\n\n```rust\nlet a = 1;\n```", window, cx)
+            });
+        })
+    });
+    cx.run_until_parked();
+    assert!(bounds(cx, "draft-preview-body".into()).is_none());
+    let writing = bounds(cx, "draft-editor".into()).unwrap();
+
+    cx.simulate_keystrokes("shift-cmd-p");
+    cx.run_until_parked();
+    assert!(bounds(cx, "draft-preview-body".into()).is_some());
+    assert_ne!(bounds(cx, "draft-editor".into()).unwrap(), writing);
+
+    // Back to writing; the text is kept.
+    cx.simulate_keystrokes("shift-cmd-p");
+    cx.run_until_parked();
+    assert!(bounds(cx, "draft-preview-body".into()).is_none());
+    let text = cx.update(|_, cx| {
+        pane.read(cx)
+            .editor
+            .as_ref()
+            .unwrap()
+            .input
+            .read(cx)
+            .value()
+            .to_string()
+    });
+    assert!(text.starts_with("**bold**"));
+}

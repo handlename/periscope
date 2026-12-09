@@ -16,7 +16,7 @@ use gpui_component::input::{Textarea, TextareaState};
 use gpui_component::link::Link;
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::tab::{Tab, TabBar};
-use gpui_component::{ActiveTheme, Icon, Sizable, h_flex, v_flex};
+use gpui_component::{ActiveTheme, Icon, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::diff::Side;
 use periscope_core::find::DiffMatch;
 use periscope_core::note::PointTarget;
@@ -68,6 +68,8 @@ pub struct DraftEditor {
     pub range: DiffLineRange,
     pub position: DiffLinePosition,
     pub input: Entity<TextareaState>,
+    /// Whether the comment is shown rendered instead of being edited.
+    pub preview: bool,
 }
 
 const EDITOR_ID: &str = "draft-editor";
@@ -219,7 +221,23 @@ impl PrPane {
             range: range.clone(),
             position,
             input,
+            preview: false,
         });
+        cx.notify();
+    }
+
+    /// Switches the draft editor between writing and the rendered comment.
+    pub fn toggle_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(editor) = &mut self.editor else {
+            return;
+        };
+        editor.preview = !editor.preview;
+        if editor.preview {
+            // The input is no longer drawn.
+            crate::ui::root::focus_panes(window, cx);
+        } else {
+            editor.input.update(cx, |s, cx| s.focus(window, cx));
+        }
         cx.notify();
     }
 
@@ -396,8 +414,19 @@ impl PrPane {
                 .with_background(c(palette(cx).surface))
             }))
             .collect();
-        let editor = editor.map(|e| e.input.clone());
+        let editor = editor.map(|e| (e.input.clone(), e.preview));
         let pane = cx.entity();
+        let details = self.details.clone();
+        let on_toggle: details::OnToggle = {
+            let pane = pane.downgrade();
+            Rc::new(move |id, cx| {
+                pane.update(cx, |this, cx| {
+                    details::flip(&mut this.details, id);
+                    cx.notify();
+                })
+                .ok();
+            })
+        };
         let state = self.state.clone();
         let key = key.clone();
         let on_add = pane.clone();
@@ -430,7 +459,11 @@ impl PrPane {
                 };
                 if name.as_ref() == EDITOR_ID {
                     return match &editor {
-                        Some(input) => draft_editor(input, &pane, p),
+                        Some((input, preview)) => {
+                            let preview = preview
+                                .then(|| comment_preview(input, &details, &on_toggle, p, cx));
+                            draft_editor(input, preview, &pane, p)
+                        }
                         None => div().into_any_element(),
                     };
                 }
@@ -498,13 +531,50 @@ fn annotation_box(p: &Palette) -> gpui::Div {
         .text_size(px(12.5))
 }
 
-fn draft_editor(input: &Entity<TextareaState>, pane: &Entity<PrPane>, p: &Palette) -> AnyElement {
+fn draft_editor(
+    input: &Entity<TextareaState>,
+    preview: Option<AnyElement>,
+    pane: &Entity<PrPane>,
+    p: &Palette,
+) -> AnyElement {
     let save = pane.clone();
     let cancel = pane.clone();
+    let previewing = preview.is_some();
+    let mode = |id: &'static str, label: String, selected: bool| {
+        let pane = pane.clone();
+        Button::new(id)
+            .ghost()
+            .xsmall()
+            .label(label)
+            .selected(selected)
+            .on_click(move |_, window, cx: &mut App| {
+                if selected {
+                    return;
+                }
+                pane.update(cx, |this, cx| this.toggle_preview(window, cx));
+            })
+    };
     annotation_box(p)
         .id(EDITOR_ID)
         .debug_selector(|| EDITOR_ID.into())
-        .child(Textarea::new(input).h(px(64.)))
+        .child(
+            h_flex()
+                .gap_1()
+                .child(mode(
+                    "draft-write",
+                    t!("draft.write").to_string(),
+                    !previewing,
+                ))
+                .child(mode(
+                    "draft-preview",
+                    t!("draft.preview").to_string(),
+                    previewing,
+                )),
+        )
+        .child(match preview {
+            Some(preview) => preview,
+            None => Textarea::new(input).h(px(64.)).into_any_element(),
+        })
         .child(
             h_flex()
                 .gap_2()
@@ -530,6 +600,41 @@ fn draft_editor(input: &Entity<TextareaState>, pane: &Entity<PrPane>, p: &Palett
                         }),
                 ),
         )
+        .into_any_element()
+}
+
+/// The draft comment rendered as GitHub would show it.
+fn comment_preview(
+    input: &Entity<TextareaState>,
+    toggled: &details::Toggled,
+    on_toggle: &details::OnToggle,
+    p: &Palette,
+    cx: &App,
+) -> AnyElement {
+    let text = input.read(cx).value().to_string();
+    let body = if text.trim().is_empty() {
+        div()
+            .text_color(c(p.muted))
+            .child(t!("draft.nothing_to_preview").to_string())
+            .into_any_element()
+    } else {
+        details::render(
+            "draft-preview-body",
+            &text,
+            toggled,
+            on_toggle,
+            &|id, text| {
+                gpui_component::text::TextView::markdown(SharedString::from(id), text)
+                    .image_source(crate::images::source)
+                    .selectable(true)
+            },
+            p,
+        )
+    };
+    div()
+        .debug_selector(|| "draft-preview-body".into())
+        .min_h(px(64.))
+        .child(body)
         .into_any_element()
 }
 

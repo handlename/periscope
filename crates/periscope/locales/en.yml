@@ -173,6 +173,9 @@ settings:
   save: Save settings
   saved: Settings saved.
 draft:
+  write: Write
+  preview: Preview
+  nothing_to_preview: Nothing to preview
   label_lines: "Draft · lines %{start}–%{end}"
   placeholder: Write a comment on this line
   save: Save draft
@@ -220,6 +223,7 @@ ci:
   failed: CI failed
   running: CI running
 cmd:
+  draft_preview: "Draft: Switch between writing and preview"
   add_selection: "Conversation: Quote the selection in the question"
   find: "Pane: Find"
   find_next: "Pane: Find next"

@@ -90,6 +90,7 @@ Every build is a new ad-hoc signature, so after an update macOS asks again wheth
 | ⌘\\ | Show or hide the PR pane |
 | ⌥⌘\\ | Show or hide the agent conversations pane |
 | ⌘> | Quote the text or diff lines selected in the pane last clicked into the question to the agent |
+| ⇧⌘P | Switch the draft comment between writing and preview |
 | ⌘Enter | Ask the question you typed |
 | ⌘H / ⌥⌘H | Hide periscope / hide the other apps |
 | ⌘M | Minimize the window |
@@ -124,6 +125,7 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.review.openForm` | Open the review form |  |  |
 | `periscope.pr.openInEditor` | Open the worktree in the editor | `cmd-o` |  |
 | `periscope.pane.find` | Find in the pane last clicked | `cmd-f` |  |
+| `periscope.draft.togglePreview` | Switch the draft comment between writing and preview | `shift-cmd-p` |  |
 | `periscope.conversation.addSelection` | Quote the selection in the pane last clicked into the question to the agent | `cmd->` |  |
 | `periscope.pane.findNext` | Next match | `cmd-g` |  |
 | `periscope.pane.findPrevious` | Previous match | `shift-cmd-g` |  |

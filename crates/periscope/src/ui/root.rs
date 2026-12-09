@@ -34,6 +34,7 @@ actions!(
         OpenInEditor,
         OpenLineInEditor,
         FindInPane,
+        ToggleDraftPreview,
         AddSelectionToConversation,
         FindNext,
         FindPrevious,
@@ -667,6 +668,10 @@ impl Render for RootView {
             .on_action(cx.listener(|this, _: &SelectNextPr, _, cx| this.select_relative(1, cx)))
             .on_action(cx.listener(|this, _: &RefreshList, _, cx| {
                 this.state.update(cx, |s, cx| s.refresh(cx))
+            }))
+            .on_action(cx.listener(|this, _: &ToggleDraftPreview, window, cx| {
+                this.pr_pane
+                    .update(cx, |p, cx| p.toggle_preview(window, cx))
             }))
             .on_action(
                 cx.listener(|this, _: &AddSelectionToConversation, window, cx| {
