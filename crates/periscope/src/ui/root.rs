@@ -251,17 +251,20 @@ impl RootView {
     pub fn add_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let pr = self.pr_pane.read(cx);
         let quoted = match self.find_pane {
-            find::Pane::Pr if pr.tab == PrTab::Diff => pr.selected_lines(cx).map(|(r, text)| {
-                quote(
-                    &Source::Lines {
-                        path: r.path(),
-                        start: r.start() as u32,
-                        end: r.end() as u32,
-                        old: r.side() == DiffSide::Original,
-                    },
-                    &text,
-                )
-            }),
+            find::Pane::Pr if pr.tab == PrTab::Diff => {
+                pr.selected_lines(cx).map(|(range, text)| match range {
+                    Some(r) => quote(
+                        &Source::Lines {
+                            path: r.path(),
+                            start: r.start() as u32,
+                            end: r.end() as u32,
+                            old: r.side() == DiffSide::Original,
+                        },
+                        &text,
+                    ),
+                    None => quote(&Source::Pane("PR diff"), &text),
+                })
+            }
             pane => {
                 let name = match pane {
                     find::Pane::Note => "review note",
