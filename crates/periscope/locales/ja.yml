@@ -86,6 +86,7 @@ menu:
   open_editor: worktree をエディタで開く
   toggle_agents: エージェントとの対話ペインを表示 / 非表示
   refresh: 一覧を再取得
+  refresh_pr: この PR を再取得
   review: 選択中の PR をレビュー
   settings: 設定…
   quit: periscope を終了
@@ -115,6 +116,8 @@ note:
 pr:
   details: 詳細
   open_editor: エディタで開く
+  refresh_failed: "再取得できませんでした: %{reason}"
+  refresh: この PR を取得し直す
   comments: コメント
   stack: スタック
   stack_not_listed: 一覧にない PR
@@ -241,6 +244,7 @@ cmd:
   next_pr: "PR 一覧: 次の PR を選ぶ"
   review: "PR: レビューする（初回または再レビュー）"
   refresh: "PR 一覧: 更新"
+  refresh_pr: "PR: 再取得"
   open_editor: "PR: worktree をエディタで開く"
   open_line: "差分: クリックした行をエディタで開く"
   open_github: "PR: GitHub で開く"

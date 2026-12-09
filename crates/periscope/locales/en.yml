@@ -86,6 +86,7 @@ menu:
   open_editor: Open the worktree in the editor
   toggle_agents: Show or hide the agent conversations pane
   refresh: Refresh list
+  refresh_pr: Refresh this PR
   review: Review the selected PR
   settings: Settings…
   quit: Quit periscope
@@ -115,6 +116,8 @@ note:
 pr:
   details: Details
   open_editor: Open in editor
+  refresh_failed: "Could not refresh: %{reason}"
+  refresh: Fetch this PR again
   comments: Comments
   stack: Stack
   stack_not_listed: not in the list
@@ -241,6 +244,7 @@ cmd:
   next_pr: "PR list: Select next PR"
   review: "PR: Review (first or again)"
   refresh: "PR list: Refresh"
+  refresh_pr: "PR: Refresh"
   open_editor: "PR: Open the worktree in the editor"
   open_line: "Diff: Open the clicked line in the editor"
   open_github: "PR: Open on GitHub"

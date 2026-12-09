@@ -87,6 +87,7 @@ The bundle identifier is `me.handlena.periscope` (it was `net.handlename.perisco
 | ⌘R | Review the selected PR (first or again) |
 | ⌘O | Open the selected PR's worktree in the editor |
 | ⇧⌘R | Refresh the PR list now |
+| ⌥⌘R | Fetch the open PR again: description, files, comments, reactions and stack (also the ↻ button by its number) |
 | ⌘1 / ⌘2 / ⌘3 | Description / Diff / Comments tab |
 | ⌘F | Find in the pane last clicked (note, PR or agent conversations); Enter / ⇧Enter or ⌘G / ⇧⌘G move between matches, Esc closes the find bar |
 | ⌘\\ | Show or hide the PR pane |
@@ -125,6 +126,7 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.list.selectPrevious` | Previous PR | `up` | `Panes` |
 | `periscope.list.selectNext` | Next PR | `down` | `Panes` |
 | `periscope.list.refresh` | Refresh the PR list | `shift-cmd-r` |  |
+| `periscope.pr.refresh` | Fetch the open PR again | `alt-cmd-r` |  |
 | `periscope.review.start` | Review the selected PR | `cmd-r` |  |
 | `periscope.review.openForm` | Open the review form |  |  |
 | `periscope.pr.openInEditor` | Open the worktree in the editor | `cmd-o` |  |

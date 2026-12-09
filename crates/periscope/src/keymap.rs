@@ -46,6 +46,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("periscope.review.start", "periscope::Rereview"),
     ("periscope.review.openForm", "periscope::OpenReviewForm"),
     ("periscope.pr.openInEditor", "periscope::OpenInEditor"),
+    ("periscope.pr.refresh", "periscope::RefreshPr"),
     ("periscope.pane.find", "periscope::FindInPane"),
     (
         "periscope.draft.togglePreview",
@@ -106,6 +107,7 @@ pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
     (None, "cmd-r", "periscope.review.start"),
     (None, "cmd-o", "periscope.pr.openInEditor"),
     (None, "shift-cmd-r", "periscope.list.refresh"),
+    (None, "alt-cmd-r", "periscope.pr.refresh"),
     (None, "cmd-1", "periscope.pr.showDescription"),
     (None, "cmd-2", "periscope.pr.showDiff"),
     (None, "cmd-3", "periscope.pr.showComments"),

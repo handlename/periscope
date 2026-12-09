@@ -44,6 +44,7 @@ actions!(
         SelectNextPr,
         Rereview,
         RefreshList,
+        RefreshPr,
         ShowDescription,
         ShowDiff,
         ShowComments,
@@ -125,6 +126,7 @@ pub fn set_menus(cx: &mut gpui::App) {
             item("menu.open_editor", Box::new(OpenInEditor)),
             item("menu.open_github", Box::new(OpenOnGitHub)),
             MenuItem::separator(),
+            item("menu.refresh_pr", Box::new(RefreshPr)),
             item("menu.refresh", Box::new(RefreshList)),
         ]),
         Menu::new(t!("menu.window").to_string()).items([
@@ -701,6 +703,11 @@ impl Render for RootView {
             .on_action(cx.listener(|this, _: &OpenInEditor, _, cx| {
                 if let Some(key) = this.state.read(cx).selected.clone() {
                     this.state.update(cx, |s, cx| s.open_in_editor(&key, cx));
+                }
+            }))
+            .on_action(cx.listener(|this, _: &RefreshPr, _, cx| {
+                if let Some(key) = this.state.read(cx).selected.clone() {
+                    this.state.update(cx, |s, cx| s.refresh_pr(key, cx));
                 }
             }))
             .on_action(cx.listener(|this, _: &Rereview, _, cx| {
