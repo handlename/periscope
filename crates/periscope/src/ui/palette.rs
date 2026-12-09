@@ -73,6 +73,7 @@ pub fn commands() -> Vec<(String, Box<dyn Action>)> {
         (t!("cmd.review").into(), Box::new(Rereview)),
         (t!("cmd.refresh").into(), Box::new(RefreshList)),
         (t!("cmd.open_editor").into(), Box::new(OpenInEditor)),
+        (t!("cmd.open_line").into(), Box::new(OpenLineInEditor)),
         (t!("cmd.open_github").into(), Box::new(OpenOnGitHub)),
         (t!("cmd.open_review").into(), Box::new(OpenReviewForm)),
         (t!("cmd.description").into(), Box::new(ShowDescription)),

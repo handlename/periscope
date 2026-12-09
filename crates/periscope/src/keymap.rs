@@ -46,6 +46,10 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("periscope.review.start", "periscope::Rereview"),
     ("periscope.review.openForm", "periscope::OpenReviewForm"),
     ("periscope.pr.openInEditor", "periscope::OpenInEditor"),
+    (
+        "periscope.diff.openLineInEditor",
+        "periscope::OpenLineInEditor",
+    ),
     ("periscope.pr.openOnGitHub", "periscope::OpenOnGitHub"),
     ("periscope.pr.showDescription", "periscope::ShowDescription"),
     ("periscope.pr.showDiff", "periscope::ShowDiff"),

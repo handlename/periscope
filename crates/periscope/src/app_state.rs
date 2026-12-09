@@ -651,7 +651,42 @@ impl AppState {
     /// Only the user starts this; nothing the agent writes reaches it.
     pub fn open_in_editor(&mut self, key: &PrKey, cx: &mut Context<Self>) {
         let worktree = self.store.worktree_path(key);
-        self.editor_error = launch_editor(&self.settings.editor, &worktree, &self.tools.path).err();
+        self.editor_error =
+            launch_editor(&self.settings.editor, &worktree, None, &self.tools.path).err();
+        cx.notify();
+    }
+
+    /// Opens `path` of the PR's worktree at `line`, a line of the new file
+    /// or, with `old`, of the old one, which goes to the nearest new line.
+    pub fn open_line_in_editor(
+        &mut self,
+        key: &PrKey,
+        path: &str,
+        line: u32,
+        old: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let line = if old {
+            let patch = match self.bodies.get(key) {
+                Some(PrBody::Loaded { files, .. }) => files
+                    .iter()
+                    .find(|f| f.filename == path)
+                    .and_then(|f| f.patch.as_deref()),
+                _ => None,
+            };
+            periscope_core::diff::new_line_for(patch.unwrap_or_default(), line)
+        } else {
+            line
+        };
+        let worktree = self.store.worktree_path(key);
+        let file = worktree.join(path);
+        self.editor_error = launch_editor(
+            &self.settings.editor,
+            &worktree,
+            Some((&file, line)),
+            &self.tools.path,
+        )
+        .err();
         cx.notify();
     }
 
@@ -914,16 +949,22 @@ impl AppState {
 pub fn launch_editor(
     command: &str,
     worktree: &std::path::Path,
+    target: Option<(&std::path::Path, u32)>,
     path_env: &std::ffi::OsStr,
 ) -> Result<(), String> {
     if !worktree.is_dir() {
         return Err(t!("editor.no_worktree").to_string());
     }
-    let (program, args) = periscope_core::settings::editor_command(command)
-        .ok_or_else(|| t!("editor.no_command").to_string())?;
+    let file = target.map(|(f, line)| (f.to_string_lossy(), line));
+    let (program, args) = periscope_core::settings::editor_args(
+        command,
+        &worktree.to_string_lossy(),
+        file.as_ref().map(|(f, line)| (f.as_ref(), *line)),
+    )
+    .ok_or_else(|| t!("editor.no_command").to_string())?;
     let mut child = std::process::Command::new(&program)
         .args(args)
-        .arg(worktree)
+        .current_dir(worktree)
         .env("PATH", path_env)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -968,7 +1009,13 @@ mod tests {
         let args = dir.path().join("args");
         let fifo = std::ffi::CString::new(args.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
-        launch_editor(r#"fake-editor --new "a b;c""#, &worktree, bin.as_os_str()).unwrap();
+        launch_editor(
+            r#"fake-editor --new "a b;c""#,
+            &worktree,
+            None,
+            bin.as_os_str(),
+        )
+        .unwrap();
         assert_eq!(
             std::fs::read_to_string(&args).unwrap(),
             format!("--new\na b;c\n{}\n", worktree.display())
@@ -980,8 +1027,9 @@ mod tests {
     fn a_missing_worktree_or_command_is_reported() {
         let dir = tempfile::tempdir().unwrap();
         let bin = fake_editor(dir.path());
-        assert!(launch_editor("fake-editor", &dir.path().join("none"), bin.as_os_str()).is_err());
-        assert!(launch_editor("  ", dir.path(), bin.as_os_str()).is_err());
-        assert!(launch_editor("no-such-editor", dir.path(), bin.as_os_str()).is_err());
+        let none = dir.path().join("none");
+        assert!(launch_editor("fake-editor", &none, None, bin.as_os_str()).is_err());
+        assert!(launch_editor("  ", dir.path(), None, bin.as_os_str()).is_err());
+        assert!(launch_editor("no-such-editor", dir.path(), None, bin.as_os_str()).is_err());
     }
 }

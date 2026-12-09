@@ -9,7 +9,8 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::diff::{
-    Diff, DiffAnnotation, DiffDecoration, DiffLinePosition, DiffLineRange, DiffSide, DiffState,
+    Diff, DiffAnnotation, DiffDecoration, DiffGutterMarker, DiffLinePosition, DiffLineRange,
+    DiffSide, DiffState,
 };
 use gpui_component::input::{Textarea, TextareaState};
 use gpui_component::link::Link;
@@ -46,6 +47,8 @@ pub struct PrPane {
     pub(crate) highlight: Option<(PrKey, DiffLineRange)>,
     /// Where the diff scrolls to once it is drawn.
     scroll_to: Option<(PrKey, DiffLinePosition)>,
+    /// The diff line last clicked, which opens in the editor.
+    pub(crate) line: Option<(PrKey, DiffLinePosition)>,
     /// The line a draft is being written on.
     pub editor: Option<DraftEditor>,
     pub review_form: Option<Entity<ReviewForm>>,
@@ -65,6 +68,7 @@ pub struct DraftEditor {
 }
 
 const EDITOR_ID: &str = "draft-editor";
+const LINE_EDITOR_ID: &str = "diff-open-line";
 
 fn side_of(side: DiffSide) -> Side {
     match side {
@@ -119,6 +123,7 @@ impl PrPane {
             diffs: HashMap::new(),
             highlight: None,
             scroll_to: None,
+            line: None,
             editor: None,
             review_form: None,
             _form_subscription: None,
@@ -341,12 +346,27 @@ impl PrPane {
                         DiffDecoration::new(r.clone()).with_background(c(palette(cx).accent_soft))
                     }),
             )
+            .chain(self.line.as_ref().filter(|(k, _)| k == key).map(|(_, at)| {
+                DiffDecoration::new(DiffLineRange::new(
+                    at.path().clone(),
+                    at.side(),
+                    at.line(),
+                    at.line(),
+                ))
+                .with_background(c(palette(cx).surface))
+            }))
             .collect();
         let editor = editor.map(|e| e.input.clone());
         let pane = cx.entity();
         let state = self.state.clone();
         let key = key.clone();
         let on_add = pane.clone();
+        let (on_click, on_open, click_key) = (pane.clone(), pane.clone(), key.clone());
+        let marker = self
+            .line
+            .as_ref()
+            .filter(|(k, _)| *k == click_key)
+            .map(|(_, at)| DiffGutterMarker::new(LINE_EDITOR_ID, at.clone()));
         Diff::new(diff)
             .annotations(annotations)
             .decorations(decorations)
@@ -372,6 +392,42 @@ impl PrPane {
             .on_add_annotation(move |range, window, cx| {
                 on_add.update(cx, |this, cx| this.open_editor(range, window, cx));
             })
+            .on_line_click(move |position, _, _, cx| {
+                on_click.update(cx, |this, cx| {
+                    this.line = Some((click_key.clone(), position.clone()));
+                    cx.notify();
+                });
+            })
+            .gutter_markers(marker)
+            .render_gutter_marker(move |_, _, _| {
+                let pane = on_open.clone();
+                div().debug_selector(|| LINE_EDITOR_ID.into()).child(
+                    Button::new(LINE_EDITOR_ID)
+                        .ghost()
+                        .xsmall()
+                        .icon(Icon::new(IconName::ExternalLink))
+                        .tooltip(t!("diff.open_line").to_string())
+                        .on_click(move |_, _, cx: &mut App| {
+                            pane.update(cx, |this, cx| this.open_line(cx));
+                        }),
+                )
+            })
+    }
+
+    /// Opens the diff line last clicked in the editor.
+    pub fn open_line(&mut self, cx: &mut Context<Self>) {
+        let Some((key, at)) = self.line.clone() else {
+            return;
+        };
+        self.state.update(cx, |s, cx| {
+            s.open_line_in_editor(
+                &key,
+                at.path(),
+                at.line() as u32,
+                at.side() == DiffSide::Original,
+                cx,
+            )
+        });
     }
 }
 
