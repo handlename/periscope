@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder;
@@ -27,13 +27,13 @@ use periscope_core::pr::PrKey;
 use periscope_core::prompt::FileChange;
 use rust_i18n::t;
 
-use crate::app_state::{AppState, Draft, PrBody};
+use crate::app_state::{AppState, Draft, PrBody, ThreadsBody};
 use crate::github::DraftComment;
 use crate::icons::IconName;
 use crate::theme::{Palette, c, palette};
 use crate::ui::find::{self, FindBar, FindOp, Findable};
 use crate::ui::review_form::ReviewForm;
-use crate::ui::threads::ThreadsView;
+use crate::ui::threads::{self, ThreadsView};
 use crate::ui::{details, diff_view};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +48,8 @@ pub struct PrPane {
     pub tab: PrTab,
     show_files: bool,
     diffs: HashMap<PrKey, Entity<DiffState>>,
+    /// The `AppState::refreshes` count each diff was built at.
+    diff_refreshes: HashMap<PrKey, u64>,
     /// The lines of the review point last opened in the diff.
     pub(crate) highlight: Option<(PrKey, DiffLineRange)>,
     /// Where the diff scrolls to once it is drawn.
@@ -60,6 +62,9 @@ pub struct PrPane {
     pub threads: Entity<ThreadsView>,
     /// Folded sections of descriptions the user opened or closed.
     details: details::Toggled,
+    /// Review threads in the diff the user folded or unfolded; a resolved
+    /// thread starts folded, others open.
+    pub(crate) thread_folds: HashSet<u64>,
     pub find: FindBar,
     _form_subscription: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
@@ -79,6 +84,7 @@ pub struct DraftEditor {
 }
 
 const EDITOR_ID: &str = "draft-editor";
+const INLINE_THREAD: &str = "inline-thread-";
 const LINE_EDITOR_ID: &str = "diff-open-line";
 
 fn side_of(side: DiffSide) -> Side {
@@ -125,9 +131,12 @@ impl PrPane {
             find::subscribe(&find.input, window, cx),
             cx.observe(&state, |this, state, cx| {
                 // Drop diffs whose PR body was refetched or dropped.
-                let bodies = &state.read(cx).bodies;
-                this.diffs
-                    .retain(|k, _| matches!(bodies.get(k), Some(PrBody::Loaded { .. })));
+                let state = state.read(cx);
+                let built = &this.diff_refreshes;
+                this.diffs.retain(|k, _| {
+                    matches!(state.bodies.get(k), Some(PrBody::Loaded { .. }))
+                        && state.refreshes.get(k) == built.get(k)
+                });
                 cx.notify();
             }),
         ];
@@ -136,6 +145,7 @@ impl PrPane {
             tab: PrTab::Description,
             show_files: true,
             diffs: HashMap::new(),
+            diff_refreshes: HashMap::new(),
             highlight: None,
             scroll_to: None,
             line: None,
@@ -144,6 +154,7 @@ impl PrPane {
             _form_subscription: None,
             threads,
             details: details::Toggled::new(),
+            thread_folds: HashSet::new(),
             find,
             _subscriptions: subscriptions,
         }
@@ -481,6 +492,33 @@ impl PrPane {
                 )
             })
             .collect();
+        let inline = match self.state.read(cx).threads.get(key) {
+            Some(ThreadsBody::Loaded {
+                review,
+                resolved,
+                reactions,
+                ..
+            }) => Some((review.clone(), resolved.clone(), reactions.clone())),
+            _ => None,
+        };
+        if let Some((review, _, _)) = &inline {
+            annotations.extend(review.iter().map(|t| {
+                let id = SharedString::from(format!("{INLINE_THREAD}{}", t.root.id));
+                match (t.root.line, t.root.side) {
+                    (Some(line), side) => DiffAnnotation::line(
+                        id,
+                        DiffLinePosition::new(
+                            t.root.path.clone(),
+                            diff_side(side.unwrap_or(Side::Right)),
+                            line as usize,
+                        ),
+                    ),
+                    // Outdated: its line is gone from the diff.
+                    (None, _) => DiffAnnotation::file(id, t.root.path.clone()),
+                }
+            }));
+        }
+        let folds = self.thread_folds.clone();
         let editor = self.editor.as_ref().filter(|e| &e.key == key);
         if let Some(e) = editor {
             annotations.push(DiffAnnotation::line(EDITOR_ID, e.position.clone()));
@@ -557,6 +595,40 @@ impl PrPane {
                 let ElementId::Name(name) = a.id() else {
                     return div().into_any_element();
                 };
+                if let Some(id) = name
+                    .strip_prefix(INLINE_THREAD)
+                    .and_then(|id| id.parse::<u64>().ok())
+                {
+                    let Some((review, resolved, reactions)) = &inline else {
+                        return div().into_any_element();
+                    };
+                    let Some(thread) = review.iter().find(|t| t.root.id == id) else {
+                        return div().into_any_element();
+                    };
+                    let is_resolved = resolved.contains(&id);
+                    let pane = pane.clone();
+                    return threads::inline_thread(
+                        thread,
+                        is_resolved,
+                        is_resolved != folds.contains(&id),
+                        move |cx| {
+                            pane.update(cx, |this, cx| {
+                                if !this.thread_folds.remove(&id) {
+                                    this.thread_folds.insert(id);
+                                }
+                                cx.notify();
+                            })
+                        },
+                        &key,
+                        reactions,
+                        &state,
+                        &threads::Folding {
+                            toggled: &details,
+                            on_toggle: &on_toggle,
+                        },
+                        p,
+                    );
+                }
                 if name.as_ref() == EDITOR_ID {
                     return match &editor {
                         Some((input, preview, emoji)) => {
@@ -1101,11 +1173,16 @@ impl Render for PrPane {
                     })
                     .into_any_element(),
                 PrTab::Diff => {
+                    let refreshes = self.state.read(cx).refreshes.get(&key).copied();
                     let diff = self
                         .diffs
                         .entry(key.clone())
                         .or_insert_with(|| diff_view::new_state(&files, cx))
                         .clone();
+                    match refreshes {
+                        Some(n) => self.diff_refreshes.insert(key.clone(), n),
+                        None => self.diff_refreshes.remove(&key),
+                    };
                     if let Some((_, position)) = self.scroll_to.take_if(|(k, _)| k == &key) {
                         diff.update(cx, |d, cx| {
                             if d.has_line(&position) {

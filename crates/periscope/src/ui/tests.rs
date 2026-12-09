@@ -2084,6 +2084,8 @@ fn the_open_pr_is_fetched_again(cx: &mut TestAppContext) {
     };
     let before = body(cx);
     assert_ne!(before.0, "Fresh description");
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
 
     // A second request while the first is out starts nothing.
     cx.update(|_, cx| {
@@ -2098,6 +2100,15 @@ fn the_open_pr_is_fetched_again(cx: &mut TestAppContext) {
     files.assert();
     assert_eq!(body(cx), ("Fresh description".to_string(), 1));
     assert!(!cx.update(|_, cx| state.read(cx).refreshing.contains(&key(1))));
+    // The diff is built again from the new files.
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    let diff = cx.update(|_, cx| pane.read(cx).diffs_for_test(&key(1)).unwrap());
+    assert!(cx.update(|_, cx| {
+        diff.read(cx)
+            .has_line(&DiffLinePosition::new("src/new.rs", DiffSide::Modified, 1))
+    }));
     assert!(bounds(cx, "refresh-error".into()).is_none());
 
     // A failure says so and keeps what is shown.
@@ -2111,4 +2122,74 @@ fn the_open_pr_is_fetched_again(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(bounds(cx, "refresh-error".into()).is_some());
     assert_eq!(body(cx), ("Fresh description".to_string(), 1));
+}
+
+#[gpui::test]
+fn review_threads_show_under_their_lines_in_the_diff(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let comment = |id: u64, line: Option<u64>, side: &str, body: &str| {
+        serde_json::json!({
+            "id": id, "in_reply_to_id": null, "path": "src/lib.rs", "line": line, "side": side,
+            "user": { "login": "dev" }, "body": body, "created_at": "2026-12-08T00:00:00Z"
+        })
+    };
+    let _review = server
+        .mock("GET", "/repos/acme/app/pulls/1/comments")
+        .match_query(mockito::Matcher::Any)
+        .with_body(
+            serde_json::json!([
+                comment(31, Some(1), "RIGHT", "On the new line"),
+                comment(32, Some(1), "LEFT", "On the old line"),
+                comment(33, None, "RIGHT", "Outdated one"),
+                comment(34, Some(1), "RIGHT", "Settled one"),
+            ])
+            .to_string(),
+        )
+        .create();
+    let _resolved = server
+        .mock("POST", "/graphql")
+        .match_body(mockito::Matcher::Regex("isResolved".into()))
+        .with_body(
+            serde_json::json!({ "data": { "repository": { "pullRequest": { "reviewThreads": { "nodes": [
+                { "isResolved": true, "comments": { "nodes": [{ "databaseId": 34 }] } }
+            ] } } } } })
+            .to_string(),
+        )
+        .create();
+    let _issue = server
+        .mock("GET", "/repos/acme/app/issues/1/comments")
+        .match_query(mockito::Matcher::Any)
+        .with_body("[]")
+        .create();
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+
+    let outdated = bounds(cx, "inline-thread-33".into()).expect("outdated, at the file's top");
+    let left = bounds(cx, "inline-thread-32".into()).expect("under the removed line");
+    let right = bounds(cx, "inline-thread-31".into()).expect("under the added line");
+    assert!(outdated.top() < left.top(), "{outdated:?} {left:?}");
+    assert!(left.top() < right.top(), "{left:?} {right:?}");
+
+    // A resolved thread starts folded; its header unfolds it.
+    let folded = bounds(cx, "inline-thread-34-resolved-folded".into()).expect("folded");
+    assert!(folded.size.height < right.size.height);
+    cx.simulate_click(
+        point(folded.left() + px(20.), folded.top() + px(12.)),
+        Modifiers::default(),
+    );
+    cx.run_until_parked();
+    assert!(bounds(cx, "inline-thread-34-resolved".into()).is_some());
+    assert!(bounds(cx, "inline-thread-34-resolved-folded".into()).is_none());
+
+    // And an open one folds.
+    let right = bounds(cx, "inline-thread-31".into()).unwrap();
+    cx.simulate_click(
+        point(right.left() + px(20.), right.top() + px(12.)),
+        Modifiers::default(),
+    );
+    cx.run_until_parked();
+    assert!(bounds(cx, "inline-thread-31-folded".into()).is_some());
 }
