@@ -1970,3 +1970,83 @@ fn reactions_show_who_reacted_and_toggle(cx: &mut TestAppContext) {
     );
     assert!(cx.update(|_, cx| state.read(cx).thread_errors.contains_key(&key(1))));
 }
+
+#[gpui::test]
+fn emoji_are_completed_after_a_colon(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    cx.update(|window, cx| {
+        pane.update(cx, |p, cx| {
+            p.open_editor(
+                &DiffLineRange::new("src/lib.rs", DiffSide::Modified, 1, 1),
+                window,
+                cx,
+            )
+        })
+    });
+    cx.run_until_parked();
+    let text = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            pane.read(cx)
+                .editor
+                .as_ref()
+                .unwrap()
+                .input
+                .read(cx)
+                .value()
+                .to_string()
+        })
+    };
+
+    cx.simulate_input("Nice :rocke");
+    cx.run_until_parked();
+    assert!(bounds(cx, "emoji-choices".into()).is_some());
+    assert!(bounds(cx, "emoji-rocket".into()).is_some());
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(text(cx), "Nice 🚀");
+    assert!(bounds(cx, "emoji-choices".into()).is_none());
+
+    // The arrows move the choice; Tab takes it.
+    cx.simulate_input(" :eye");
+    cx.run_until_parked();
+    let second = cx.update(|_, cx| {
+        pane.read(cx)
+            .editor
+            .as_ref()
+            .unwrap()
+            .emoji
+            .as_ref()
+            .unwrap()
+            .choices[1]
+    });
+    cx.simulate_keystrokes("down down up tab");
+    cx.run_until_parked();
+    assert_eq!(text(cx), format!("Nice 🚀 {}", second.emoji));
+
+    // Escape closes the choices and keeps the text; Enter is a new line again.
+    cx.simulate_input(" :sm");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(bounds(cx, "emoji-choices".into()).is_none());
+    assert!(
+        bounds(cx, "draft-editor".into()).is_some(),
+        "the draft stays"
+    );
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(text(cx).ends_with(":sm\n"), "{:?}", text(cx));
+
+    // A click on a choice takes it.
+    cx.simulate_input(":tad");
+    cx.run_until_parked();
+    let tada = bounds(cx, "emoji-tada".into()).unwrap();
+    cx.simulate_click(tada.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(text(cx).ends_with(":sm\n🎉"), "{:?}", text(cx));
+}

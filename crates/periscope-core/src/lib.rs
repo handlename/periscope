@@ -4,6 +4,7 @@ pub mod agent;
 pub mod bin_path;
 pub mod details;
 pub mod diff;
+pub mod emoji;
 pub mod find;
 pub mod git_remote;
 pub mod note;

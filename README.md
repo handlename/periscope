@@ -94,6 +94,7 @@ The bundle identifier is `me.handlena.periscope` (it was `net.handlename.perisco
 | ⌘> | Quote the text or diff lines selected in the pane last clicked into the question to the agent |
 | ⇧⌘P | Switch the draft comment between writing and preview |
 | ⌘Enter / ⇧⌘Enter | In a draft comment: add it to the review / post it now as a single comment |
+| `:` | In a draft comment: offer emoji by GitHub shortcode as you type (`:rocket` → 🚀); ↑ / ↓ choose, Enter or Tab inserts, Esc closes |
 | ⌘Enter | Ask the question you typed |
 | ⌘H / ⌥⌘H | Hide periscope / hide the other apps |
 | ⌘M | Minimize the window |
@@ -196,7 +197,7 @@ A blue dot before a PR's key marks it unread: it has new commits, comments or re
 
 Each PR in the list shows its reviewers as avatars, with the login in a tooltip (a team shows its initial), each followed by an icon: an open circle for review requested, a pencil for commented, a diff mark for changes requested, a check for approved. A reviewer asked again after reviewing counts as requested. Next to the PR number are the head commit's checks: a check when they passed, a cross when one failed, a dot while they run.
 
-The icons are from [Lucide](https://lucide.dev) (ISC License), bundled by gpui-kit-assets.
+The icons are from [Lucide](https://lucide.dev) (ISC License), bundled by gpui-kit-assets. The emoji shortcodes are GitHub's, from the [emojis](https://crates.io/crates/emojis) crate (MIT or Apache-2.0; its Unicode data under the Unicode License v3).
 
 In the note's call tree, the location of a function the PR's diff shows is a link to its lines in the Diff tab. Functions outside the diff are greyed out.
 
