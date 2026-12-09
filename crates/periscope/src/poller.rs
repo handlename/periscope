@@ -127,7 +127,7 @@ impl Jobs {
             question: question.text.clone(),
             model: settings.ask_model.clone(),
             timeout: ASK_TIMEOUT,
-            log: Some(self.store.new_log_path(key, "ask")),
+            log: Some(self.store.new_log_path(key, &format!("ask-{question_id}"))),
         });
         self.ensure_untouched(&wt, &before)?;
         result.map(JobOutcome::Answered).map_err(|e| e.to_string())

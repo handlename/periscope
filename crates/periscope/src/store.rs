@@ -162,7 +162,8 @@ impl Store {
             .join(key.number.to_string())
     }
 
-    /// A new log for a Claude Code session of `key`; `kind` is `review` or `ask`.
+    /// A new log for a Claude Code session of `key`; `kind` is `review` or
+    /// `ask-{question id}`.
     pub fn new_log_path(&self, key: &PrKey, kind: &str) -> PathBuf {
         let secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -172,11 +173,23 @@ impl Store {
 
     /// The newest session log of `key`.
     pub fn latest_log(&self, key: &PrKey) -> Option<PathBuf> {
+        self.latest_log_of(key, "")
+    }
+
+    /// The newest session log of `key` whose kind ends with `kind`, as
+    /// `new_log_path` named it.
+    pub fn latest_log_of(&self, key: &PrKey, kind: &str) -> Option<PathBuf> {
+        let suffix = format!("{kind}.log");
         fs::read_dir(self.logs_dir(key))
             .ok()?
             .flatten()
             .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|e| e == "log"))
+            .filter(|p| {
+                p.extension().is_some_and(|e| e == "log")
+                    && p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.ends_with(&suffix))
+            })
             .max_by_key(|p| {
                 p.file_name()
                     .and_then(|n| n.to_str())
@@ -301,10 +314,24 @@ mod tests {
         assert_eq!(store.latest_log(&key), None);
         let logs = dir.path().join("logs/acme__app__1");
         fs::create_dir_all(&logs).unwrap();
-        for name in ["900-review.log", "1000-ask.log", "99-review.log"] {
+        for name in [
+            "900-review.log",
+            "1000-ask-1.log",
+            "1100-ask-11.log",
+            "99-review.log",
+        ] {
             fs::write(logs.join(name), "").unwrap();
         }
-        assert_eq!(store.latest_log(&key), Some(logs.join("1000-ask.log")));
+        assert_eq!(store.latest_log(&key), Some(logs.join("1100-ask-11.log")));
+        assert_eq!(
+            store.latest_log_of(&key, "-review"),
+            Some(logs.join("900-review.log"))
+        );
+        assert_eq!(
+            store.latest_log_of(&key, "-ask-1"),
+            Some(logs.join("1000-ask-1.log"))
+        );
+        assert_eq!(store.latest_log_of(&key, "-ask-2"), None);
         assert!(store.new_log_path(&key, "review").starts_with(&logs));
     }
 
