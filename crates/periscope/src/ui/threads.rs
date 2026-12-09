@@ -153,9 +153,9 @@ fn target_id(target: &ReplyTarget) -> String {
     }
 }
 
-struct Folding<'a> {
-    toggled: &'a details::Toggled,
-    on_toggle: &'a details::OnToggle,
+pub struct Folding<'a> {
+    pub toggled: &'a details::Toggled,
+    pub on_toggle: &'a details::OnToggle,
 }
 
 fn comment_view(
@@ -274,6 +274,95 @@ fn reactors_text(g: &ReactionGroup) -> String {
         }
     }
     format!("{kind}: {who}")
+}
+
+/// A review thread under its line in the diff: a header that folds it, then
+/// its comments with their reactions. A resolved thread starts folded.
+#[allow(clippy::too_many_arguments)]
+pub fn inline_thread(
+    thread: &CommentThread,
+    resolved: bool,
+    folded: bool,
+    on_fold: impl Fn(&mut gpui::App) + 'static,
+    key: &PrKey,
+    reactions: &HashMap<ReactionTarget, Reactions>,
+    state: &Entity<AppState>,
+    folding: &Folding,
+    p: &'static Palette,
+) -> AnyElement {
+    let root_id = thread.root.id;
+    let selector = format!(
+        "inline-thread-{root_id}{}{}",
+        if resolved { "-resolved" } else { "" },
+        if folded { "-folded" } else { "" }
+    );
+    let count = 1 + thread.replies.len();
+    let header = h_flex()
+        .id(SharedString::from(format!("inline-thread-fold-{root_id}")))
+        .gap_2()
+        .text_size(px(11.5))
+        .text_color(c(p.muted))
+        .cursor_pointer()
+        .child(Icon::new(if folded {
+            IconName::ChevronRight
+        } else {
+            IconName::ChevronDown
+        }))
+        .child(crate::ui::avatar::avatar(
+            &thread.root.author,
+            false,
+            16.,
+            p,
+        ))
+        .child(thread.root.author.clone())
+        .child(t!("threads.comments", n = count).to_string())
+        .when(thread.root.line.is_none(), |el| {
+            el.child(format!("({})", t!("threads.outdated")))
+        })
+        .when(resolved, |el| {
+            el.child(
+                div()
+                    .px_2()
+                    .rounded(px(4.))
+                    .bg(c(p.severity[3].1))
+                    .text_color(c(p.ok))
+                    .child(t!("threads.resolved").to_string()),
+            )
+        })
+        .on_click(move |_, _, cx| on_fold(cx));
+    let mut card = v_flex()
+        .id(SharedString::from(selector.clone()))
+        .debug_selector(move || selector)
+        .gap_2()
+        .mx_2()
+        .my_1()
+        .p_2()
+        .rounded(px(6.))
+        .border_1()
+        .border_color(c(p.line))
+        .bg(c(if resolved { p.bg } else { p.surface }))
+        .text_size(px(12.5))
+        .child(header);
+    if !folded {
+        for comment in std::iter::once(&thread.root).chain(&thread.replies) {
+            card = card.child(comment_view(
+                comment.id,
+                &comment.author,
+                &comment.created_at,
+                &comment.body,
+                reaction_row(
+                    key,
+                    ReactionTarget::ReviewComment(comment.id),
+                    reactions,
+                    state,
+                    p,
+                ),
+                folding,
+                p,
+            ));
+        }
+    }
+    card.into_any_element()
 }
 
 fn section(title: String, p: &Palette) -> impl IntoElement {
