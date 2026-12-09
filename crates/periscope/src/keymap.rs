@@ -48,6 +48,10 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("periscope.pr.openInEditor", "periscope::OpenInEditor"),
     ("periscope.pane.find", "periscope::FindInPane"),
     (
+        "periscope.draft.togglePreview",
+        "periscope::ToggleDraftPreview",
+    ),
+    (
         "periscope.conversation.addSelection",
         "periscope::AddSelectionToConversation",
     ),
@@ -98,6 +102,7 @@ pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
     (None, "cmd-2", "periscope.pr.showDiff"),
     (None, "cmd-3", "periscope.pr.showComments"),
     (None, "cmd-f", "periscope.pane.find"),
+    (None, "shift-cmd-p", "periscope.draft.togglePreview"),
     (None, "cmd->", "periscope.conversation.addSelection"),
     (None, "cmd-g", "periscope.pane.findNext"),
     (None, "shift-cmd-g", "periscope.pane.findPrevious"),

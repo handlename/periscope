@@ -34,6 +34,7 @@ actions!(
         OpenInEditor,
         OpenLineInEditor,
         FindInPane,
+        ToggleDraftPreview,
         AddSelectionToConversation,
         FindNext,
         FindPrevious,
@@ -172,6 +173,19 @@ pub fn bind_keys(keymap: Option<&str>, cx: &mut gpui::App) -> Vec<String> {
     crate::keymap::apply(keymap, cx)
 }
 
+/// The focus of the panes, where the window's key bindings apply.
+struct PanesFocus(FocusHandle);
+
+impl gpui::Global for PanesFocus {}
+
+/// Gives the focus back to the panes, as when an input that had it is
+/// closed: with no focus, actions reach no view.
+pub fn focus_panes(window: &mut Window, cx: &mut gpui::App) {
+    if let Some(PanesFocus(focus)) = cx.try_global::<PanesFocus>() {
+        window.focus(&focus.clone(), cx);
+    }
+}
+
 pub struct RootView {
     pub state: Entity<AppState>,
     pub pr_list: Entity<PrListView>,
@@ -197,6 +211,7 @@ impl RootView {
         let pr_pane = cx.new(|cx| PrPane::new(state.clone(), window, cx));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        cx.set_global(PanesFocus(focus.clone()));
         let subscriptions = vec![
             cx.observe(&state, |_, _, cx| cx.notify()),
             cx.subscribe(&note, |this, _, RevealPoint(target), cx| {
@@ -653,6 +668,10 @@ impl Render for RootView {
             .on_action(cx.listener(|this, _: &SelectNextPr, _, cx| this.select_relative(1, cx)))
             .on_action(cx.listener(|this, _: &RefreshList, _, cx| {
                 this.state.update(cx, |s, cx| s.refresh(cx))
+            }))
+            .on_action(cx.listener(|this, _: &ToggleDraftPreview, window, cx| {
+                this.pr_pane
+                    .update(cx, |p, cx| p.toggle_preview(window, cx))
             }))
             .on_action(
                 cx.listener(|this, _: &AddSelectionToConversation, window, cx| {

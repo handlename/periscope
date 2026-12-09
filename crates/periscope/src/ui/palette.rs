@@ -75,6 +75,7 @@ pub fn commands() -> Vec<(String, Box<dyn Action>)> {
         (t!("cmd.open_editor").into(), Box::new(OpenInEditor)),
         (t!("cmd.open_line").into(), Box::new(OpenLineInEditor)),
         (t!("cmd.find").into(), Box::new(FindInPane)),
+        (t!("cmd.draft_preview").into(), Box::new(ToggleDraftPreview)),
         (
             t!("cmd.add_selection").into(),
             Box::new(AddSelectionToConversation),
