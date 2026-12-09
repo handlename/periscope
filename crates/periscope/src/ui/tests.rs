@@ -1633,6 +1633,10 @@ fn find_in_the_note_pane(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(bounds(cx, "find-bar-note".into()).is_none());
     assert_eq!(at(cx), (3, 0));
+    // The keys work again once the bar is closed.
+    cx.simulate_keystrokes("cmd-f");
+    cx.run_until_parked();
+    assert!(bounds(cx, "find-bar-note".into()).is_some());
 }
 
 #[gpui::test]
