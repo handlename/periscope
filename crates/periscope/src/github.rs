@@ -250,7 +250,7 @@ impl GitHubClient {
     issueCount
     pageInfo { hasNextPage endCursor }
     nodes { ... on PullRequest {
-      number title updatedAt headRefOid
+      number title updatedAt createdAt headRefOid
       baseRefName headRefName isCrossRepository
       author { login }
       repository { name owner { login } }
@@ -298,7 +298,7 @@ impl GitHubClient {
     pub fn pr_stack(&self, key: &PrKey) -> Result<Vec<PrSummary>, GitHubError> {
         const MAX_STEPS: usize = 15;
         const FRAGMENT: &str = "fragment pr on PullRequest {
-  number title updatedAt headRefOid isDraft
+  number title updatedAt createdAt headRefOid isDraft
   baseRefName headRefName isCrossRepository
   author { login }
   repository { name owner { login } }
@@ -793,6 +793,7 @@ fn pr_summary(node: &Value) -> Option<PrSummary> {
             .unwrap_or("ghost")
             .to_string(),
         updated_at: str_of(&node["updatedAt"]),
+        created_at: str_of(&node["createdAt"]),
         reviewers: {
             let requested = || nodes(&node["reviewRequests"]).map(|n| &n["requestedReviewer"]);
             let teams: Vec<&str> = requested().filter_map(|r| r["slug"].as_str()).collect();

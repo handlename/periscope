@@ -38,6 +38,8 @@ pub struct Settings {
     /// The model that answers questions.
     #[serde(deserialize_with = "model_id")]
     pub ask_model: Option<String>,
+    /// How the PR list is grouped.
+    pub pr_grouping: PrGrouping,
 }
 
 impl Default for Settings {
@@ -55,6 +57,7 @@ impl Default for Settings {
             pause_at_seven_day: None,
             review_model: None,
             ask_model: None,
+            pr_grouping: PrGrouping::Topic,
         }
     }
 }
@@ -202,6 +205,19 @@ pub struct RepoSetting {
     /// `owner/repo`
     pub repo: String,
     pub clone_path: PathBuf,
+}
+
+/// How the PR list is grouped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PrGrouping {
+    /// By the first-pass note's topic.
+    #[default]
+    Topic,
+    Repository,
+    /// By the day the PR was created, oldest first.
+    CreatedOldest,
+    CreatedNewest,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

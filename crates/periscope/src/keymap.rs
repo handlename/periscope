@@ -43,6 +43,19 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("periscope.list.refresh", "periscope::RefreshList"),
     ("periscope.list.selectPrevious", "periscope::SelectPrevPr"),
     ("periscope.list.selectNext", "periscope::SelectNextPr"),
+    ("periscope.list.groupByTopic", "periscope::GroupByTopic"),
+    (
+        "periscope.list.groupByRepository",
+        "periscope::GroupByRepository",
+    ),
+    (
+        "periscope.list.groupByCreatedOldest",
+        "periscope::GroupByCreatedOldest",
+    ),
+    (
+        "periscope.list.groupByCreatedNewest",
+        "periscope::GroupByCreatedNewest",
+    ),
     ("periscope.review.start", "periscope::Rereview"),
     ("periscope.review.openForm", "periscope::OpenReviewForm"),
     ("periscope.pr.openInEditor", "periscope::OpenInEditor"),

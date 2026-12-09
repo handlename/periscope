@@ -54,6 +54,8 @@ pub struct PrSummary {
     pub author: String,
     pub updated_at: String,
     #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
     pub reviewers: Vec<Reviewer>,
     #[serde(default)]
     pub ci: Option<CiState>,

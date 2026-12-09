@@ -23,6 +23,7 @@ use crate::ui::pr_pane::{PrPane, PrTab};
 use crate::ui::settings_view::SettingsView;
 use gpui_component::diff::DiffSide;
 use periscope_core::quote::{Source, quote};
+use periscope_core::settings::PrGrouping;
 use periscope_core::usage::Tripped;
 
 actions!(
@@ -45,6 +46,10 @@ actions!(
         Rereview,
         RefreshList,
         RefreshPr,
+        GroupByTopic,
+        GroupByRepository,
+        GroupByCreatedOldest,
+        GroupByCreatedNewest,
         ShowDescription,
         ShowDiff,
         ShowComments,
@@ -334,6 +339,14 @@ impl RootView {
         self.state.update(cx, |s, cx| {
             let mut settings = s.settings.clone();
             settings.agent_pane = !settings.agent_pane;
+            s.save_error = s.save_settings(settings, cx).err();
+        });
+    }
+
+    fn set_grouping(&mut self, by: PrGrouping, cx: &mut Context<Self>) {
+        self.state.update(cx, |s, cx| {
+            let mut settings = s.settings.clone();
+            settings.pr_grouping = by;
             s.save_error = s.save_settings(settings, cx).err();
         });
     }
@@ -704,6 +717,20 @@ impl Render for RootView {
                 if let Some(key) = this.state.read(cx).selected.clone() {
                     this.state.update(cx, |s, cx| s.open_in_editor(&key, cx));
                 }
+            }))
+            .on_action(
+                cx.listener(|this, _: &GroupByTopic, _, cx| {
+                    this.set_grouping(PrGrouping::Topic, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &GroupByRepository, _, cx| {
+                this.set_grouping(PrGrouping::Repository, cx)
+            }))
+            .on_action(cx.listener(|this, _: &GroupByCreatedOldest, _, cx| {
+                this.set_grouping(PrGrouping::CreatedOldest, cx)
+            }))
+            .on_action(cx.listener(|this, _: &GroupByCreatedNewest, _, cx| {
+                this.set_grouping(PrGrouping::CreatedNewest, cx)
             }))
             .on_action(cx.listener(|this, _: &RefreshPr, _, cx| {
                 if let Some(key) = this.state.read(cx).selected.clone() {
