@@ -103,6 +103,7 @@ menu:
 code:
   copy: コードをコピー
 note:
+  quote_point: この指摘を質問に引用
   open_in_diff: 差分でこの行を表示
   call_tree: 呼び出しツリー
   no_selection: 一覧から PR を選んでください。
@@ -241,6 +242,7 @@ ci:
   failed: CI 失敗
   running: CI 実行中
 cmd:
+  quote_review_point: "対話: 指摘を質問に引用"
   group_by_topic: "PR 一覧: トピック別にまとめる"
   group_by_repository: "PR 一覧: リポジトリ別にまとめる"
   group_by_created_oldest: "PR 一覧: 作成日別にまとめる (古い順)"

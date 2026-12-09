@@ -140,6 +140,7 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.draft.addReviewComment` | Add the comment being written to the review | `cmd-enter` | `DraftEditor` |
 | `periscope.draft.addSingleComment` | Post the comment being written now, on its own | `shift-cmd-enter` | `DraftEditor` |
 | `periscope.conversation.addSelection` | Quote the selection in the pane last clicked into the question to the agent | `cmd->` |  |
+| `periscope.conversation.quoteReviewPoint` | Quote the review point last clicked in the note (or the first shown) into the question to the agent |  |  |
 | `periscope.pane.findNext` | Next match | `cmd-g` |  |
 | `periscope.pane.findPrevious` | Previous match | `shift-cmd-g` |  |
 | `periscope.diff.openLineInEditor` | Open the diff line under the pointer, or else the one last clicked, in the editor |  |  |
@@ -201,6 +202,8 @@ Drag the dividers between the panes to resize them. Double-clicking a divider pu
 A draft comment in the Diff tab has **Edit**, which opens it again in the comment editor (Cancel leaves it as it was), and **Remove**. Drafts stay in periscope until the review is submitted.
 
 The Diff tab shows each review thread under the line it is on, on the old or new side, with its comments and reactions; a thread whose line is gone from the diff (outdated) shows at the top of its file. A resolved thread starts folded. Click a thread's header to fold or unfold it, and **Reply** under it to answer there as in the Comments tab. In the Comments tab, a thread's location (`src/lib.rs:12`) opens the Diff tab at its lines, marks them and unfolds the thread there; an outdated thread has no link.
+
+The quote button at the right of a review point (or **Conversation: Quote the review point in the question** in the command palette, for the review point last clicked) adds it to the question to the agent with its severity, title, detail and location.
 
 Clicking a review point's location (`src/config.rs:42`, or a range such as `src/config.rs:40-44`) opens the Diff tab at those lines of the new version and marks them. A review point without a file and line has no link. A line outside the diff's context shows the top of its file instead.
 
