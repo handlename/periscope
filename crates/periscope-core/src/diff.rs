@@ -112,6 +112,22 @@ fn parse_hunk_header(line: &str) -> Option<Hunk> {
     })
 }
 
+/// The line of the new file nearest to line `old` of the old file in
+/// `patch`: the same line when it is kept, else the next new line of its
+/// hunk, else the one before it, else the hunk's start. 1 when the patch
+/// does not show the line.
+pub fn new_line_for(patch: &str, old: u32) -> u32 {
+    for hunk in parse_patch(patch) {
+        let Some(at) = hunk.lines.iter().position(|l| l.old_line == Some(old)) else {
+            continue;
+        };
+        let after = hunk.lines[at..].iter().find_map(|l| l.new_line);
+        let before = hunk.lines[..at].iter().rev().find_map(|l| l.new_line);
+        return after.or(before).unwrap_or(hunk.new_start).max(1);
+    }
+    1
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -178,5 +194,15 @@ mod tests {
         let hunks = parse_patch("@@ -1,1 +1,1 @@\n-a\n+b\n@@ -20,1 +20,1 @@ x\n-c\n+d");
         assert_eq!(hunks.len(), 2);
         assert_eq!(hunks[1].lines[0].anchor(), (20, Side::Left));
+    }
+
+    #[test]
+    fn removed_lines_map_to_the_nearest_new_line() {
+        let patch = "@@ -10,4 +10,3 @@\n a\n-b\n-c\n d\n@@ -30,2 +29,1 @@\n x\n-y";
+        assert_eq!(new_line_for(patch, 10), 10);
+        assert_eq!(new_line_for(patch, 11), 11);
+        assert_eq!(new_line_for(patch, 12), 11);
+        assert_eq!(new_line_for(patch, 31), 29);
+        assert_eq!(new_line_for(patch, 99), 1);
     }
 }

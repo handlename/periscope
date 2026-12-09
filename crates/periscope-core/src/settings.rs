@@ -124,6 +124,56 @@ pub fn editor_command(command: &str) -> Option<(String, Vec<String>)> {
     Some((words.next()?, words.collect()))
 }
 
+/// The program and arguments that open `worktree`, or `file` at `line` in
+/// it. A command with `{file}`, `{line}` or `{worktree}` in it gets those
+/// filled in and nothing added. Otherwise the file goes in the form the
+/// editor named by the program reads: `--goto file:line` for VS Code and its
+/// forks, `file:line` for Zed, Sublime Text and Helix, `+line file` for Vim
+/// and Emacs, `--line line file` for JetBrains IDEs, the file alone for
+/// anything else.
+pub fn editor_args(
+    command: &str,
+    worktree: &str,
+    target: Option<(&str, u32)>,
+) -> Option<(String, Vec<String>)> {
+    let (program, mut args) = editor_command(command)?;
+    if args.iter().any(|a| {
+        ["{file}", "{line}", "{worktree}"]
+            .iter()
+            .any(|t| a.contains(t))
+    }) {
+        let (file, line) = target.unwrap_or((worktree, 1));
+        for a in &mut args {
+            *a = a
+                .replace("{worktree}", worktree)
+                .replace("{file}", file)
+                .replace("{line}", &line.to_string());
+        }
+        return Some((program, args));
+    }
+    let Some((file, line)) = target else {
+        args.push(worktree.into());
+        return Some((program, args));
+    };
+    let name = program.rsplit('/').next().unwrap_or(&program);
+    let at = format!("{file}:{line}");
+    let tail: Vec<String> = match name {
+        "code" | "code-insiders" | "codium" | "cursor" | "windsurf" => {
+            vec![worktree.into(), "--goto".into(), at]
+        }
+        "zed" | "subl" => vec![worktree.into(), at],
+        "hx" | "helix" => vec![at],
+        "vim" | "nvim" | "vi" | "mvim" | "gvim" | "emacs" | "emacsclient" | "nano" => {
+            vec![format!("+{line}"), file.into()]
+        }
+        "idea" | "goland" | "rustrover" | "webstorm" | "pycharm" | "clion" | "phpstorm"
+        | "rubymine" => vec!["--line".into(), line.to_string(), file.into()],
+        _ => vec![file.into()],
+    };
+    args.extend(tail);
+    Some((program, args))
+}
+
 impl Settings {
     pub fn poll_interval_secs(&self) -> u64 {
         self.poll_interval_secs
@@ -204,6 +254,36 @@ mod tests {
         assert_eq!(parse_usage_limit("0"), None);
         assert_eq!(parse_usage_limit("101"), None);
         assert_eq!(parse_usage_limit("lots"), None);
+    }
+
+    #[test]
+    fn editor_args_put_the_line_where_each_editor_reads_it() {
+        use super::editor_args;
+        let run = |command: &str, target| {
+            editor_args(command, "/wt", target).map(|(p, a)| format!("{p} {}", a.join(" ")))
+        };
+        let at = Some(("/wt/src/a.rs", 7));
+        assert_eq!(
+            run("code --new-window", None).unwrap(),
+            "code --new-window /wt"
+        );
+        assert_eq!(run("code", at).unwrap(), "code /wt --goto /wt/src/a.rs:7");
+        assert_eq!(
+            run("/usr/local/bin/zed", at).unwrap(),
+            "/usr/local/bin/zed /wt /wt/src/a.rs:7"
+        );
+        assert_eq!(run("nvim", at).unwrap(), "nvim +7 /wt/src/a.rs");
+        assert_eq!(run("idea", at).unwrap(), "idea --line 7 /wt/src/a.rs");
+        assert_eq!(
+            run(r#"open -a "Visual Studio Code""#, at).unwrap(),
+            "open -a Visual Studio Code /wt/src/a.rs"
+        );
+        assert_eq!(
+            run("myedit {worktree} -l {line} {file}", at).unwrap(),
+            "myedit /wt -l 7 /wt/src/a.rs"
+        );
+        assert_eq!(run("myedit {file}:{line}", None).unwrap(), "myedit /wt:1");
+        assert_eq!(run(" ", at), None);
     }
 
     #[test]

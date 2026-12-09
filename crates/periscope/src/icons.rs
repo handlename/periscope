@@ -14,6 +14,7 @@ gpui_kit_assets::icon_assets!(
         Circle,
         CircleDot,
         Diff,
+        ExternalLink,
         FaceGrinning,
         FaceSlightlyFrowning,
         Layers,

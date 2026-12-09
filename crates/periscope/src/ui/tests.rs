@@ -8,7 +8,7 @@ use gpui::{
     size,
 };
 use gpui_component::Root;
-use gpui_component::diff::{DiffLineRange, DiffSide};
+use gpui_component::diff::{DiffLinePosition, DiffLineRange, DiffSide};
 use periscope_core::diff::Side;
 use periscope_core::note::{ReviewNote, Severity, parse_note};
 use periscope_core::pr::{PrKey, PrSummary};
@@ -272,6 +272,63 @@ fn a_call_tree_function_opens_the_diff(cx: &mut TestAppContext) {
     let (_, range) = highlight.expect("marked lines");
     assert_eq!(range.path().as_ref(), "src/lib.rs");
     assert_eq!((range.start(), range.end()), (1, 1));
+}
+
+#[gpui::test]
+fn a_diff_line_opens_in_the_editor(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("args");
+    let editor = dir.path().join("fake-editor");
+    std::fs::write(
+        &editor,
+        format!("#!/bin/sh\necho \"$@\" > '{}'\n", out.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut s = state();
+    s.settings.editor = format!("{} {{file}}:{{line}}", editor.display());
+    let worktree = s.store.worktree_path(&key(1));
+    std::fs::create_dir_all(&worktree).unwrap();
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    assert!(
+        bounds(cx, "diff-open-line".into()).is_none(),
+        "no line clicked"
+    );
+
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    cx.update(|_, cx| {
+        pane.update(cx, |p, cx| {
+            p.line = Some((
+                key(1),
+                DiffLinePosition::new("src/lib.rs", DiffSide::Original, 1),
+            ));
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    let button = bounds(cx, "diff-open-line".into()).expect("open button by the line");
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    // The editor runs detached; PATH is empty in tests, so the script only
+    // uses the shell's builtins.
+    for _ in 0..100 {
+        if std::fs::read_to_string(&out).is_ok_and(|a| a.ends_with('\n')) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let args = std::fs::read_to_string(&out).expect("the editor ran");
+    assert_eq!(
+        args.trim(),
+        format!("{}:1", worktree.join("src/lib.rs").display())
+    );
+    let error = cx.update(|_, cx| state.read(cx).editor_error.clone());
+    assert_eq!(error, None);
 }
 
 #[gpui::test]

@@ -11,6 +11,7 @@ diagram:
   prev: 前のステップ
   next: 次のステップ
 diff:
+  open_line: この行をエディタで開く
   no_patch: 差分なし
 facts:
   files: ファイル
@@ -220,6 +221,7 @@ cmd:
   review: "PR: レビューする（初回または再レビュー）"
   refresh: "PR 一覧: 更新"
   open_editor: "PR: worktree をエディタで開く"
+  open_line: "差分: クリックした行をエディタで開く"
   open_github: "PR: GitHub で開く"
   open_review: "PR: レビューを送信…"
   description: "PR ペイン: 説明を表示"
