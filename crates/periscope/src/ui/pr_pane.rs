@@ -33,7 +33,7 @@ use crate::icons::IconName;
 use crate::theme::{Palette, c, palette};
 use crate::ui::find::{self, FindBar, FindOp, Findable};
 use crate::ui::review_form::ReviewForm;
-use crate::ui::threads::{self, ThreadsView};
+use crate::ui::threads::{self, JumpToThread, ThreadsView};
 use crate::ui::{details, diff_view};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,6 +129,9 @@ impl PrPane {
         let find = FindBar::new(find::Pane::Pr, window, cx);
         let subscriptions = vec![
             find::subscribe(&find.input, window, cx),
+            cx.subscribe(&threads, |this, _, e: &JumpToThread, cx| {
+                this.jump_to_thread(e.0, cx)
+            }),
             cx.observe(&state, |this, state, cx| {
                 // Drop diffs whose PR body was refetched or dropped.
                 let state = state.read(cx);
@@ -176,6 +179,42 @@ impl PrPane {
         ));
         self.tab = PrTab::Diff;
         cx.notify();
+    }
+
+    /// Shows the review thread with root comment `id` in the diff: its lines
+    /// marked and scrolled to, and the thread unfolded.
+    pub fn jump_to_thread(&mut self, id: u64, cx: &mut Context<Self>) {
+        let state = self.state.read(cx);
+        let Some(key) = state.selected.clone() else {
+            return;
+        };
+        let Some(ThreadsBody::Loaded {
+            review, resolved, ..
+        }) = state.threads.get(&key)
+        else {
+            return;
+        };
+        let Some(root) = review.iter().map(|t| &t.root).find(|c| c.id == id) else {
+            return;
+        };
+        let Some(end) = root.line.map(|l| l as usize) else {
+            return;
+        };
+        let side = diff_side(root.side.unwrap_or(Side::Right));
+        let start = root.start_line.map_or(end, |l| l as usize);
+        let path = root.path.clone();
+        // Folded is resolved XOR in `thread_folds`.
+        if resolved.contains(&id) {
+            self.thread_folds.insert(id);
+        } else {
+            self.thread_folds.remove(&id);
+        }
+        self.highlight = Some((
+            key.clone(),
+            DiffLineRange::new(path.clone(), side, start, end),
+        ));
+        self.scroll_to = Some((key, DiffLinePosition::new(path, side, end)));
+        self.set_tab(PrTab::Diff, cx);
     }
 
     pub fn set_tab(&mut self, tab: PrTab, cx: &mut Context<Self>) {

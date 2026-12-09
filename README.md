@@ -193,7 +193,7 @@ The title bar shows the selected PR and has buttons for the command palette and 
 
 Drag the dividers between the panes to resize them. Double-clicking a divider puts the pane beside it back at its default width: 260 pt for the PR list, 340 pt for the agent conversations pane and 600 pt for the PR pane. The note pane takes the rest.
 
-The Diff tab shows each review thread under the line it is on, on the old or new side, with its comments and reactions; a thread whose line is gone from the diff (outdated) shows at the top of its file. A resolved thread starts folded. Click a thread's header to fold or unfold it. Reply in the Comments tab.
+The Diff tab shows each review thread under the line it is on, on the old or new side, with its comments and reactions; a thread whose line is gone from the diff (outdated) shows at the top of its file. A resolved thread starts folded. Click a thread's header to fold or unfold it. Reply in the Comments tab. In the Comments tab, a thread's location (`src/lib.rs:12`) opens the Diff tab at its lines, marks them and unfolds the thread there; an outdated thread has no link.
 
 Clicking a review point's location (`src/config.rs:42`, or a range such as `src/config.rs:40-44`) opens the Diff tab at those lines of the new version and marks them. A review point without a file and line has no link. A line outside the diff's context shows the top of its file instead.
 

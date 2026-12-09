@@ -2193,3 +2193,64 @@ fn review_threads_show_under_their_lines_in_the_diff(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(bounds(cx, "inline-thread-31-folded".into()).is_some());
 }
+
+#[gpui::test]
+fn a_thread_in_the_comments_tab_jumps_to_its_lines(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let comment = |id: u64, line: Option<u64>, side: &str| {
+        serde_json::json!({
+            "id": id, "in_reply_to_id": null, "path": "src/lib.rs", "line": line, "side": side,
+            "user": { "login": "dev" }, "body": "Look here", "created_at": "2026-12-08T00:00:00Z"
+        })
+    };
+    let _review = server
+        .mock("GET", "/repos/acme/app/pulls/1/comments")
+        .match_query(mockito::Matcher::Any)
+        .with_body(
+            serde_json::json!([comment(41, Some(1), "LEFT"), comment(42, None, "RIGHT")])
+                .to_string(),
+        )
+        .create();
+    let _resolved = server
+        .mock("POST", "/graphql")
+        .match_body(mockito::Matcher::Regex("isResolved".into()))
+        .with_body(
+            serde_json::json!({ "data": { "repository": { "pullRequest": { "reviewThreads": { "nodes": [
+                { "isResolved": true, "comments": { "nodes": [{ "databaseId": 41 }] } }
+            ] } } } } })
+            .to_string(),
+        )
+        .create();
+    let _issue = server
+        .mock("GET", "/repos/acme/app/issues/1/comments")
+        .match_query(mockito::Matcher::Any)
+        .with_body("[]")
+        .create();
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowComments);
+    cx.run_until_parked();
+
+    assert!(
+        bounds(cx, "thread-location-42".into()).is_none(),
+        "an outdated thread has no line to go to"
+    );
+    let link = bounds(cx, "thread-location-41".into()).expect("a link to the line");
+    cx.simulate_click(link.center(), Modifiers::default());
+    cx.run_until_parked();
+
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    assert_eq!(cx.update(|_, cx| pane.read(cx).tab), PrTab::Diff);
+    assert_eq!(
+        cx.update(|_, cx| pane.read(cx).highlight.clone()),
+        Some((
+            key(1),
+            DiffLineRange::new("src/lib.rs", DiffSide::Original, 1, 1)
+        ))
+    );
+    assert!(
+        bounds(cx, "inline-thread-41-resolved".into()).is_some(),
+        "the resolved thread is unfolded"
+    );
+}
