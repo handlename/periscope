@@ -176,6 +176,7 @@ settings:
   save: Save settings
   saved: Settings saved.
 draft:
+  edit: Edit
   post: Add single comment
   save_tip: Keep it for the review you submit (⌘Enter)
   post_tip: Post it now, on its own (⇧⌘Enter)
