@@ -2,12 +2,11 @@ use std::collections::HashSet;
 
 use gpui::{
     AnyElement, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, Styled, Window, div, px,
+    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement;
-use gpui_component::text::TextView;
 use gpui_component::{Icon, Sizable, h_flex, v_flex};
 use periscope_core::pr::PrKey;
 use periscope_core::thread::CommentThread;
@@ -199,7 +198,7 @@ fn comment_view(
             folding.toggled,
             folding.on_toggle,
             &|id, text| {
-                TextView::markdown(SharedString::from(id), text)
+                super::find::view(super::find::Pane::Pr, SharedString::from(id), text)
                     .image_source(crate::images::source)
                     .selectable(true)
             },
@@ -256,11 +255,14 @@ impl Render for ThreadsView {
             toggled: &toggled,
             on_toggle: &on_toggle,
         };
+        let scroll = super::find::scroll_handle(super::find::Pane::Pr);
         let root = v_flex()
             .id("threads")
             .debug_selector(|| "threads".into())
             .size_full()
-            .overflow_y_scrollbar()
+            .overflow_y_scroll()
+            .track_scroll(&scroll)
+            .vertical_scrollbar(&scroll)
             .p_4()
             .gap_2()
             .text_size(px(13.));

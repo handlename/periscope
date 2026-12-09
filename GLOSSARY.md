@@ -92,7 +92,7 @@ The figure was taken from a debug build with one-off tooling and is not generate
 | # | Term | Identifier | UI label (en) | UI label (ja) | Definition |
 |---|---|---|---|---|---|
 | 1 | PR list | `PrListView` | — | — | The left pane: every PR the query found, grouped |
-| 2 | List filter | `PrListView::query` | Search PRs | PR を検索 | Narrows the list by PR key, title or author. It never changes the query |
+| 2 | List filter | — | — | — | Removed: the command palette finds a PR in the list after `#` |
 | 3 | Poll status | `poll-status` | Updated at … / Refresh list | … に更新 / 一覧を再取得 | In the status bar: when the list was last fetched, and the button that polls now (⇧⌘R) |
 | 4 | Group | `grouped` | — | — | A heading over PRs whose review notes share a `group`. PRs without a note are under "Other" |
 | 5 | PR row | `pr-row-{stem}` | — | — | One PR in the list. Selecting it opens the note pane and the PR pane |
@@ -119,6 +119,7 @@ The figure was taken from a debug build with one-off tooling and is not generate
 | — | Unread badge | `PrRecord::seen`, `unread-{stem}` | — | — | A dot before the PR key: the PR has activity on GitHub or a new note since it was last opened |
 | — | Title bar | `TitleBar` | — | — | The top of the window, drawn by the app beside the traffic lights: the selected PR, the command palette button and the Settings button |
 | — | Status bar | `StatusBar` | — | — | The bottom of the window: the pane toggles and the poll status |
+| — | Find bar | `FindBar` | Find in this pane | このペインを検索 | Above the content of the note, PR or agent conversations pane, opened with ⌘F in the pane last clicked: matches are highlighted and counted, Enter / ⇧Enter or ⌘G / ⇧⌘G move between them, Escape closes it. On the Diff tab it searches the diff lines |
 | — | Command palette | `CommandPalette` | Command Palette | コマンドパレット | Every command with its command ID and shortcut (⌘K); after `#`, the PRs in the list |
 | — | Agent conversations pane | `AgentPane` | Agent conversations | エージェントとの対話 | The pane between the PR list and the note pane: the session log of the latest review and the questions to the agent with their answers. Hidden and shown with ⌥⌘\\; whether it is shown is saved in the settings |
 | — | Call tree | `ReviewNote::call_tree`, `CallNode` | Call tree / Added / Changed / Existing | 呼び出しツリー / 追加 / 変更 / 既存 | The functions the PR adds or changes and the calls between them, drawn as boxes. Each box with callees folds. A function the diff shows links to its lines there (`CallNode::target`); the others are greyed out |

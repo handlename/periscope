@@ -3,7 +3,8 @@ use std::collections::{BTreeSet, HashSet};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+    Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
+    div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::checkbox::Checkbox;
@@ -16,6 +17,7 @@ use rust_i18n::t;
 
 use crate::app_state::{AppState, PrBody, ReviewDisplay};
 use crate::theme::{Palette, c, palette, severity_colors};
+use crate::ui::find::{self, FindBar, FindOp, Findable};
 use crate::ui::pr_list::severity_label;
 use crate::ui::root::OpenSettings;
 use crate::ui::{call_tree, diagram};
@@ -44,28 +46,34 @@ pub struct NotePane {
     /// The PR and reviewed head the diagram position belongs to; a new
     /// selection or a new note starts the diagram over.
     shown_for: Option<(PrKey, Option<String>)>,
+    pub find: FindBar,
     _subscriptions: Vec<Subscription>,
 }
 
 impl NotePane {
-    pub fn new(state: Entity<AppState>, _window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let subscriptions = vec![cx.observe(&state, |this, state, cx| {
-            let state = state.read(cx);
-            let selected = state.selected.clone().map(|k| {
-                let head = state
-                    .records
-                    .get(&k)
-                    .and_then(|r| r.reviewed_head_sha.clone());
-                (k, head)
-            });
-            if selected != this.shown_for {
-                this.shown_for = selected;
-                this.scene = 0;
-                this.step = None;
-                this.collapsed.clear();
-            }
-            cx.notify();
-        })];
+    pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let find = FindBar::new(find::Pane::Note, window, cx);
+        let find_subscription = find::subscribe(&find.input, window, cx);
+        let subscriptions = vec![
+            find_subscription,
+            cx.observe(&state, |this, state, cx| {
+                let state = state.read(cx);
+                let selected = state.selected.clone().map(|k| {
+                    let head = state
+                        .records
+                        .get(&k)
+                        .and_then(|r| r.reviewed_head_sha.clone());
+                    (k, head)
+                });
+                if selected != this.shown_for {
+                    this.shown_for = selected;
+                    this.scene = 0;
+                    this.step = None;
+                    this.collapsed.clear();
+                }
+                cx.notify();
+            }),
+        ];
         Self {
             state,
             shown: SEVERITIES.into_iter().collect(),
@@ -73,6 +81,7 @@ impl NotePane {
             step: None,
             collapsed: HashSet::new(),
             shown_for: None,
+            find,
             _subscriptions: subscriptions,
         }
     }
@@ -135,8 +144,25 @@ fn section(title: SharedString, p: &Palette) -> impl IntoElement {
         .child(title.to_uppercase())
 }
 
+impl Findable for NotePane {
+    fn find(&mut self, op: FindOp, window: &mut Window, cx: &mut Context<Self>) {
+        self.find.run(op, None, window, cx);
+        cx.notify();
+    }
+}
+
 impl Render for NotePane {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let scroll = find::begin(find::Pane::Note, window, cx);
+        let body = self.body(&scroll, cx);
+        find::flush(cx);
+        let bar = self.find.render(palette(cx), find::handler(cx), cx);
+        find::frame(bar, body)
+    }
+}
+
+impl NotePane {
+    fn body(&mut self, scroll: &ScrollHandle, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let p = palette(cx);
         let mono = cx.theme().mono_font_family.clone();
         let state = self.state.read(cx);
@@ -146,7 +172,9 @@ impl Render for NotePane {
             .size_full()
             .bg(c(p.bg))
             .p_4()
-            .overflow_y_scrollbar();
+            .overflow_y_scroll()
+            .track_scroll(scroll)
+            .vertical_scrollbar(scroll);
         let Some(pr) = state.selected_summary() else {
             return body.child(
                 div()
@@ -606,7 +634,7 @@ fn point_view(
 }
 
 fn md(id: impl Into<SharedString>, text: &str) -> TextView {
-    super::markdown(id, text)
+    super::markdown(super::find::Pane::Note, id, text)
 }
 
 fn excerpt(code: &CodeExcerpt, p: &Palette, mono: &SharedString) -> impl IntoElement {

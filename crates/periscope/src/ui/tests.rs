@@ -1579,3 +1579,70 @@ fn usage_over_a_limit_pauses_automatic_reviews(cx: &mut TestAppContext) {
     assert!(cx.update(|_, cx| state.read(cx).auto_paused().is_some()));
     assert!(bounds(cx, "usage-paused".into()).is_some());
 }
+
+#[gpui::test]
+fn find_in_the_note_pane(cx: &mut TestAppContext) {
+    use crate::ui::root::{FindInPane, FindNext, FindPrevious};
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let note = bounds(cx, "pane-note".into()).unwrap();
+    cx.simulate_click(note.center(), Modifiers::default());
+    cx.dispatch_action(FindInPane);
+    cx.run_until_parked();
+    assert!(bounds(cx, "find-bar-note".into()).is_some());
+    assert!(bounds(cx, "find-bar-pr".into()).is_none());
+
+    // A key change, the focus and two review point details mention mtime.
+    cx.simulate_input("MTIME");
+    cx.run_until_parked();
+    let pane = cx.update(|_, cx| root.read(cx).note.clone());
+    let at = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let f = &pane.read(cx).find;
+            (f.current, f.matches.len())
+        })
+    };
+    assert_eq!(at(cx), (0, 4));
+    cx.dispatch_action(FindNext);
+    cx.run_until_parked();
+    assert_eq!(at(cx), (1, 4));
+    cx.dispatch_action(FindPrevious);
+    cx.dispatch_action(FindPrevious);
+    cx.run_until_parked();
+    assert_eq!(at(cx), (3, 4), "wraps around");
+
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(bounds(cx, "find-bar-note".into()).is_none());
+    assert_eq!(at(cx), (3, 0));
+}
+
+#[gpui::test]
+fn find_in_the_diff(cx: &mut TestAppContext) {
+    use crate::ui::root::FindInPane;
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    let pr = bounds(cx, "pane-pr".into()).unwrap();
+    cx.simulate_click(pr.center(), Modifiers::default());
+    cx.dispatch_action(FindInPane);
+    cx.run_until_parked();
+    assert!(bounds(cx, "find-bar-pr".into()).is_some());
+    cx.simulate_input("OLD");
+    cx.run_until_parked();
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    let found = cx.update(|_, cx| pane.read(cx).find.current_diff().cloned());
+    let found = found.expect("a match in the diff");
+    assert_eq!(
+        (found.path.as_str(), found.old, found.line, found.span),
+        ("src/lib.rs", true, 1, 0..3)
+    );
+    // The Description tab searches its Markdown instead.
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.set_tab(PrTab::Description, cx)));
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| pane.read(cx).find.matches.is_empty()));
+}

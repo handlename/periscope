@@ -13,6 +13,12 @@ diagram:
 diff:
   no_patch: no diff
   open_line: Open this line in the editor
+find:
+  placeholder: Find in this pane
+  none: No results
+  next: Next match (Enter)
+  previous: Previous match (Shift-Enter)
+  close: Close (Escape)
 facts:
   files: Files
   author: Author
@@ -40,7 +46,6 @@ list:
   truncated: "Showing %{shown} of %{total} PRs: GitHub search returns at most 1,000. Narrow the query to see the rest."
   refreshing: Refreshing the list…
   updated: "Updated at %{time}"
-  search: Search PRs
   no_pat: Set a Personal access token in Settings to start polling.
   no_query: Set a search query in Settings to list PRs.
   other_group: Other
@@ -215,6 +220,9 @@ ci:
   failed: CI failed
   running: CI running
 cmd:
+  find: "Pane: Find"
+  find_next: "Pane: Find next"
+  find_previous: "Pane: Find previous"
   settings: "periscope: Open settings"
   prev_pr: "PR list: Select previous PR"
   next_pr: "PR list: Select next PR"

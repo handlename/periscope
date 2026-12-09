@@ -10,23 +10,25 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::diff::{
     Diff, DiffAnnotation, DiffDecoration, DiffGutterMarker, DiffLinePosition, DiffLineRange,
-    DiffSide, DiffState,
+    DiffSide, DiffSpanHighlight, DiffState,
 };
 use gpui_component::input::{Textarea, TextareaState};
 use gpui_component::link::Link;
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::tab::{Tab, TabBar};
-use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme, Icon, Sizable, h_flex, v_flex};
 use periscope_core::diff::Side;
+use periscope_core::find::DiffMatch;
 use periscope_core::note::PointTarget;
 use periscope_core::pr::PrKey;
+use periscope_core::prompt::FileChange;
 use rust_i18n::t;
 
 use crate::app_state::{AppState, Draft, PrBody};
 use crate::github::DraftComment;
 use crate::icons::IconName;
 use crate::theme::{Palette, c, palette};
+use crate::ui::find::{self, FindBar, FindOp, Findable};
 use crate::ui::review_form::ReviewForm;
 use crate::ui::threads::ThreadsView;
 use crate::ui::{details, diff_view};
@@ -55,6 +57,7 @@ pub struct PrPane {
     pub threads: Entity<ThreadsView>,
     /// Folded sections of descriptions the user opened or closed.
     details: details::Toggled,
+    pub find: FindBar,
     _form_subscription: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
@@ -109,13 +112,17 @@ fn range_of(comment: &DraftComment) -> Option<DiffLineRange> {
 impl PrPane {
     pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let threads = cx.new(|cx| ThreadsView::new(state.clone(), window, cx));
-        let subscriptions = vec![cx.observe(&state, |this, state, cx| {
-            // Drop diffs whose PR body was refetched or dropped.
-            let bodies = &state.read(cx).bodies;
-            this.diffs
-                .retain(|k, _| matches!(bodies.get(k), Some(PrBody::Loaded { .. })));
-            cx.notify();
-        })];
+        let find = FindBar::new(find::Pane::Pr, window, cx);
+        let subscriptions = vec![
+            find::subscribe(&find.input, window, cx),
+            cx.observe(&state, |this, state, cx| {
+                // Drop diffs whose PR body was refetched or dropped.
+                let bodies = &state.read(cx).bodies;
+                this.diffs
+                    .retain(|k, _| matches!(bodies.get(k), Some(PrBody::Loaded { .. })));
+                cx.notify();
+            }),
+        ];
         Self {
             state,
             tab: PrTab::Description,
@@ -129,6 +136,7 @@ impl PrPane {
             _form_subscription: None,
             threads,
             details: details::Toggled::new(),
+            find,
             _subscriptions: subscriptions,
         }
     }
@@ -153,7 +161,21 @@ impl PrPane {
 
     pub fn set_tab(&mut self, tab: PrTab, cx: &mut Context<Self>) {
         self.tab = tab;
+        let files = self.diff_files(cx);
+        self.find.search(files.as_deref(), cx);
         cx.notify();
+    }
+
+    /// The selected PR's files while the diff is shown.
+    fn diff_files(&self, cx: &App) -> Option<Vec<FileChange>> {
+        if self.tab != PrTab::Diff {
+            return None;
+        }
+        let state = self.state.read(cx);
+        match state.bodies.get(state.selected.as_ref()?)? {
+            PrBody::Loaded { files, .. } => Some(files.clone()),
+            _ => None,
+        }
     }
 
     /// Starts a draft on the selected lines. A selection of several lines
@@ -367,7 +389,20 @@ impl PrPane {
             .as_ref()
             .filter(|(k, _)| *k == click_key)
             .map(|(_, at)| DiffGutterMarker::new(LINE_EDITOR_ID, at.clone()));
+        let (soft, strong) = find::colors(palette(cx));
+        let found: Vec<_> = self
+            .find
+            .diff_matches()
+            .map(|(m, current)| {
+                DiffSpanHighlight::new(
+                    DiffLinePosition::new(m.path.clone(), side_of_match(m), m.line as usize),
+                    m.span.clone(),
+                )
+                .with_background(if current { strong } else { soft })
+            })
+            .collect();
         Diff::new(diff)
+            .span_highlights(found)
             .annotations(annotations)
             .decorations(decorations)
             .render_annotation(move |a, _, cx| {
@@ -517,8 +552,33 @@ fn draft_view(d: &Draft, key: &PrKey, state: &Entity<AppState>, p: &Palette) -> 
         .into_any_element()
 }
 
+impl Findable for PrPane {
+    fn find(&mut self, op: FindOp, window: &mut Window, cx: &mut Context<Self>) {
+        let files = self.diff_files(cx);
+        self.find.run(op, files.as_deref(), window, cx);
+        let key = self.state.read(cx).selected.clone();
+        if let (Some(m), Some(diff)) = (
+            self.find.current_diff(),
+            key.and_then(|k| self.diffs.get(&k)),
+        ) {
+            let position = DiffLinePosition::new(m.path.clone(), side_of_match(m), m.line as usize);
+            diff.update(cx, |d, cx| d.scroll_to_line(position, cx));
+        }
+        cx.notify();
+    }
+}
+
+fn side_of_match(m: &DiffMatch) -> DiffSide {
+    if m.old {
+        DiffSide::Original
+    } else {
+        DiffSide::Modified
+    }
+}
+
 impl Render for PrPane {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let scroll = find::begin(find::Pane::Pr, window, cx);
         let p = palette(cx);
         let mono = cx.theme().mono_font_family.clone();
         let state = self.state.read(cx);
@@ -656,7 +716,9 @@ impl Render for PrPane {
                     .id("pr-description")
                     .debug_selector(|| "pr-description".into())
                     .size_full()
-                    .overflow_y_scrollbar()
+                    .overflow_y_scroll()
+                    .track_scroll(&scroll)
+                    .vertical_scrollbar(&scroll)
                     .p_4()
                     .child({
                         let pane = cx.entity().downgrade();
@@ -678,9 +740,13 @@ impl Render for PrPane {
                             &self.details,
                             &on_toggle,
                             &|id, text| {
-                                TextView::markdown(SharedString::from(id), text)
-                                    .image_source(crate::images::source)
-                                    .selectable(true)
+                                super::find::view(
+                                    super::find::Pane::Pr,
+                                    SharedString::from(id),
+                                    text,
+                                )
+                                .image_source(crate::images::source)
+                                .selectable(true)
                             },
                             p,
                         )
@@ -721,8 +787,10 @@ impl Render for PrPane {
             .review_form
             .clone()
             .filter(|f| f.read(cx).key() == &key);
+        let bar = self.find.render(p, find::handler(cx), cx);
         root.child(header)
             .children(form)
+            .children(bar)
             .child(div().flex_1().min_h_0().child(content))
     }
 }

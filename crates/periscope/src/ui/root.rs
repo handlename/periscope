@@ -15,6 +15,7 @@ use rust_i18n::t;
 use crate::app_state::AppState;
 use crate::theme::{c, palette};
 use crate::ui::agent_pane::AgentPane;
+use crate::ui::find::{self, FindOp, Findable};
 use crate::ui::note_pane::{NotePane, RevealPoint};
 use crate::ui::palette::CommandPalette;
 use crate::ui::pr_list::{PrListView, grouped, local_time};
@@ -30,6 +31,9 @@ actions!(
         ToggleAgentPane,
         OpenInEditor,
         OpenLineInEditor,
+        FindInPane,
+        FindNext,
+        FindPrevious,
         SelectPrevPr,
         SelectNextPr,
         Rereview,
@@ -175,6 +179,8 @@ pub struct RootView {
     pub right_open: bool,
     pub panes: Entity<ResizableState>,
     pub palette: Option<Entity<CommandPalette>>,
+    /// The pane find works in: the one last clicked.
+    pub find_pane: find::Pane,
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
     _palette_subscription: Option<Subscription>,
@@ -182,7 +188,7 @@ pub struct RootView {
 
 impl RootView {
     pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let pr_list = cx.new(|cx| PrListView::new(state.clone(), window, cx));
+        let pr_list = cx.new(|cx| PrListView::new(state.clone(), cx));
         let agents = cx.new(|cx| AgentPane::new(state.clone(), window, cx));
         let note = cx.new(|cx| NotePane::new(state.clone(), window, cx));
         let pr_pane = cx.new(|cx| PrPane::new(state.clone(), window, cx));
@@ -206,9 +212,24 @@ impl RootView {
             right_open: true,
             panes: cx.new(|_| ResizableState::default()),
             palette: None,
+            find_pane: find::Pane::Note,
             focus,
             _subscriptions: subscriptions,
             _palette_subscription: None,
+        }
+    }
+
+    /// Finds in the pane last clicked, or the note when that pane is hidden.
+    pub fn find(&mut self, op: FindOp, window: &mut Window, cx: &mut Context<Self>) {
+        let pane = match self.find_pane {
+            find::Pane::Agent if !self.state.read(cx).settings.agent_pane => find::Pane::Note,
+            find::Pane::Pr if !self.right_open => find::Pane::Note,
+            pane => pane,
+        };
+        match pane {
+            find::Pane::Note => self.note.update(cx, |v, cx| v.find(op, window, cx)),
+            find::Pane::Pr => self.pr_pane.update(cx, |v, cx| v.find(op, window, cx)),
+            find::Pane::Agent => self.agents.update(cx, |v, cx| v.find(op, window, cx)),
         }
     }
 
@@ -254,7 +275,7 @@ impl RootView {
     /// Moves the selection through the PRs in the order the list shows them.
     pub fn select_relative(&mut self, delta: isize, cx: &mut Context<Self>) {
         let state = self.state.read(cx);
-        let order: Vec<_> = grouped(state, "")
+        let order: Vec<_> = grouped(state)
             .into_iter()
             .flat_map(|(_, prs)| prs.into_iter().map(|(p, _)| p.key.clone()))
             .collect();
@@ -499,61 +520,71 @@ impl Render for RootView {
                         cx.notify();
                     })),
             );
-        let body = div()
-            .relative()
-            .size_full()
-            .child(
-                h_resizable("panes")
-                    .with_state(&self.panes)
-                    .child(
-                        resizable_panel()
-                            .size(px(PANE_WIDTHS[0]))
-                            .size_range(px(200.)..px(420.))
-                            .child(
+        let body =
+            div()
+                .relative()
+                .size_full()
+                .child(
+                    h_resizable("panes")
+                        .with_state(&self.panes)
+                        .child(
+                            resizable_panel()
+                                .size(px(PANE_WIDTHS[0]))
+                                .size_range(px(200.)..px(420.))
+                                .child(
+                                    div()
+                                        .debug_selector(|| "pane-list".into())
+                                        .size_full()
+                                        .border_r_1()
+                                        .border_color(c(p.line))
+                                        .child(self.pr_list.clone()),
+                                ),
+                        )
+                        .child(
+                            resizable_panel()
+                                .visible(agents_open)
+                                .size(px(PANE_WIDTHS[1]))
+                                .child(
+                                    div()
+                                        .debug_selector(|| "pane-agents".into())
+                                        .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+                                            this.find_pane = find::Pane::Agent
+                                        }))
+                                        .size_full()
+                                        .border_r_1()
+                                        .border_color(c(p.line))
+                                        .child(self.agents.clone()),
+                                ),
+                        )
+                        .child(
+                            resizable_panel().size(px(PANE_WIDTHS[2])).child(
                                 div()
-                                    .debug_selector(|| "pane-list".into())
+                                    .debug_selector(|| "pane-note".into())
+                                    .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+                                        this.find_pane = find::Pane::Note
+                                    }))
                                     .size_full()
-                                    .border_r_1()
-                                    .border_color(c(p.line))
-                                    .child(self.pr_list.clone()),
+                                    .child(self.note.clone()),
                             ),
-                    )
-                    .child(
-                        resizable_panel()
-                            .visible(agents_open)
-                            .size(px(PANE_WIDTHS[1]))
-                            .child(
-                                div()
-                                    .debug_selector(|| "pane-agents".into())
-                                    .size_full()
-                                    .border_r_1()
-                                    .border_color(c(p.line))
-                                    .child(self.agents.clone()),
-                            ),
-                    )
-                    .child(
-                        resizable_panel().size(px(PANE_WIDTHS[2])).child(
-                            div()
-                                .debug_selector(|| "pane-note".into())
-                                .size_full()
-                                .child(self.note.clone()),
+                        )
+                        .child(
+                            resizable_panel()
+                                .visible(self.right_open)
+                                .size(px(PANE_WIDTHS[3]))
+                                .child(
+                                    div()
+                                        .debug_selector(|| "pane-pr".into())
+                                        .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+                                            this.find_pane = find::Pane::Pr
+                                        }))
+                                        .size_full()
+                                        .border_l_1()
+                                        .border_color(c(p.line))
+                                        .child(self.pr_pane.clone()),
+                                ),
                         ),
-                    )
-                    .child(
-                        resizable_panel()
-                            .visible(self.right_open)
-                            .size(px(PANE_WIDTHS[3]))
-                            .child(
-                                div()
-                                    .debug_selector(|| "pane-pr".into())
-                                    .size_full()
-                                    .border_l_1()
-                                    .border_color(c(p.line))
-                                    .child(self.pr_pane.clone()),
-                            ),
-                    ),
-            )
-            .child(divider_reset(self.panes.clone()));
+                )
+                .child(divider_reset(self.panes.clone()));
         v_flex()
             .key_context("Panes")
             .track_focus(&self.focus)
@@ -575,6 +606,15 @@ impl Render for RootView {
             .on_action(cx.listener(|this, _: &SelectNextPr, _, cx| this.select_relative(1, cx)))
             .on_action(cx.listener(|this, _: &RefreshList, _, cx| {
                 this.state.update(cx, |s, cx| s.refresh(cx))
+            }))
+            .on_action(
+                cx.listener(|this, _: &FindInPane, window, cx| this.find(FindOp::Open, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &FindNext, window, cx| this.find(FindOp::Next, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &FindPrevious, window, cx| {
+                this.find(FindOp::Previous, window, cx)
             }))
             .on_action(cx.listener(|this, _: &OpenLineInEditor, _, cx| {
                 this.pr_pane.update(cx, |p, cx| p.open_line(cx));

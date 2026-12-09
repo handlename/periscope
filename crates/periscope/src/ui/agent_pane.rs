@@ -6,7 +6,8 @@ use std::time::Duration;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, Styled, Subscription, Task, Window, div, px,
+    ParentElement, Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
+    Subscription, Task, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::scroll::ScrollableElement;
@@ -16,6 +17,7 @@ use rust_i18n::t;
 
 use crate::app_state::{AppState, ReviewDisplay};
 use crate::theme::{Palette, c, palette};
+use crate::ui::find::{self, FindBar, FindOp, Findable};
 use crate::ui::question::QuestionBox;
 
 pub struct AgentPane {
@@ -24,18 +26,24 @@ pub struct AgentPane {
     /// The session log of the selected PR, followed while shown.
     pub log: Option<Vec<LogEntry>>,
     _log_task: Option<Task<()>>,
+    pub find: FindBar,
     _subscriptions: Vec<Subscription>,
 }
 
 impl AgentPane {
     pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let question = cx.new(|cx| QuestionBox::new(state.clone(), window, cx));
-        let subscriptions = vec![cx.observe(&state, |_, _, cx| cx.notify())];
+        let find = FindBar::new(find::Pane::Agent, window, cx);
+        let subscriptions = vec![
+            find::subscribe(&find.input, window, cx),
+            cx.observe(&state, |_, _, cx| cx.notify()),
+        ];
         Self {
             state,
             question,
             log: None,
             _log_task: None,
+            find,
             _subscriptions: subscriptions,
         }
     }
@@ -148,8 +156,25 @@ impl AgentPane {
     }
 }
 
+impl Findable for AgentPane {
+    fn find(&mut self, op: FindOp, window: &mut Window, cx: &mut Context<Self>) {
+        self.find.run(op, None, window, cx);
+        cx.notify();
+    }
+}
+
 impl Render for AgentPane {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let scroll = find::begin(find::Pane::Agent, window, cx);
+        let body = self.body(&scroll, cx);
+        find::flush(cx);
+        let bar = self.find.render(palette(cx), find::handler(cx), cx);
+        find::frame(bar, body)
+    }
+}
+
+impl AgentPane {
+    fn body(&mut self, scroll: &ScrollHandle, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let p = palette(cx);
         let mono = cx.theme().mono_font_family.clone();
         let state = self.state.read(cx);
@@ -159,7 +184,9 @@ impl Render for AgentPane {
             .size_full()
             .bg(c(p.bg))
             .p_4()
-            .overflow_y_scrollbar()
+            .overflow_y_scroll()
+            .track_scroll(scroll)
+            .vertical_scrollbar(scroll)
             .child(
                 div()
                     .mb_2()
