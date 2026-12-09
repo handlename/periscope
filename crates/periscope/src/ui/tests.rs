@@ -2335,3 +2335,65 @@ fn a_draft_can_be_edited(cx: &mut TestAppContext) {
     assert_eq!((drafts[0].id, drafts[0].comment.line), (id, 1));
     assert_eq!(body(cx), "Why not reuse?");
 }
+
+#[gpui::test]
+fn cmd_enter_in_the_question_input_asks(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let (state, agents) = cx.update(|_, cx| {
+        let r = root.read(cx);
+        (r.state.clone(), r.agents.clone())
+    });
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let input = bounds(cx, "question-input".into()).unwrap();
+    cx.simulate_click(input.center(), Modifiers::default());
+    cx.simulate_input("Why a mutex?");
+    cx.simulate_keystrokes("cmd-enter");
+    cx.run_until_parked();
+    let asked = cx.update(|_, cx| {
+        state.read(cx).records[&key(1)]
+            .questions
+            .iter()
+            .map(|q| q.text.clone())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(asked, vec!["Why a mutex?"]);
+    let text = cx.update(|_, cx| agents.read(cx).question.read(cx).input.read(cx).value());
+    assert!(text.is_empty());
+}
+
+#[gpui::test]
+fn a_thread_in_the_diff_is_replied_to(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let _mocks = thread_mocks(&mut server);
+    let reply = server
+        .mock("POST", "/repos/acme/app/pulls/1/comments/12/replies")
+        .match_body(mockito::Matcher::Json(
+            serde_json::json!({ "body": "Fixed." }),
+        ))
+        .with_status(201)
+        .with_body("{}")
+        .create();
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    let threads = cx.update(|_, cx| root.read(cx).pr_pane.read(cx).threads.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    assert!(bounds(cx, "reply-box".into()).is_none());
+
+    cx.update(|window, cx| {
+        threads.update(cx, |t, cx| {
+            t.start_reply(ReplyTarget::Thread(12), window, cx)
+        })
+    });
+    cx.run_until_parked();
+    let card = bounds(cx, "inline-thread-12".into()).unwrap();
+    let reply_box = bounds(cx, "reply-box".into()).expect("in the diff");
+    assert!(card.contains(&reply_box.center()));
+    cx.simulate_input("Fixed.");
+    cx.simulate_keystrokes("cmd-enter");
+    cx.run_until_parked();
+    reply.assert();
+    assert!(bounds(cx, "reply-box".into()).is_none());
+}

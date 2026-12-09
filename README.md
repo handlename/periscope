@@ -97,6 +97,7 @@ The bundle identifier is `me.handlena.periscope` (it was `net.handlename.perisco
 | ⌘Enter / ⇧⌘Enter | In a draft comment: add it to the review / post it now as a single comment |
 | `:` | In a draft comment: offer emoji by GitHub shortcode as you type (`:rocket` → 🚀); ↑ / ↓ choose, Enter or Tab inserts, Esc closes |
 | ⌘Enter | Ask the question you typed |
+| ⌘Enter | In a reply: send it now |
 | ⌘H / ⌥⌘H | Hide periscope / hide the other apps |
 | ⌘M | Minimize the window |
 | ⌘Q | Quit |
@@ -132,8 +133,8 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.pr.openInEditor` | Open the worktree in the editor | `cmd-o` |  |
 | `periscope.pane.find` | Find in the pane last clicked | `cmd-f` |  |
 | `periscope.draft.togglePreview` | Switch the draft comment between writing and preview | `shift-cmd-p` |  |
-| `periscope.draft.addReviewComment` | Add the comment being written to the review | `cmd-enter` |  |
-| `periscope.draft.addSingleComment` | Post the comment being written now, on its own | `shift-cmd-enter` |  |
+| `periscope.draft.addReviewComment` | Add the comment being written to the review | `cmd-enter` | `DraftEditor` |
+| `periscope.draft.addSingleComment` | Post the comment being written now, on its own | `shift-cmd-enter` | `DraftEditor` |
 | `periscope.conversation.addSelection` | Quote the selection in the pane last clicked into the question to the agent | `cmd->` |  |
 | `periscope.pane.findNext` | Next match | `cmd-g` |  |
 | `periscope.pane.findPrevious` | Previous match | `shift-cmd-g` |  |
@@ -185,7 +186,7 @@ The action names used before command IDs still work in keymap.json but are depre
 | `periscope::Zoom` | `periscope.window.zoom` |
 | `periscope::Quit` | `periscope.app.quit` |
 
-`Panes` is the main window outside text fields; `Settings` is the settings panel, which floats above the panes. A binding without a context works everywhere.
+`Panes` is the main window outside text fields; `Settings` is the settings panel, which floats above the panes; `DraftEditor` is the comment being written on a diff line. A binding without a context works everywhere.
 
 Changing the query or the poll interval in Settings also refreshes the list right away.
 
@@ -195,7 +196,7 @@ Drag the dividers between the panes to resize them. Double-clicking a divider pu
 
 A draft comment in the Diff tab has **Edit**, which opens it again in the comment editor (Cancel leaves it as it was), and **Remove**. Drafts stay in periscope until the review is submitted.
 
-The Diff tab shows each review thread under the line it is on, on the old or new side, with its comments and reactions; a thread whose line is gone from the diff (outdated) shows at the top of its file. A resolved thread starts folded. Click a thread's header to fold or unfold it. Reply in the Comments tab. In the Comments tab, a thread's location (`src/lib.rs:12`) opens the Diff tab at its lines, marks them and unfolds the thread there; an outdated thread has no link.
+The Diff tab shows each review thread under the line it is on, on the old or new side, with its comments and reactions; a thread whose line is gone from the diff (outdated) shows at the top of its file. A resolved thread starts folded. Click a thread's header to fold or unfold it, and **Reply** under it to answer there as in the Comments tab. In the Comments tab, a thread's location (`src/lib.rs:12`) opens the Diff tab at its lines, marks them and unfolds the thread there; an outdated thread has no link.
 
 Clicking a review point's location (`src/config.rs:42`, or a range such as `src/config.rs:40-44`) opens the Diff tab at those lines of the new version and marks them. A review point without a file and line has no link. A line outside the diff's context shows the top of its file instead.
 

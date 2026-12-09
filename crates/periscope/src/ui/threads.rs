@@ -6,7 +6,7 @@ use gpui::{
     ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::input::{Textarea, TextareaState};
+use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{Icon, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::pr::PrKey;
@@ -69,6 +69,15 @@ impl ThreadsView {
                 .rows(3)
                 .placeholder(t!("threads.reply_placeholder").to_string())
         });
+        cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, window, cx| {
+            if let InputEvent::PressEnter {
+                secondary: true, ..
+            } = ev
+            {
+                this.send_reply(window, cx);
+            }
+        })
+        .detach();
         Self {
             state,
             input,
@@ -105,7 +114,8 @@ impl ThreadsView {
         cx.notify();
     }
 
-    fn reply_box(&self, target: ReplyTarget, cx: &mut Context<Self>) -> AnyElement {
+    /// The reply button of `target`, or the box to write the reply in.
+    pub fn reply_box(&self, target: ReplyTarget, cx: &mut Context<Self>) -> AnyElement {
         if self.replying.as_ref() != Some(&target) {
             return h_flex()
                 .child(
@@ -132,6 +142,7 @@ impl ThreadsView {
                             .primary()
                             .xsmall()
                             .label(t!("threads.send").to_string())
+                            .tooltip(t!("threads.send_tip").to_string())
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.send_reply(window, cx)),
                             ),
@@ -293,6 +304,7 @@ pub fn inline_thread(
     reactions: &HashMap<ReactionTarget, Reactions>,
     state: &Entity<AppState>,
     folding: &Folding,
+    reply: AnyElement,
     p: &'static Palette,
 ) -> AnyElement {
     let root_id = thread.root.id;
@@ -366,6 +378,7 @@ pub fn inline_thread(
                 p,
             ));
         }
+        card = card.child(reply);
     }
     card.into_any_element()
 }
