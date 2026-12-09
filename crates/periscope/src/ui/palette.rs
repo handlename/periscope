@@ -75,6 +75,10 @@ pub fn commands() -> Vec<(String, Box<dyn Action>)> {
         (t!("cmd.open_editor").into(), Box::new(OpenInEditor)),
         (t!("cmd.open_line").into(), Box::new(OpenLineInEditor)),
         (t!("cmd.find").into(), Box::new(FindInPane)),
+        (
+            t!("cmd.add_selection").into(),
+            Box::new(AddSelectionToConversation),
+        ),
         (t!("cmd.find_next").into(), Box::new(FindNext)),
         (t!("cmd.find_previous").into(), Box::new(FindPrevious)),
         (t!("cmd.open_github").into(), Box::new(OpenOnGitHub)),

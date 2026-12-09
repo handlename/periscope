@@ -166,6 +166,24 @@ impl PrPane {
         cx.notify();
     }
 
+    #[cfg(test)]
+    pub fn diffs_for_test(&self, key: &PrKey) -> Option<Entity<DiffState>> {
+        self.diffs.get(key).cloned()
+    }
+
+    /// The lines selected in the diff, with their text.
+    pub fn selected_lines(&self, cx: &App) -> Option<(DiffLineRange, String)> {
+        if self.tab != PrTab::Diff {
+            return None;
+        }
+        let diff = self
+            .diffs
+            .get(self.state.read(cx).selected.as_ref()?)?
+            .read(cx);
+        let text = diff.selected_text(cx);
+        Some((diff.selected_lines()?, text)).filter(|(_, t)| !t.trim().is_empty())
+    }
+
     /// The selected PR's files while the diff is shown.
     fn diff_files(&self, cx: &App) -> Option<Vec<FileChange>> {
         if self.tab != PrTab::Diff {

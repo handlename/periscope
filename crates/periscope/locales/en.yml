@@ -220,6 +220,7 @@ ci:
   failed: CI failed
   running: CI running
 cmd:
+  add_selection: "Conversation: Quote the selection in the question"
   find: "Pane: Find"
   find_next: "Pane: Find next"
   find_previous: "Pane: Find previous"

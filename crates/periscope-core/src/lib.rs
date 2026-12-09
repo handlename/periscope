@@ -11,6 +11,7 @@ pub mod poll;
 pub mod pr;
 pub mod prompt;
 pub mod queue;
+pub mod quote;
 pub mod record;
 pub mod session_log;
 pub mod settings;

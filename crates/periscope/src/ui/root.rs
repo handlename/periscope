@@ -21,6 +21,8 @@ use crate::ui::palette::CommandPalette;
 use crate::ui::pr_list::{PrListView, grouped, local_time};
 use crate::ui::pr_pane::{PrPane, PrTab};
 use crate::ui::settings_view::SettingsView;
+use gpui_component::diff::DiffSide;
+use periscope_core::quote::{Source, quote};
 use periscope_core::usage::Tripped;
 
 actions!(
@@ -32,6 +34,7 @@ actions!(
         OpenInEditor,
         OpenLineInEditor,
         FindInPane,
+        AddSelectionToConversation,
         FindNext,
         FindPrevious,
         SelectPrevPr,
@@ -217,6 +220,50 @@ impl RootView {
             _subscriptions: subscriptions,
             _palette_subscription: None,
         }
+    }
+
+    /// Quotes what is selected in the pane last clicked into the question to
+    /// the agent, opening the agent conversations pane.
+    pub fn add_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let pr = self.pr_pane.read(cx);
+        let quoted = match self.find_pane {
+            find::Pane::Pr if pr.tab == PrTab::Diff => pr.selected_lines(cx).map(|(r, text)| {
+                quote(
+                    &Source::Lines {
+                        path: r.path(),
+                        start: r.start() as u32,
+                        end: r.end() as u32,
+                        old: r.side() == DiffSide::Original,
+                    },
+                    &text,
+                )
+            }),
+            pane => {
+                let name = match pane {
+                    find::Pane::Note => "review note",
+                    find::Pane::Agent => "agent conversation",
+                    find::Pane::Pr if pr.tab == PrTab::Comments => "PR comments",
+                    find::Pane::Pr => "PR description",
+                };
+                find::selected_text(pane, window, cx).map(|t| quote(&Source::Pane(name), &t))
+            }
+        };
+        let Some(quoted) = quoted else {
+            return;
+        };
+        if !self.state.read(cx).settings.agent_pane {
+            self.toggle_agent_pane(cx);
+        }
+        let input = self.agents.read(cx).question.read(cx).input.clone();
+        input.update(cx, |s, cx| {
+            let mut value = s.value().to_string();
+            if !value.is_empty() && !value.ends_with("\n\n") {
+                value.push_str(if value.ends_with('\n') { "\n" } else { "\n\n" });
+            }
+            value.push_str(&quoted);
+            s.set_value(value, window, cx);
+            s.focus(window, cx);
+        });
     }
 
     /// Finds in the pane last clicked, or the note when that pane is hidden.
@@ -607,6 +654,11 @@ impl Render for RootView {
             .on_action(cx.listener(|this, _: &RefreshList, _, cx| {
                 this.state.update(cx, |s, cx| s.refresh(cx))
             }))
+            .on_action(
+                cx.listener(|this, _: &AddSelectionToConversation, window, cx| {
+                    this.add_selection(window, cx)
+                }),
+            )
             .on_action(
                 cx.listener(|this, _: &FindInPane, window, cx| this.find(FindOp::Open, window, cx)),
             )
