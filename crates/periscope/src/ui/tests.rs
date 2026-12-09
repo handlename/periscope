@@ -24,7 +24,7 @@ use crate::github::{GitHubClient, Reaction, ReactionTarget, ReviewEvent};
 use crate::poller::Jobs;
 use crate::store::Store;
 use crate::ui::pr_pane::PrTab;
-use crate::ui::question::{QuestionStatus, question_status};
+use crate::ui::question::{LogOwner, QuestionStatus, question_status};
 use crate::ui::root::{RefreshList, RefreshPr, RootView, ShowComments, ShowDiff};
 
 const NOTE: &str = include_str!(concat!(
@@ -1144,7 +1144,7 @@ fn every_icon_the_ui_draws_is_served() {
 
 #[gpui::test]
 fn session_log_is_shown_and_followed(cx: &mut TestAppContext) {
-    let s = state();
+    let mut s = state();
     let log = s.store.new_log_path(&key(1), "review");
     std::fs::create_dir_all(log.parent().unwrap()).unwrap();
     std::fs::write(
@@ -1152,40 +1152,68 @@ fn session_log_is_shown_and_followed(cx: &mut TestAppContext) {
         "10\t{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"Read\",\"input\":{\"file_path\":\"src/lib.rs\"}}]}}\n",
     )
     .unwrap();
+    s.records
+        .get_mut(&key(1))
+        .unwrap()
+        .questions
+        .push(periscope_core::record::Question {
+            id: 7,
+            asked_at: "2026-12-09T00:00:00Z".into(),
+            text: "Why a mutex?".into(),
+            head_sha: None,
+            answer: Some("Because of the cache.".into()),
+            error: None,
+        });
+    std::fs::write(
+        s.store.new_log_path(&key(1), "ask-7"),
+        "5\t{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Looking at the cache.\"}]}}\n",
+    )
+    .unwrap();
     let (root, cx) = setup_with(cx, s);
-    let note = cx.update(|_, cx| root.read(cx).agents.clone());
+    let question = cx.update(|_, cx| root.read(cx).agents.read(cx).question.clone());
     let state = cx.update(|_, cx| root.read(cx).state.clone());
     cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
     cx.run_until_parked();
-    assert!(bounds(cx, "session-log-last".into()).is_some());
+    assert!(bounds(cx, "session-log-review-last".into()).is_some());
     assert!(
-        bounds(cx, "session-log-entries".into()).is_none(),
+        bounds(cx, "session-log-review-entries".into()).is_none(),
         "one line"
     );
-    let texts = |cx: &mut VisualTestContext| {
+    let texts = |cx: &mut VisualTestContext, owner| {
         cx.update(|_, cx| {
-            note.read(cx)
-                .log
-                .iter()
-                .map(|e| e.text.clone())
-                .collect::<Vec<_>>()
+            question.read(cx).logs.get(&owner).map_or(Vec::new(), |l| {
+                l.iter().map(|e| e.text.clone()).collect::<Vec<_>>()
+            })
         })
     };
-    assert_eq!(texts(cx), vec!["Read src/lib.rs"]);
+    assert_eq!(texts(cx, LogOwner::Review), vec!["Read src/lib.rs"]);
+    assert_eq!(
+        texts(cx, LogOwner::Question(7)),
+        vec!["Looking at the cache."]
+    );
 
-    // The log line and the input sit at the bottom, the log right above the input.
-    let pane = bounds(cx, "agent-pane".into()).unwrap();
-    let line = bounds(cx, "session-log-last".into()).unwrap();
+    // A question's log sits between the question and its answer; the input
+    // stays at the bottom with nothing above it but the conversation.
+    let exchange = bounds(cx, format!("question-{}-7", key(1).file_stem())).unwrap();
+    let qlog = bounds(cx, "session-log-q7".into()).unwrap();
+    assert!(exchange.top() < qlog.top() && qlog.bottom() < exchange.bottom());
+    let messages = bounds(cx, "agent-messages".into()).unwrap();
     let input = bounds(cx, "question-input".into()).unwrap();
-    assert!(line.bottom() <= input.top());
+    assert!(messages.contains(&qlog.center()));
+    assert!(input.top() >= messages.bottom());
+    let pane = bounds(cx, "agent-pane".into()).unwrap();
     assert!(pane.bottom() - input.bottom() < px(80.));
 
-    let center = line.center();
-    cx.simulate_click(center, Modifiers::default());
+    let line = bounds(cx, "session-log-review-last".into()).unwrap();
+    cx.simulate_click(line.center(), Modifiers::default());
     cx.run_until_parked();
     assert!(
-        bounds(cx, "session-log-entries".into()).is_some(),
+        bounds(cx, "session-log-review-entries".into()).is_some(),
         "expanded"
+    );
+    assert!(
+        bounds(cx, "session-log-q7-entries".into()).is_none(),
+        "each log opens on its own"
     );
 
     let mut more = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
@@ -1197,7 +1225,10 @@ fn session_log_is_shown_and_followed(cx: &mut TestAppContext) {
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(2));
     cx.run_until_parked();
-    assert_eq!(texts(cx), vec!["Read src/lib.rs", "Done reading."]);
+    assert_eq!(
+        texts(cx, LogOwner::Review),
+        vec!["Read src/lib.rs", "Done reading."]
+    );
 }
 
 #[gpui::test]
