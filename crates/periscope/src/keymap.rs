@@ -52,6 +52,14 @@ pub const COMMANDS: &[(&str, &str)] = &[
         "periscope::ToggleDraftPreview",
     ),
     (
+        "periscope.draft.addReviewComment",
+        "periscope::AddReviewComment",
+    ),
+    (
+        "periscope.draft.addSingleComment",
+        "periscope::AddSingleComment",
+    ),
+    (
         "periscope.conversation.addSelection",
         "periscope::AddSelectionToConversation",
     ),
@@ -103,6 +111,8 @@ pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
     (None, "cmd-3", "periscope.pr.showComments"),
     (None, "cmd-f", "periscope.pane.find"),
     (None, "shift-cmd-p", "periscope.draft.togglePreview"),
+    (None, "cmd-enter", "periscope.draft.addReviewComment"),
+    (None, "shift-cmd-enter", "periscope.draft.addSingleComment"),
     (None, "cmd->", "periscope.conversation.addSelection"),
     (None, "cmd-g", "periscope.pane.findNext"),
     (None, "shift-cmd-g", "periscope.pane.findPrevious"),
@@ -200,6 +210,13 @@ mod tests {
         b.iter()
             .find(|b| b.context.as_deref() == context && b.keys == keys)
             .map(|b| b.action.as_str())
+    }
+
+    #[test]
+    fn every_default_names_a_command() {
+        for (_, keys, id) in DEFAULTS {
+            assert!(command_id(action_name(id)) == Some(*id), "{keys}: {id}");
+        }
     }
 
     #[test]

@@ -85,6 +85,8 @@ pub struct AppState {
     pub save_error: Option<String>,
     /// Why the last attempt to open a worktree in the editor failed.
     pub editor_error: Option<String>,
+    /// Why the last single comment on a PR could not be posted.
+    pub comment_errors: HashMap<PrKey, String>,
     /// Entries of keymap.json that could not be used.
     pub keymap_errors: Vec<String>,
     /// The plan usage Claude Code reported last.
@@ -140,6 +142,7 @@ impl AppState {
             poll_error: None,
             save_error: None,
             editor_error: None,
+            comment_errors: HashMap::new(),
             keymap_errors: Vec::new(),
             quota: store.load_quota(),
             clone_error: None,
@@ -554,6 +557,39 @@ impl AppState {
             head_sha,
         });
         cx.notify();
+    }
+
+    /// Posts `comment` on its own on the PR's head at send time. A comment
+    /// GitHub refuses is kept as a draft.
+    pub fn post_comment(
+        &mut self,
+        key: PrKey,
+        comment: DraftComment,
+        head_sha: String,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(github) = self.jobs.as_ref().map(|j| j.github.clone()) else {
+            self.add_draft(key, comment, head_sha, cx);
+            return;
+        };
+        self.comment_errors.remove(&key);
+        cx.spawn(async move |this, cx| {
+            let (send_key, sent) = (key.clone(), comment.clone());
+            let result = cx
+                .background_spawn(async move {
+                    let head = github.pr_detail(&send_key)?.meta.head_sha;
+                    github.create_review_comment(&send_key, &head, &sent)
+                })
+                .await;
+            let _ = this.update(cx, |s, cx| match result {
+                Ok(()) => s.load_threads(key, cx),
+                Err(e) => {
+                    s.comment_errors.insert(key.clone(), e.to_string());
+                    s.add_draft(key, comment, head_sha, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     pub fn remove_draft(&mut self, key: &PrKey, id: u64, cx: &mut Context<Self>) {

@@ -519,6 +519,20 @@ impl GitHubClient {
             .map(drop)
     }
 
+    /// Posts `comment` on its own, not as part of a review.
+    pub fn create_review_comment(
+        &self,
+        key: &PrKey,
+        commit_id: &str,
+        comment: &DraftComment,
+    ) -> Result<(), GitHubError> {
+        let path = format!("pulls/{}/comments", key.number);
+        let mut payload = json!(comment);
+        payload["commit_id"] = json!(commit_id);
+        self.post_json(&self.repo_url(key, &path), &payload)
+            .map(drop)
+    }
+
     /// Sends the drafts and the event as one review on `commit_id`.
     pub fn create_review(
         &self,
