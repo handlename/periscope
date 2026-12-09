@@ -173,12 +173,16 @@ settings:
   save: Save settings
   saved: Settings saved.
 draft:
+  post: Add single comment
+  save_tip: Keep it for the review you submit (⌘Enter)
+  post_tip: Post it now, on its own (⇧⌘Enter)
+  post_failed: "The comment could not be posted and is kept as a draft: %{reason}"
   write: Write
   preview: Preview
   nothing_to_preview: Nothing to preview
   label_lines: "Draft · lines %{start}–%{end}"
   placeholder: Write a comment on this line
-  save: Save draft
+  save: Add review comment
   cancel: Cancel
   label: Draft
   remove: Remove
@@ -223,6 +227,8 @@ ci:
   failed: CI failed
   running: CI running
 cmd:
+  add_review_comment: "Draft: Add to the review"
+  add_single_comment: "Draft: Post as a single comment"
   draft_preview: "Draft: Switch between writing and preview"
   add_selection: "Conversation: Quote the selection in the question"
   find: "Pane: Find"

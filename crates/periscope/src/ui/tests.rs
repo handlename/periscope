@@ -1778,3 +1778,102 @@ fn a_draft_comment_can_be_previewed(cx: &mut TestAppContext) {
     });
     assert!(text.starts_with("**bold**"));
 }
+
+/// Opens the draft editor on line 1 of the new file with `body` typed in.
+fn type_comment(root: &Entity<RootView>, cx: &mut VisualTestContext, body: &str) {
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    cx.update(|window, cx| {
+        pane.update(cx, |p, cx| {
+            p.open_editor(
+                &DiffLineRange::new("src/lib.rs", DiffSide::Modified, 1, 1),
+                window,
+                cx,
+            );
+            let input = p.editor.as_ref().unwrap().input.clone();
+            input.update(cx, |s, cx| s.set_value(body.to_string(), window, cx));
+        })
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn comments_go_to_the_review_or_out_on_their_own(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let _detail = pr_detail_mock(&mut server);
+    let single = server
+        .mock("POST", "/repos/acme/app/pulls/1/comments")
+        .match_body(mockito::Matcher::PartialJson(serde_json::json!({
+            "commit_id": format!("{:040}", 1),
+            "path": "src/lib.rs",
+            "line": 1,
+            "side": "RIGHT",
+            "body": "Right now",
+        })))
+        .with_status(201)
+        .with_body("{}")
+        .expect(1)
+        .create();
+    let review = server
+        .mock("POST", "/repos/acme/app/pulls/1/reviews")
+        .expect(0)
+        .create();
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    let drafts = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            state
+                .read(cx)
+                .drafts
+                .get(&key(1))
+                .map(|d| d.iter().map(|d| d.comment.body.clone()).collect::<Vec<_>>())
+                .unwrap_or_default()
+        })
+    };
+
+    // Cmd-Enter keeps it for the review.
+    type_comment(&root, cx, "Later");
+    cx.simulate_keystrokes("cmd-enter");
+    cx.run_until_parked();
+    assert_eq!(drafts(cx), vec!["Later"]);
+    assert!(bounds(cx, "draft-editor".into()).is_none());
+
+    // Shift-Cmd-Enter posts it alone.
+    type_comment(&root, cx, "Right now");
+    cx.simulate_keystrokes("shift-cmd-enter");
+    cx.run_until_parked();
+    single.assert();
+    review.assert();
+    assert_eq!(drafts(cx), vec!["Later"]);
+    assert!(bounds(cx, "draft-editor".into()).is_none());
+    assert!(cx.update(|_, cx| state.read(cx).comment_errors.is_empty()));
+}
+
+#[gpui::test]
+fn a_refused_single_comment_is_kept_as_a_draft(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let _detail = pr_detail_mock(&mut server);
+    let single = server
+        .mock("POST", "/repos/acme/app/pulls/1/comments")
+        .with_status(422)
+        .with_body(r#"{"message":"line must be part of the diff"}"#)
+        .create();
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    type_comment(&root, cx, "Refused");
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.post_comment(cx)));
+    cx.run_until_parked();
+    single.assert();
+    cx.update(|_, cx| {
+        let s = state.read(cx);
+        assert_eq!(s.drafts[&key(1)][0].comment.body, "Refused");
+        assert!(s.comment_errors[&key(1)].contains("line must be part of the diff"));
+    });
+    assert!(bounds(cx, "comment-error".into()).is_some());
+}

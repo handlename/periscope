@@ -12,7 +12,7 @@ use gpui_component::diff::{
     Diff, DiffAnnotation, DiffDecoration, DiffGutterMarker, DiffLinePosition, DiffLineRange,
     DiffSide, DiffSpanHighlight, DiffState,
 };
-use gpui_component::input::{Textarea, TextareaState};
+use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::link::Link;
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::tab::{Tab, TabBar};
@@ -70,6 +70,7 @@ pub struct DraftEditor {
     pub input: Entity<TextareaState>,
     /// Whether the comment is shown rendered instead of being edited.
     pub preview: bool,
+    _subscription: Subscription,
 }
 
 const EDITOR_ID: &str = "draft-editor";
@@ -216,12 +217,24 @@ impl PrPane {
                 .placeholder(t!("draft.placeholder").to_string())
         });
         input.update(cx, |s, cx| s.focus(window, cx));
+        // Cmd-Shift-Enter is bound to the single comment; the input keeps
+        // Cmd-Enter, and says so with this event.
+        let subscription = cx.subscribe(&input, |this, _, event: &InputEvent, cx| {
+            if let InputEvent::PressEnter {
+                secondary: true,
+                shift: false,
+            } = event
+            {
+                this.save_draft(cx);
+            }
+        });
         self.editor = Some(DraftEditor {
             key,
             range: range.clone(),
             position,
             input,
             preview: false,
+            _subscription: subscription,
         });
         cx.notify();
     }
@@ -241,21 +254,35 @@ impl PrPane {
         cx.notify();
     }
 
+    /// Adds the comment being written to the pending review.
     pub fn save_draft(&mut self, cx: &mut Context<Self>) {
-        let Some(editor) = &self.editor else {
-            return;
-        };
+        if let Some((key, comment, head)) = self.take_comment(cx) {
+            self.state
+                .update(cx, |s, cx| s.add_draft(key, comment, head, cx));
+        }
+    }
+
+    /// Posts the comment being written now, on its own.
+    pub fn post_comment(&mut self, cx: &mut Context<Self>) {
+        if let Some((key, comment, head)) = self.take_comment(cx) {
+            self.state
+                .update(cx, |s, cx| s.post_comment(key, comment, head, cx));
+        }
+    }
+
+    /// Closes the editor and returns its comment with the head it was
+    /// written on, unless it is empty.
+    fn take_comment(&mut self, cx: &mut Context<Self>) -> Option<(PrKey, DraftComment, String)> {
+        let editor = self.editor.as_ref()?;
         let body = editor.input.read(cx).value().trim().to_string();
         let Some(PrBody::Loaded { meta, .. }) = self.state.read(cx).bodies.get(&editor.key) else {
-            return;
+            return None;
         };
         if body.is_empty() {
-            return;
+            return None;
         }
         let head = meta.head_sha.clone();
-        let Some(DraftEditor { key, range, .. }) = self.editor.take() else {
-            return;
-        };
+        let DraftEditor { key, range, .. } = self.editor.take()?;
         cx.notify();
         let comment = DraftComment::on_lines(
             range.path().to_string(),
@@ -263,8 +290,7 @@ impl PrPane {
             (side_of(range.end_side()), range.end() as u32),
             body,
         );
-        self.state
-            .update(cx, |s, cx| s.add_draft(key, comment, head, cx));
+        Some((key, comment, head))
     }
 
     /// The PRs of the stack `key` is in, bottom first, `key` marked. Those
@@ -538,6 +564,7 @@ fn draft_editor(
     p: &Palette,
 ) -> AnyElement {
     let save = pane.clone();
+    let post = pane.clone();
     let cancel = pane.clone();
     let previewing = preview.is_some();
     let mode = |id: &'static str, label: String, selected: bool| {
@@ -583,8 +610,19 @@ fn draft_editor(
                         .primary()
                         .xsmall()
                         .label(t!("draft.save").to_string())
+                        .tooltip(t!("draft.save_tip").to_string())
                         .on_click(move |_, _, cx: &mut App| {
                             save.update(cx, |this, cx| this.save_draft(cx));
+                        }),
+                )
+                .child(
+                    Button::new("draft-post")
+                        .outline()
+                        .xsmall()
+                        .label(t!("draft.post").to_string())
+                        .tooltip(t!("draft.post_tip").to_string())
+                        .on_click(move |_, _, cx: &mut App| {
+                            post.update(cx, |this, cx| this.post_comment(cx));
                         }),
                 )
                 .child(
@@ -718,6 +756,7 @@ impl Render for PrPane {
         let has_pat = state.has_pat;
         let drafts = state.drafts.get(&key).map_or(0, Vec::len);
         let state_editor_error = state.editor_error.clone();
+        let comment_error = state.comment_errors.get(&key).cloned();
         let url = format!(
             "https://github.com/{}/pull/{}",
             key.repo_full_name(),
@@ -782,6 +821,14 @@ impl Render for PrPane {
                     )
                     .when_some(state_editor_error.clone(), |el, e| {
                         el.child(div().text_color(c(p.severity[0].0)).child(e))
+                    })
+                    .when_some(comment_error, |el, e| {
+                        el.child(
+                            div()
+                                .debug_selector(|| "comment-error".into())
+                                .text_color(c(p.severity[0].0))
+                                .child(t!("draft.post_failed", reason = e).to_string()),
+                        )
                     }),
             )
             .when_some(self.stack_line(&key, cx), |el, line| el.child(line))

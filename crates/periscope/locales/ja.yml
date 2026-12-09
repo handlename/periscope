@@ -173,12 +173,16 @@ settings:
   save: 設定を保存
   saved: 設定を保存しました。
 draft:
+  post: 単発コメントとして送信
+  save_tip: 送信するレビューに含めます (⌘Enter)
+  post_tip: すぐに単独で送信します (⇧⌘Enter)
+  post_failed: "コメントを送信できなかったため、下書きとして残しました: %{reason}"
   write: 編集
   preview: プレビュー
   nothing_to_preview: プレビューする内容がありません
   label_lines: "下書き · %{start}〜%{end} 行目"
   placeholder: この行へのコメントを書く
-  save: 下書きを保存
+  save: レビューコメントに追加
   cancel: キャンセル
   label: 下書き
   remove: 削除
@@ -223,6 +227,8 @@ ci:
   failed: CI 失敗
   running: CI 実行中
 cmd:
+  add_review_comment: "下書き: レビューに追加"
+  add_single_comment: "下書き: 単発コメントとして送信"
   draft_preview: "下書き: 編集とプレビューを切り替える"
   add_selection: "対話: 選択範囲を質問に引用"
   find: "ペイン: 検索"
