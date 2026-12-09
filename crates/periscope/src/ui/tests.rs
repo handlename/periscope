@@ -2285,3 +2285,29 @@ fn a_thread_in_the_comments_tab_jumps_to_its_lines(cx: &mut TestAppContext) {
         "the resolved thread is unfolded"
     );
 }
+
+#[gpui::test]
+fn cmd_enter_in_the_question_input_asks(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let (state, agents) = cx.update(|_, cx| {
+        let r = root.read(cx);
+        (r.state.clone(), r.agents.clone())
+    });
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let input = bounds(cx, "question-input".into()).unwrap();
+    cx.simulate_click(input.center(), Modifiers::default());
+    cx.simulate_input("Why a mutex?");
+    cx.simulate_keystrokes("cmd-enter");
+    cx.run_until_parked();
+    let asked = cx.update(|_, cx| {
+        state.read(cx).records[&key(1)]
+            .questions
+            .iter()
+            .map(|q| q.text.clone())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(asked, vec!["Why a mutex?"]);
+    let text = cx.update(|_, cx| agents.read(cx).question.read(cx).input.read(cx).value());
+    assert!(text.is_empty());
+}

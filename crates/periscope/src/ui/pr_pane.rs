@@ -830,6 +830,7 @@ fn draft_editor(
     );
     annotation_box(p)
         .id(EDITOR_ID)
+        .key_context("DraftEditor")
         .debug_selector(|| EDITOR_ID.into())
         .capture_action(move |_: &MoveUp, window, cx| up(window, cx))
         .capture_action(move |_: &MoveDown, window, cx| down(window, cx))
