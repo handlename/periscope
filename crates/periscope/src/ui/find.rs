@@ -300,7 +300,7 @@ impl FindBar {
                 self.open = false;
                 self.matches.clear();
                 self.apply(cx);
-                window.blur(cx);
+                crate::ui::root::focus_panes(window, cx);
             }
         }
     }
