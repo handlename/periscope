@@ -297,21 +297,29 @@ fn a_diff_line_opens_in_the_editor(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(
         bounds(cx, "diff-open-line".into()).is_none(),
-        "no line clicked"
+        "no line under the pointer"
     );
 
+    // The pointer goes down the diff until it is on the removed line.
     let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
-    cx.update(|_, cx| {
-        pane.update(cx, |p, cx| {
-            p.line = Some((
-                key(1),
-                DiffLinePosition::new("src/lib.rs", DiffSide::Original, 1),
-            ));
-            cx.notify();
-        })
-    });
-    cx.run_until_parked();
+    let diff = bounds(cx, "pr-diff".into()).unwrap();
+    let removed = DiffLinePosition::new("src/lib.rs", DiffSide::Original, 1);
+    let mut y = diff.top();
+    while y < diff.bottom() {
+        cx.simulate_mouse_move(point(diff.center().x, y), None, Modifiers::default());
+        cx.run_until_parked();
+        let on = cx.update(|_, cx| pane.read(cx).hovered.clone());
+        if on.is_some_and(|(_, at, _)| at == removed) {
+            break;
+        }
+        y += px(4.);
+    }
     let button = bounds(cx, "diff-open-line".into()).expect("open button by the line");
+    assert!(diff.right() - button.right() < px(40.), "at the right edge");
+    assert!((button.center().y - y).abs() < px(16.), "beside the line");
+    cx.simulate_mouse_move(button.center(), None, Modifiers::default());
+    cx.run_until_parked();
+    let button = bounds(cx, "diff-open-line".into()).expect("kept while on it");
     cx.simulate_click(button.center(), Modifiers::default());
     cx.run_until_parked();
     // The editor runs detached; PATH is empty in tests, so the script only
