@@ -646,11 +646,33 @@ fn thread_mocks(server: &mut mockito::Server) -> Vec<mockito::Mock> {
             .create(),
         server
             .mock("POST", "/graphql")
+            .match_body(mockito::Matcher::Regex("isResolved".into()))
             .with_body(
                 serde_json::json!({ "data": { "repository": { "pullRequest": { "reviewThreads": { "nodes": [
                     { "isResolved": true, "comments": { "nodes": [{ "databaseId": 11 }] } },
                     { "isResolved": false, "comments": { "nodes": [{ "databaseId": 12 }] } }
                 ] } } } } })
+                .to_string(),
+            )
+            .create(),
+        server
+            .mock("POST", "/graphql")
+            .match_body(mockito::Matcher::Regex("reactionGroups".into()))
+            .with_body(
+                serde_json::json!({ "data": { "repository": { "pullRequest": {
+                    "comments": { "nodes": [{ "id": "IC_21", "databaseId": 21, "reactionGroups": [
+                        { "content": "THUMBS_UP", "viewerHasReacted": false,
+                          "reactors": { "totalCount": 1, "nodes": [{ "login": "dev" }] } },
+                        { "content": "EYES", "viewerHasReacted": false,
+                          "reactors": { "totalCount": 0, "nodes": [] } }
+                    ] }] },
+                    "reviewThreads": { "nodes": [{ "comments": { "nodes": [
+                        { "id": "RC_13", "databaseId": 13, "reactionGroups": [
+                            { "content": "HEART", "viewerHasReacted": true,
+                              "reactors": { "totalCount": 2, "nodes": [{ "login": "me" }, { "login": "lead" }] } }
+                        ] }
+                    ] } }] }
+                } } } })
                 .to_string(),
             )
             .create(),
@@ -727,7 +749,7 @@ fn comments_tab_shows_resolved_and_replies(cx: &mut TestAppContext) {
     send(cx, ReplyTarget::Issue(issue), "Yes.");
     cx.update(|_, cx| {
         state.update(cx, |s, cx| {
-            s.react(
+            s.toggle_reaction(
                 key(1),
                 ReactionTarget::ReviewComment(13),
                 Reaction::ThumbsUp,
@@ -1876,4 +1898,75 @@ fn a_refused_single_comment_is_kept_as_a_draft(cx: &mut TestAppContext) {
         assert!(s.comment_errors[&key(1)].contains("line must be part of the diff"));
     });
     assert!(bounds(cx, "comment-error".into()).is_some());
+}
+
+#[gpui::test]
+fn reactions_show_who_reacted_and_toggle(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let _mocks = thread_mocks(&mut server);
+    let remove = server
+        .mock("POST", "/graphql")
+        .match_body(mockito::Matcher::PartialJson(serde_json::json!({
+            "variables": { "subject": "RC_13", "content": "HEART" }
+        })))
+        .with_body(r#"{"data":{"removeReaction":{"clientMutationId":null}}}"#)
+        .expect(1)
+        .create();
+    let add = server
+        .mock("POST", "/repos/acme/app/issues/comments/21/reactions")
+        .match_body(mockito::Matcher::Json(
+            serde_json::json!({ "content": "+1" }),
+        ))
+        .with_status(500)
+        .with_body("{}")
+        .expect(1)
+        .create();
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowComments);
+    cx.run_until_parked();
+
+    // Counts for every kind someone used; the viewer's own are marked.
+    assert!(bounds(cx, "reaction-r13-heart-mine".into()).is_some());
+    assert!(bounds(cx, "reaction-i21-thumbs_up".into()).is_some());
+    assert!(
+        bounds(cx, "reaction-i21-eyes".into()).is_none(),
+        "no one used it"
+    );
+    let groups = |cx: &mut VisualTestContext, target| {
+        cx.update(|_, cx| match &state.read(cx).threads[&key(1)] {
+            ThreadsBody::Loaded { reactions, .. } => reactions
+                .get(&target)
+                .map(|r| {
+                    r.groups
+                        .iter()
+                        .map(|g| (g.reaction, g.count, g.viewer))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default(),
+            other => panic!("{other:?}"),
+        })
+    };
+    assert_eq!(
+        groups(cx, ReactionTarget::ReviewComment(13)),
+        vec![(Reaction::Heart, 2, true)]
+    );
+
+    // Clicking the viewer's own takes it back.
+    let heart = bounds(cx, "reaction-r13-heart-mine".into()).unwrap();
+    cx.simulate_click(heart.center(), Modifiers::default());
+    cx.run_until_parked();
+    remove.assert();
+
+    // Another's is joined; GitHub refuses, so the count goes back.
+    let thumbs = bounds(cx, "reaction-i21-thumbs_up".into()).unwrap();
+    cx.simulate_click(thumbs.center(), Modifiers::default());
+    cx.run_until_parked();
+    add.assert();
+    assert_eq!(
+        groups(cx, ReactionTarget::IssueComment(21)),
+        vec![(Reaction::ThumbsUp, 1, false)]
+    );
+    assert!(cx.update(|_, cx| state.read(cx).thread_errors.contains_key(&key(1))));
 }

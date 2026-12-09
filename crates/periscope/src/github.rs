@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use periscope_core::diff::Side;
@@ -102,7 +102,53 @@ pub enum Reaction {
     Eyes,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+impl Reaction {
+    /// The name GitHub's GraphQL API gives it.
+    fn graphql(self) -> &'static str {
+        match self {
+            Reaction::ThumbsUp => "THUMBS_UP",
+            Reaction::ThumbsDown => "THUMBS_DOWN",
+            Reaction::Laugh => "LAUGH",
+            Reaction::Confused => "CONFUSED",
+            Reaction::Heart => "HEART",
+            Reaction::Hooray => "HOORAY",
+            Reaction::Rocket => "ROCKET",
+            Reaction::Eyes => "EYES",
+        }
+    }
+
+    pub const ALL: [Reaction; 8] = [
+        Reaction::ThumbsUp,
+        Reaction::ThumbsDown,
+        Reaction::Laugh,
+        Reaction::Hooray,
+        Reaction::Confused,
+        Reaction::Heart,
+        Reaction::Rocket,
+        Reaction::Eyes,
+    ];
+}
+
+/// The reactions of one kind on a comment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReactionGroup {
+    pub reaction: Reaction,
+    pub count: usize,
+    /// Whether the token's user is among them.
+    pub viewer: bool,
+    /// The logins of the first few who reacted.
+    pub reactors: Vec<String>,
+}
+
+/// The reactions on a comment, by kind, with the comment's node id that
+/// removing one needs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Reactions {
+    pub subject: String,
+    pub groups: Vec<ReactionGroup>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ReactionTarget {
     ReviewComment(u64),
     IssueComment(u64),
@@ -533,6 +579,44 @@ impl GitHubClient {
             .map(drop)
     }
 
+    /// Removes the token's user's `reaction` from the comment with node id
+    /// `subject`.
+    pub fn remove_reaction(&self, subject: &str, reaction: Reaction) -> Result<(), GitHubError> {
+        const GQL: &str = "mutation($subject: ID!, $content: ReactionContent!) {
+  removeReaction(input: { subjectId: $subject, content: $content }) { clientMutationId }
+}";
+        self.graphql(
+            GQL,
+            json!({ "subject": subject, "content": reaction.graphql() }),
+        )
+        .map(drop)
+    }
+
+    /// The reactions on the PR's comments (the first 100 comments of the
+    /// conversation and of each of the first 100 review threads).
+    pub fn reactions(
+        &self,
+        key: &PrKey,
+    ) -> Result<HashMap<ReactionTarget, Reactions>, GitHubError> {
+        const GROUPS: &str = "id databaseId reactionGroups { content viewerHasReacted \
+reactors(first: 10) { totalCount nodes { ... on Actor { login } } } }";
+        let gql = format!(
+            "query($owner: String!, $name: String!, $number: Int!) {{
+  repository(owner: $owner, name: $name) {{
+    pullRequest(number: $number) {{
+      comments(first: 100) {{ nodes {{ {GROUPS} }} }}
+      reviewThreads(first: 100) {{ nodes {{ comments(first: 100) {{ nodes {{ {GROUPS} }} }} }} }}
+    }}
+  }}
+}}"
+        );
+        let data = self.graphql(
+            &gql,
+            json!({ "owner": key.owner, "name": key.repo, "number": key.number }),
+        )?;
+        Ok(parse_reactions(&data["repository"]["pullRequest"]))
+    }
+
     /// Sends the drafts and the event as one review on `commit_id`.
     pub fn create_review(
         &self,
@@ -742,6 +826,57 @@ fn nodes(v: &Value) -> impl Iterator<Item = &Value> {
 fn reviews(v: &Value) -> Vec<(String, String)> {
     nodes(v)
         .filter_map(|n| Some((n["author"]["login"].as_str()?.into(), str_of(&n["state"]))))
+        .collect()
+}
+
+fn parse_reactions(pr: &Value) -> HashMap<ReactionTarget, Reactions> {
+    let nodes = |v: &Value| v["nodes"].as_array().cloned().unwrap_or_default();
+    let issue = nodes(&pr["comments"]).into_iter().map(|c| {
+        (
+            c["databaseId"].as_u64().map(ReactionTarget::IssueComment),
+            c,
+        )
+    });
+    let review = nodes(&pr["reviewThreads"])
+        .into_iter()
+        .flat_map(|t| nodes(&t["comments"]))
+        .map(|c| {
+            (
+                c["databaseId"].as_u64().map(ReactionTarget::ReviewComment),
+                c,
+            )
+        });
+    issue
+        .chain(review)
+        .filter_map(|(target, c)| {
+            let groups = c["reactionGroups"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|g| {
+                    let reaction = Reaction::ALL
+                        .into_iter()
+                        .find(|r| g["content"] == r.graphql())?;
+                    let count = g["reactors"]["totalCount"].as_u64().unwrap_or(0) as usize;
+                    (count > 0).then(|| ReactionGroup {
+                        reaction,
+                        count,
+                        viewer: g["viewerHasReacted"] == true,
+                        reactors: nodes(&g["reactors"])
+                            .iter()
+                            .filter_map(|r| r["login"].as_str().map(str::to_string))
+                            .collect(),
+                    })
+                })
+                .collect();
+            Some((
+                target?,
+                Reactions {
+                    subject: str_of(&c["id"]),
+                    groups,
+                },
+            ))
+        })
         .collect()
 }
 

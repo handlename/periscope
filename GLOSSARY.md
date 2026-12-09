@@ -17,7 +17,7 @@ Code, documentation, ADRs, and UI copy in periscope use the terms in these table
 | Comment | `Comment` | Comment | コメント | A comment on GitHub. Either a review comment on a diff line or an issue comment on the conversation tab |
 | Comment thread | `CommentThread` | Thread | スレッド | Review comments grouped by `in_reply_to_id` into one conversation |
 | Reply | `reply` | Reply | 返信 | A reply in a comment thread. Issue comments have no reply API, so a new issue comment that quotes the original is posted instead |
-| Reaction | `Reaction` | Reaction | リアクション | An emoji reaction on a comment. periscope only adds reactions |
+| Reaction | `Reaction` | Reaction | リアクション | An emoji reaction on a comment. The Comments tab shows each kind with its count, marks the viewer's own, and adds or takes back the viewer's |
 | Draft comment | `DraftComment` | Draft | 下書き | A comment on a diff line that has not been sent yet. Sent with a review submission |
 | Review submission | `ReviewSubmission` | Submit review | レビューを送信 | Sending draft comments and a review event to GitHub together. Named this way to keep it apart from the agent's first-pass review |
 | Review event | `ReviewEvent` (`Comment` / `Approve` / `RequestChanges`) | Comment / Approve / Request changes | コメント / 承認 / 変更を依頼 | The kind of review submission |

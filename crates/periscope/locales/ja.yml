@@ -206,6 +206,8 @@ review:
   failed: 送信に失敗しました。下書きは残っています
   sent: レビューを送信しました。
 threads:
+  reactors_more: "%{who} ほか %{n} 人"
+  reactors_count: "%{n} 人"
   review: レビュースレッド
   conversation: 会話
   none: コメントはまだありません。

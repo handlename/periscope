@@ -20,8 +20,8 @@ use crate::claude::ClaudeCodeRunner;
 use crate::env::Tools;
 use crate::git::Git;
 use crate::github::{
-    API_URL, DraftComment, GitHubClient, IssueComment, PrSearch, Reaction, ReactionTarget,
-    ReviewEvent,
+    API_URL, DraftComment, GitHubClient, IssueComment, PrSearch, Reaction, ReactionGroup,
+    ReactionTarget, Reactions, ReviewEvent,
 };
 use crate::poller::{JobOutcome, JobResult, Jobs, confirm_closed};
 use crate::store::Store;
@@ -47,6 +47,7 @@ pub enum ThreadsBody {
         /// Root comment ids of resolved review threads.
         resolved: HashSet<u64>,
         issue: Vec<IssueComment>,
+        reactions: HashMap<ReactionTarget, Reactions>,
     },
     Failed(String),
 }
@@ -443,6 +444,8 @@ impl AppState {
                         review: build_threads(&github.review_comments(&fetch_key)?),
                         resolved: github.resolved_threads(&fetch_key)?,
                         issue: github.issue_comments(&fetch_key)?,
+                        // Only decoration: the comments show without them.
+                        reactions: github.reactions(&fetch_key).unwrap_or_default(),
                     })
                 })
                 .await
@@ -467,17 +470,54 @@ impl AppState {
         });
     }
 
-    /// Adds only; GitHub's rollup does not say whether the reaction is already ours.
-    pub fn react(
+    /// Adds the token's user's `reaction` to the comment, or removes it when
+    /// it is there. The comment shows the change at once; it is undone when
+    /// GitHub refuses it.
+    pub fn toggle_reaction(
         &mut self,
         key: PrKey,
         target: ReactionTarget,
         reaction: Reaction,
         cx: &mut Context<Self>,
     ) {
-        self.thread_action(key, cx, move |github, key| {
-            github.add_reaction(key, target, reaction)
-        });
+        let Some(github) = self.jobs.as_ref().map(|j| j.github.clone()) else {
+            return;
+        };
+        let Some(ThreadsBody::Loaded { reactions, .. }) = self.threads.get_mut(&key) else {
+            return;
+        };
+        let entry = reactions.entry(target).or_default();
+        let before = entry.clone();
+        let removing = toggle_group(entry, reaction);
+        let subject = entry.subject.clone();
+        self.thread_errors.remove(&key);
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let run_key = key.clone();
+            let result = cx
+                .background_spawn(async move {
+                    if removing {
+                        github.remove_reaction(&subject, reaction)
+                    } else {
+                        github.add_reaction(&run_key, target, reaction)
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |s, cx| {
+                match result {
+                    Ok(()) => s.load_threads(key, cx),
+                    Err(e) => {
+                        if let Some(ThreadsBody::Loaded { reactions, .. }) = s.threads.get_mut(&key)
+                        {
+                            reactions.insert(target, before);
+                        }
+                        s.thread_errors.insert(key, e.to_string());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn thread_action(
@@ -1011,6 +1051,37 @@ pub fn launch_editor(
     Ok(())
 }
 
+/// Flips the viewer's `reaction` in `reactions` and returns whether it was
+/// there, so is being removed.
+fn toggle_group(reactions: &mut Reactions, reaction: Reaction) -> bool {
+    let groups = &mut reactions.groups;
+    match groups.iter().position(|g| g.reaction == reaction) {
+        Some(i) if groups[i].viewer => {
+            groups[i].viewer = false;
+            groups[i].count -= 1;
+            if groups[i].count == 0 {
+                groups.remove(i);
+            }
+            true
+        }
+        Some(i) => {
+            groups[i].viewer = true;
+            groups[i].count += 1;
+            false
+        }
+        None => {
+            groups.push(ReactionGroup {
+                reaction,
+                count: 1,
+                viewer: true,
+                reactors: Vec::new(),
+            });
+            groups.sort_by_key(|g| Reaction::ALL.iter().position(|r| *r == g.reaction));
+            false
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::launch_editor;
@@ -1067,5 +1138,32 @@ mod tests {
         assert!(launch_editor("fake-editor", &none, None, bin.as_os_str()).is_err());
         assert!(launch_editor("  ", dir.path(), None, bin.as_os_str()).is_err());
         assert!(launch_editor("no-such-editor", dir.path(), None, bin.as_os_str()).is_err());
+    }
+
+    #[test]
+    fn toggling_a_reaction_flips_the_viewers_share() {
+        use super::toggle_group;
+        use crate::github::{Reaction, ReactionGroup, Reactions};
+        let group = |reaction, count, viewer| ReactionGroup {
+            reaction,
+            count,
+            viewer,
+            reactors: vec![],
+        };
+        let mut r = Reactions {
+            subject: "C_1".into(),
+            groups: vec![group(Reaction::Heart, 2, false)],
+        };
+        assert!(!toggle_group(&mut r, Reaction::Heart));
+        assert_eq!(r.groups, vec![group(Reaction::Heart, 3, true)]);
+        assert!(!toggle_group(&mut r, Reaction::ThumbsUp));
+        assert_eq!(
+            r.groups[0],
+            group(Reaction::ThumbsUp, 1, true),
+            "in GitHub's order"
+        );
+        assert!(toggle_group(&mut r, Reaction::ThumbsUp));
+        assert!(toggle_group(&mut r, Reaction::Heart));
+        assert_eq!(r.groups, vec![group(Reaction::Heart, 2, false)]);
     }
 }
