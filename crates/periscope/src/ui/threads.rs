@@ -46,6 +46,11 @@ pub fn ordered<'a>(
     out
 }
 
+/// Asks to show the review thread with this root comment in the diff.
+pub struct JumpToThread(pub u64);
+
+impl gpui::EventEmitter<JumpToThread> for ThreadsView {}
+
 /// Review threads and conversation comments of the selected PR, with replies
 /// and reactions.
 pub struct ThreadsView {
@@ -470,7 +475,23 @@ impl Render for ThreadsView {
                     h_flex()
                         .justify_between()
                         .text_size(px(11.5))
-                        .child(div().text_color(c(p.muted)).child(location))
+                        .child(match thread.root.line {
+                            Some(_) => div()
+                                .id(SharedString::from(format!("thread-location-{root_id}")))
+                                .debug_selector(move || format!("thread-location-{root_id}"))
+                                .text_color(c(p.accent))
+                                .cursor_pointer()
+                                .hover(|el| el.underline())
+                                .child(location)
+                                .on_click(
+                                    cx.listener(move |_, _, _, cx| cx.emit(JumpToThread(root_id))),
+                                )
+                                .into_any_element(),
+                            None => div()
+                                .text_color(c(p.muted))
+                                .child(location)
+                                .into_any_element(),
+                        })
                         .children(is_resolved.then(|| {
                             div()
                                 .px_2()
