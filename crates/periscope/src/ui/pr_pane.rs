@@ -27,7 +27,7 @@ use periscope_core::pr::PrKey;
 use periscope_core::prompt::FileChange;
 use rust_i18n::t;
 
-use crate::app_state::{AppState, Draft, PrBody, ThreadsBody};
+use crate::app_state::{AppState, Draft, PrBody, ReplyTarget, ThreadsBody};
 use crate::github::DraftComment;
 use crate::icons::IconName;
 use crate::theme::{Palette, c, palette};
@@ -80,6 +80,8 @@ pub struct DraftEditor {
     pub preview: bool,
     /// The emoji offered for the `:name` being typed.
     pub emoji: Option<Completion>,
+    /// The draft being edited, which the comment replaces when saved.
+    pub editing: Option<u64>,
     _subscription: Subscription,
 }
 
@@ -132,6 +134,8 @@ impl PrPane {
             cx.subscribe(&threads, |this, _, e: &JumpToThread, cx| {
                 this.jump_to_thread(e.0, cx)
             }),
+            // A reply box opened or closed in a thread shown in the diff.
+            cx.observe(&threads, |_, _, cx| cx.notify()),
             cx.observe(&state, |this, state, cx| {
                 // Drop diffs whose PR body was refetched or dropped.
                 let state = state.read(cx);
@@ -292,6 +296,7 @@ impl PrPane {
             input,
             preview: false,
             emoji: None,
+            editing: None,
             _subscription: subscription,
         });
         cx.notify();
@@ -378,19 +383,55 @@ impl PrPane {
         cx.notify();
     }
 
-    /// Adds the comment being written to the pending review.
-    pub fn save_draft(&mut self, cx: &mut Context<Self>) {
-        if let Some((key, comment, head)) = self.take_comment(cx) {
-            self.state
-                .update(cx, |s, cx| s.add_draft(key, comment, head, cx));
+    /// Opens draft `id` of the selected PR in the editor, its comment
+    /// written in; saving replaces the draft.
+    pub fn edit_draft(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let state = self.state.read(cx);
+        let Some(draft) = state
+            .selected
+            .as_ref()
+            .and_then(|k| state.drafts.get(k))
+            .and_then(|ds| ds.iter().find(|d| d.id == id))
+        else {
+            return;
+        };
+        let comment = draft.comment.clone();
+        let range = range_of(&comment).unwrap_or_else(|| {
+            let at = position_of(&comment);
+            DiffLineRange::new(at.path().clone(), at.side(), at.line(), at.line())
+        });
+        self.open_editor(&range, window, cx);
+        if let Some(editor) = &mut self.editor {
+            editor.editing = Some(id);
+            editor
+                .input
+                .update(cx, |s, cx| s.set_value(comment.body, window, cx));
         }
     }
 
-    /// Posts the comment being written now, on its own.
-    pub fn post_comment(&mut self, cx: &mut Context<Self>) {
+    /// Adds the comment being written to the pending review, or puts it in
+    /// the draft being edited.
+    pub fn save_draft(&mut self, cx: &mut Context<Self>) {
+        let editing = self.editor.as_ref().and_then(|e| e.editing);
         if let Some((key, comment, head)) = self.take_comment(cx) {
-            self.state
-                .update(cx, |s, cx| s.post_comment(key, comment, head, cx));
+            self.state.update(cx, |s, cx| match editing {
+                Some(id) => s.update_draft(&key, id, comment, cx),
+                None => s.add_draft(key, comment, head, cx),
+            });
+        }
+    }
+
+    /// Posts the comment being written now, on its own; a draft being
+    /// edited goes with it.
+    pub fn post_comment(&mut self, cx: &mut Context<Self>) {
+        let editing = self.editor.as_ref().and_then(|e| e.editing);
+        if let Some((key, comment, head)) = self.take_comment(cx) {
+            self.state.update(cx, |s, cx| {
+                if let Some(id) = editing {
+                    s.remove_draft(&key, id, cx);
+                }
+                s.post_comment(key, comment, head, cx)
+            });
         }
     }
 
@@ -522,6 +563,15 @@ impl PrPane {
             .get(key)
             .cloned()
             .unwrap_or_default();
+        let editing = self
+            .editor
+            .as_ref()
+            .filter(|e| &e.key == key)
+            .and_then(|e| e.editing);
+        let drafts: Vec<Draft> = drafts
+            .into_iter()
+            .filter(|d| Some(d.id) != editing)
+            .collect();
         let mut annotations: Vec<DiffAnnotation> = drafts
             .iter()
             .map(|d| {
@@ -593,6 +643,7 @@ impl PrPane {
             .collect();
         let editor = editor.map(|e| (e.input.clone(), e.preview, e.emoji.clone()));
         let pane = cx.entity();
+        let replies = self.threads.clone();
         let details = self.details.clone();
         let on_toggle: details::OnToggle = {
             let pane = pane.downgrade();
@@ -646,6 +697,8 @@ impl PrPane {
                     };
                     let is_resolved = resolved.contains(&id);
                     let pane = pane.clone();
+                    let reply =
+                        replies.update(cx, |t, cx| t.reply_box(ReplyTarget::Thread(id), cx));
                     return threads::inline_thread(
                         thread,
                         is_resolved,
@@ -665,6 +718,7 @@ impl PrPane {
                             toggled: &details,
                             on_toggle: &on_toggle,
                         },
+                        reply,
                         p,
                     );
                 }
@@ -682,7 +736,7 @@ impl PrPane {
                     .iter()
                     .find(|d| format!("draft-{}", d.id) == name.as_ref())
                 {
-                    Some(d) => draft_view(d, &key, &state, p),
+                    Some(d) => draft_view(d, &key, &state, &pane, p),
                     None => div().into_any_element(),
                 }
             })
@@ -830,6 +884,7 @@ fn draft_editor(
     );
     annotation_box(p)
         .id(EDITOR_ID)
+        .key_context("DraftEditor")
         .debug_selector(|| EDITOR_ID.into())
         .capture_action(move |_: &MoveUp, window, cx| up(window, cx))
         .capture_action(move |_: &MoveDown, window, cx| down(window, cx))
@@ -935,10 +990,17 @@ fn comment_preview(
         .into_any_element()
 }
 
-fn draft_view(d: &Draft, key: &PrKey, state: &Entity<AppState>, p: &Palette) -> AnyElement {
+fn draft_view(
+    d: &Draft,
+    key: &PrKey,
+    state: &Entity<AppState>,
+    pane: &Entity<PrPane>,
+    p: &Palette,
+) -> AnyElement {
     let id = d.id;
     let key = key.clone();
     let state = state.clone();
+    let pane = pane.clone();
     let selector = format!("draft-{id}");
     annotation_box(p)
         .id(SharedString::from(selector.clone()))
@@ -959,13 +1021,32 @@ fn draft_view(d: &Draft, key: &PrKey, state: &Entity<AppState>, p: &Palette) -> 
                         }),
                 )
                 .child(
-                    Button::new(SharedString::from(format!("draft-remove-{id}")))
-                        .ghost()
-                        .xsmall()
-                        .label(t!("draft.remove").to_string())
-                        .on_click(move |_, _, cx: &mut App| {
-                            state.update(cx, |s, cx| s.remove_draft(&key, id, cx));
-                        }),
+                    h_flex()
+                        .gap_1()
+                        .child(
+                            div()
+                                .debug_selector(move || format!("draft-edit-{id}"))
+                                .child(
+                                    Button::new(SharedString::from(format!("draft-edit-{id}")))
+                                        .ghost()
+                                        .xsmall()
+                                        .label(t!("draft.edit").to_string())
+                                        .on_click(move |_, window, cx: &mut App| {
+                                            pane.update(cx, |this, cx| {
+                                                this.edit_draft(id, window, cx)
+                                            });
+                                        }),
+                                ),
+                        )
+                        .child(
+                            Button::new(SharedString::from(format!("draft-remove-{id}")))
+                                .ghost()
+                                .xsmall()
+                                .label(t!("draft.remove").to_string())
+                                .on_click(move |_, _, cx: &mut App| {
+                                    state.update(cx, |s, cx| s.remove_draft(&key, id, cx));
+                                }),
+                        ),
                 ),
         )
         .child(div().text_color(c(p.fg)).child(d.comment.body.clone()))

@@ -126,8 +126,18 @@ pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
     (None, "cmd-3", "periscope.pr.showComments"),
     (None, "cmd-f", "periscope.pane.find"),
     (None, "shift-cmd-p", "periscope.draft.togglePreview"),
-    (None, "cmd-enter", "periscope.draft.addReviewComment"),
-    (None, "shift-cmd-enter", "periscope.draft.addSingleComment"),
+    // Only in the draft editor: elsewhere Cmd-Enter belongs to the input
+    // (the question to the agent, a reply).
+    (
+        Some("DraftEditor"),
+        "cmd-enter",
+        "periscope.draft.addReviewComment",
+    ),
+    (
+        Some("DraftEditor"),
+        "shift-cmd-enter",
+        "periscope.draft.addSingleComment",
+    ),
     (None, "cmd->", "periscope.conversation.addSelection"),
     (None, "cmd-g", "periscope.pane.findNext"),
     (None, "shift-cmd-g", "periscope.pane.findPrevious"),

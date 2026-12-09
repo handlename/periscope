@@ -182,6 +182,7 @@ settings:
   save: 設定を保存
   saved: 設定を保存しました。
 draft:
+  edit: 編集
   post: 単発コメントとして送信
   save_tip: 送信するレビューに含めます (⌘Enter)
   post_tip: すぐに単独で送信します (⇧⌘Enter)
@@ -215,6 +216,7 @@ review:
   failed: 送信に失敗しました。下書きは残っています
   sent: レビューを送信しました。
 threads:
+  send_tip: 返信をすぐに送信します (⌘Enter)
   comments: "コメント %{n} 件"
   reactors_more: "%{who} ほか %{n} 人"
   reactors_count: "%{n} 人"
