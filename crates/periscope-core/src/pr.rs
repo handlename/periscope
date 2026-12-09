@@ -109,6 +109,39 @@ pub fn age(timestamp: &str, now: i64) -> Option<Age> {
     })
 }
 
+/// A UTC `YYYY-MM-DDTHH:MM:SSZ` timestamp as `YYYY-MM-DD HH:MM` in a time
+/// zone `offset` seconds east of UTC, named `zone`. The timestamp as it is
+/// when it does not parse.
+pub fn local_timestamp(t: &str, offset: impl Fn(i64) -> (i64, String)) -> String {
+    let Some(secs) = unix_secs(t) else {
+        return t.to_string();
+    };
+    let (offset, zone) = offset(secs);
+    let local = secs + offset;
+    let days = local.div_euclid(86400);
+    let rem = local.rem_euclid(86400);
+    // Civil from days, Howard Hinnant's algorithm.
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    let time = format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02}",
+        rem / 3600,
+        rem % 3600 / 60
+    );
+    if zone.is_empty() {
+        time
+    } else {
+        format!("{time} {zone}")
+    }
+}
+
 /// Seconds since the Unix epoch of a UTC `YYYY-MM-DDTHH:MM:SSZ` timestamp.
 fn unix_secs(t: &str) -> Option<i64> {
     let n = |r: std::ops::Range<usize>| t.get(r)?.parse::<i64>().ok();
@@ -254,5 +287,28 @@ mod tests {
         assert_eq!(PrKey::from_file_stem("acme__app"), None);
         assert_eq!(PrKey::from_file_stem("acme__app__x"), None);
         assert_eq!(PrKey::from_file_stem("__app__1"), None);
+    }
+
+    #[test]
+    fn timestamps_in_a_local_time_zone() {
+        let zone = |offset: i64, name: &str| {
+            let name = name.to_string();
+            move |_| (offset, name.clone())
+        };
+        let t = "2026-12-08T23:56:28Z";
+        assert_eq!(
+            local_timestamp(t, zone(9 * 3600, "JST")),
+            "2026-12-09 08:56 JST"
+        );
+        assert_eq!(
+            local_timestamp(t, zone(-5 * 3600, "EST")),
+            "2026-12-08 18:56 EST"
+        );
+        assert_eq!(local_timestamp(t, zone(0, "")), "2026-12-08 23:56");
+        assert_eq!(
+            local_timestamp("2024-02-29T00:30:00Z", zone(-3600, "")),
+            "2024-02-28 23:30"
+        );
+        assert_eq!(local_timestamp("yesterday", zone(0, "")), "yesterday");
     }
 }
