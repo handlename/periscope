@@ -132,8 +132,8 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.pr.openInEditor` | Open the worktree in the editor | `cmd-o` |  |
 | `periscope.pane.find` | Find in the pane last clicked | `cmd-f` |  |
 | `periscope.draft.togglePreview` | Switch the draft comment between writing and preview | `shift-cmd-p` |  |
-| `periscope.draft.addReviewComment` | Add the comment being written to the review | `cmd-enter` |  |
-| `periscope.draft.addSingleComment` | Post the comment being written now, on its own | `shift-cmd-enter` |  |
+| `periscope.draft.addReviewComment` | Add the comment being written to the review | `cmd-enter` | `DraftEditor` |
+| `periscope.draft.addSingleComment` | Post the comment being written now, on its own | `shift-cmd-enter` | `DraftEditor` |
 | `periscope.conversation.addSelection` | Quote the selection in the pane last clicked into the question to the agent | `cmd->` |  |
 | `periscope.pane.findNext` | Next match | `cmd-g` |  |
 | `periscope.pane.findPrevious` | Previous match | `shift-cmd-g` |  |
@@ -185,7 +185,7 @@ The action names used before command IDs still work in keymap.json but are depre
 | `periscope::Zoom` | `periscope.window.zoom` |
 | `periscope::Quit` | `periscope.app.quit` |
 
-`Panes` is the main window outside text fields; `Settings` is the settings panel, which floats above the panes. A binding without a context works everywhere.
+`Panes` is the main window outside text fields; `Settings` is the settings panel, which floats above the panes; `DraftEditor` is the comment being written on a diff line. A binding without a context works everywhere.
 
 Changing the query or the poll interval in Settings also refreshes the list right away.
 
