@@ -27,7 +27,7 @@ use periscope_core::pr::PrKey;
 use periscope_core::prompt::FileChange;
 use rust_i18n::t;
 
-use crate::app_state::{AppState, Draft, PrBody, ThreadsBody};
+use crate::app_state::{AppState, Draft, PrBody, ReplyTarget, ThreadsBody};
 use crate::github::DraftComment;
 use crate::icons::IconName;
 use crate::theme::{Palette, c, palette};
@@ -132,6 +132,8 @@ impl PrPane {
             cx.subscribe(&threads, |this, _, e: &JumpToThread, cx| {
                 this.jump_to_thread(e.0, cx)
             }),
+            // A reply box opened or closed in a thread shown in the diff.
+            cx.observe(&threads, |_, _, cx| cx.notify()),
             cx.observe(&state, |this, state, cx| {
                 // Drop diffs whose PR body was refetched or dropped.
                 let state = state.read(cx);
@@ -593,6 +595,7 @@ impl PrPane {
             .collect();
         let editor = editor.map(|e| (e.input.clone(), e.preview, e.emoji.clone()));
         let pane = cx.entity();
+        let replies = self.threads.clone();
         let details = self.details.clone();
         let on_toggle: details::OnToggle = {
             let pane = pane.downgrade();
@@ -646,6 +649,8 @@ impl PrPane {
                     };
                     let is_resolved = resolved.contains(&id);
                     let pane = pane.clone();
+                    let reply =
+                        replies.update(cx, |t, cx| t.reply_box(ReplyTarget::Thread(id), cx));
                     return threads::inline_thread(
                         thread,
                         is_resolved,
@@ -665,6 +670,7 @@ impl PrPane {
                             toggled: &details,
                             on_toggle: &on_toggle,
                         },
+                        reply,
                         p,
                     );
                 }
