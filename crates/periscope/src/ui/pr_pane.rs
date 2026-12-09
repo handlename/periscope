@@ -48,6 +48,8 @@ pub struct PrPane {
     pub tab: PrTab,
     show_files: bool,
     diffs: HashMap<PrKey, Entity<DiffState>>,
+    /// The `AppState::refreshes` count each diff was built at.
+    diff_refreshes: HashMap<PrKey, u64>,
     /// The lines of the review point last opened in the diff.
     pub(crate) highlight: Option<(PrKey, DiffLineRange)>,
     /// Where the diff scrolls to once it is drawn.
@@ -129,9 +131,12 @@ impl PrPane {
             find::subscribe(&find.input, window, cx),
             cx.observe(&state, |this, state, cx| {
                 // Drop diffs whose PR body was refetched or dropped.
-                let bodies = &state.read(cx).bodies;
-                this.diffs
-                    .retain(|k, _| matches!(bodies.get(k), Some(PrBody::Loaded { .. })));
+                let state = state.read(cx);
+                let built = &this.diff_refreshes;
+                this.diffs.retain(|k, _| {
+                    matches!(state.bodies.get(k), Some(PrBody::Loaded { .. }))
+                        && state.refreshes.get(k) == built.get(k)
+                });
                 cx.notify();
             }),
         ];
@@ -140,6 +145,7 @@ impl PrPane {
             tab: PrTab::Description,
             show_files: true,
             diffs: HashMap::new(),
+            diff_refreshes: HashMap::new(),
             highlight: None,
             scroll_to: None,
             line: None,
@@ -1167,11 +1173,16 @@ impl Render for PrPane {
                     })
                     .into_any_element(),
                 PrTab::Diff => {
+                    let refreshes = self.state.read(cx).refreshes.get(&key).copied();
                     let diff = self
                         .diffs
                         .entry(key.clone())
                         .or_insert_with(|| diff_view::new_state(&files, cx))
                         .clone();
+                    match refreshes {
+                        Some(n) => self.diff_refreshes.insert(key.clone(), n),
+                        None => self.diff_refreshes.remove(&key),
+                    };
                     if let Some((_, position)) = self.scroll_to.take_if(|(k, _)| k == &key) {
                         diff.update(cx, |d, cx| {
                             if d.has_line(&position) {
