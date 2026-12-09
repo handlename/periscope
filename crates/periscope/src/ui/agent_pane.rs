@@ -6,11 +6,14 @@ use std::time::Duration;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, Styled, Subscription, Task, Window, div, px,
+    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Task,
+    Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::input::Textarea;
 use gpui_component::scroll::ScrollableElement;
-use gpui_component::{ActiveTheme, Sizable, h_flex, v_flex};
+use gpui_component::{ActiveTheme, Icon, IconName, Sizable, h_flex, v_flex};
+use periscope_core::pr::PrKey;
 use periscope_core::session_log::{LogEntry, LogKind, parse_log};
 use rust_i18n::t;
 
@@ -21,130 +24,169 @@ use crate::ui::question::QuestionBox;
 pub struct AgentPane {
     state: Entity<AppState>,
     pub question: Entity<QuestionBox>,
-    /// The session log of the selected PR, followed while shown.
-    pub log: Option<Vec<LogEntry>>,
-    _log_task: Option<Task<()>>,
+    /// The newest session log of the selected PR, reread every second.
+    pub log: Vec<LogEntry>,
+    /// Whether the whole log is shown rather than its last line.
+    pub log_expanded: bool,
+    log_for: Option<PrKey>,
+    _log_task: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl AgentPane {
     pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let question = cx.new(|cx| QuestionBox::new(state.clone(), window, cx));
-        let subscriptions = vec![cx.observe(&state, |_, _, cx| cx.notify())];
+        // Another PR's log is read at once rather than at the next tick.
+        let subscriptions = vec![cx.observe(&state, |this, state, cx| {
+            let selected = state.read(cx).selected.clone();
+            if selected != this.log_for {
+                this.log_for = selected;
+                this.log.clear();
+                this._log_task = Self::follow_log(cx);
+            }
+            cx.notify();
+        })];
         Self {
+            log_for: state.read(cx).selected.clone(),
             state,
             question,
-            log: None,
-            _log_task: None,
+            log: Vec::new(),
+            log_expanded: false,
+            _log_task: Self::follow_log(cx),
             _subscriptions: subscriptions,
         }
     }
 
-    /// Shows the newest session log of the selected PR and rereads it every
-    /// second, so a running review can be followed.
-    pub fn set_log_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
-        self.log = shown.then(Vec::new);
-        self._log_task = shown.then(|| {
-            cx.spawn(async move |this, cx| {
-                loop {
-                    let Ok(path) = this.update(cx, |this, cx| {
-                        let s = this.state.read(cx);
-                        s.selected.as_ref().and_then(|k| s.latest_log(k))
-                    }) else {
-                        return;
-                    };
-                    let entries = cx
-                        .background_spawn(async move {
-                            path.and_then(|p| std::fs::read_to_string(p).ok())
-                                .map(|text| parse_log(&text))
-                                .unwrap_or_default()
-                        })
-                        .await;
-                    let updated = this.update(cx, |this, cx| {
-                        if this.log.as_ref() != Some(&entries) {
-                            this.log = Some(entries);
-                            cx.notify();
-                        }
-                    });
-                    if updated.is_err() {
-                        return;
+    /// Rereads the newest session log of the selected PR every second, so a
+    /// running review can be followed.
+    fn follow_log(cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |this, cx| {
+            loop {
+                let Ok(path) = this.update(cx, |this, cx| {
+                    let s = this.state.read(cx);
+                    s.selected.as_ref().and_then(|k| s.latest_log(k))
+                }) else {
+                    return;
+                };
+                let entries = cx
+                    .background_spawn(async move {
+                        path.and_then(|p| std::fs::read_to_string(p).ok())
+                            .map(|text| parse_log(&text))
+                            .unwrap_or_default()
+                    })
+                    .await;
+                let updated = this.update(cx, |this, cx| {
+                    if this.log != entries {
+                        this.log = entries;
+                        cx.notify();
                     }
-                    cx.background_executor().timer(Duration::from_secs(1)).await;
+                });
+                if updated.is_err() {
+                    return;
                 }
-            })
-        });
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+            }
+        })
+    }
+
+    pub fn set_log_expanded(&mut self, expanded: bool, cx: &mut Context<Self>) {
+        self.log_expanded = expanded;
         cx.notify();
     }
+
+    /// The last log line, which expands into the whole log on click.
     fn log_view(&self, p: &Palette, mono: &SharedString, cx: &Context<Self>) -> AnyElement {
-        let toggle = Button::new("session-log-toggle")
-            .ghost()
-            .xsmall()
-            .label(if self.log.is_some() {
-                t!("note.hide_log").to_string()
-            } else {
-                t!("note.show_log").to_string()
-            })
-            .on_click(cx.listener(|this, _, _, cx| {
-                let shown = this.log.is_none();
-                this.set_log_shown(shown, cx);
-            }));
-        let mut view = v_flex()
+        let row = |e: &LogEntry| {
+            let secs = e.elapsed_ms / 1000;
+            let color = match e.kind {
+                LogKind::ToolError | LogKind::Failed => p.severity[0].0,
+                LogKind::Tool | LogKind::Info => p.muted,
+                LogKind::Text | LogKind::Done => p.fg,
+            };
+            h_flex()
+                .items_start()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .w(px(44.))
+                        .font_family(mono.clone())
+                        .text_color(c(p.muted))
+                        .child(format!("{}:{:02}", secs / 60, secs % 60)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .when(matches!(e.kind, LogKind::Tool), |d| {
+                            d.font_family(mono.clone())
+                        })
+                        .text_color(c(color))
+                        .child(e.text.clone()),
+                )
+        };
+        let expanded = self.log_expanded;
+        let last = match self.log.last() {
+            Some(e) => row(e).into_any_element(),
+            None => div()
+                .text_color(c(p.muted))
+                .child(t!("note.log_empty").to_string())
+                .into_any_element(),
+        };
+        v_flex()
             .id("session-log")
             .debug_selector(|| "session-log".into())
-            .mt_3()
-            .items_start()
-            .child(toggle);
-        let Some(entries) = &self.log else {
-            return view.into_any_element();
-        };
-        let rows = v_flex()
             .w_full()
-            .mt_1()
-            .p_3()
-            .gap_1()
             .rounded(px(6.))
             .border_1()
             .border_color(c(p.line))
             .bg(c(p.surface))
             .text_size(px(12.))
-            .when(entries.is_empty(), |el| {
+            .when(expanded, |el| {
                 el.child(
-                    div()
-                        .text_color(c(p.muted))
-                        .child(t!("note.log_empty").to_string()),
+                    v_flex()
+                        .id("session-log-entries")
+                        .debug_selector(|| "session-log-entries".into())
+                        .max_h(px(240.))
+                        .overflow_y_scrollbar()
+                        .p_2()
+                        .gap_1()
+                        .border_b_1()
+                        .border_color(c(p.line))
+                        .children(self.log.iter().map(row)),
                 )
             })
-            .children(entries.iter().map(|e| {
-                let secs = e.elapsed_ms / 1000;
-                let color = match e.kind {
-                    LogKind::ToolError | LogKind::Failed => p.severity[0].0,
-                    LogKind::Tool | LogKind::Info => p.muted,
-                    LogKind::Text | LogKind::Done => p.fg,
-                };
+            .child(
                 h_flex()
-                    .items_start()
+                    .id("session-log-last")
+                    .debug_selector(|| "session-log-last".into())
                     .gap_2()
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .w(px(44.))
-                            .font_family(mono.clone())
-                            .text_color(c(p.muted))
-                            .child(format!("{}:{:02}", secs / 60, secs % 60)),
+                    .px_2()
+                    .py_1()
+                    .cursor_pointer()
+                    .hover(|el| el.bg(c(p.bg)))
+                    .tooltip(move |window, cx| {
+                        gpui_component::tooltip::Tooltip::new(if expanded {
+                            t!("note.hide_log").to_string()
+                        } else {
+                            t!("note.show_log").to_string()
+                        })
+                        .build(window, cx)
+                    })
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.set_log_expanded(!this.log_expanded, cx)),
                     )
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .when(matches!(e.kind, LogKind::Tool), |d| {
-                                d.font_family(mono.clone())
-                            })
-                            .text_color(c(color))
-                            .child(e.text.clone()),
+                        Icon::new(if expanded {
+                            IconName::ChevronDown
+                        } else {
+                            IconName::ChevronUp
+                        })
+                        .text_color(c(p.muted)),
                     )
-            }));
-        view = view.child(rows);
-        view.into_any_element()
+                    .child(div().flex_1().min_w_0().truncate().child(last)),
+            )
+            .into_any_element()
     }
 }
 
@@ -158,11 +200,11 @@ impl Render for AgentPane {
             .debug_selector(|| "agent-pane".into())
             .size_full()
             .bg(c(p.bg))
-            .p_4()
-            .overflow_y_scrollbar()
             .child(
                 div()
-                    .mb_2()
+                    .px_4()
+                    .pt_4()
+                    .pb_2()
                     .text_size(px(12.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(c(p.muted))
@@ -171,6 +213,7 @@ impl Render for AgentPane {
         let Some(key) = state.selected.clone() else {
             return body.child(
                 div()
+                    .px_4()
                     .text_color(c(p.muted))
                     .child(t!("note.no_selection").to_string()),
             );
@@ -179,7 +222,62 @@ impl Render for AgentPane {
             state.review_display(&key),
             Some(ReviewDisplay::Waiting | ReviewDisplay::Running)
         ) || state.latest_log(&key).is_some();
-        body.when(has_log, |el| el.child(self.log_view(p, &mono, cx)))
-            .child(div().mt_4().child(self.question.clone()))
+        let can_ask = state
+            .records
+            .get(&key)
+            .is_some_and(|r| r.reviewed_head_sha.is_some());
+        body.child(
+            div()
+                .id("agent-messages")
+                .debug_selector(|| "agent-messages".into())
+                .flex_1()
+                .min_h_0()
+                .px_4()
+                .overflow_y_scrollbar()
+                .child(self.question.clone()),
+        )
+        .child(
+            v_flex()
+                .id("agent-dock")
+                .debug_selector(|| "agent-dock".into())
+                .flex_none()
+                .gap_2()
+                .p_4()
+                .pt_2()
+                .border_t_1()
+                .border_color(c(p.line))
+                .when(has_log, |el| el.child(self.log_view(p, &mono, cx)))
+                .when(can_ask, |el| el.child(self.question_input(p, cx))),
+        )
+    }
+}
+
+impl AgentPane {
+    fn question_input(&self, p: &Palette, cx: &Context<Self>) -> impl IntoElement {
+        let question = self.question.clone();
+        v_flex()
+            .gap_2()
+            .child(
+                div()
+                    .id("question-input")
+                    .debug_selector(|| "question-input".into())
+                    .child(Textarea::new(&question.read(cx).input).h(px(72.))),
+            )
+            .child(
+                h_flex()
+                    .justify_between()
+                    .text_size(px(11.5))
+                    .text_color(c(p.muted))
+                    .child(t!("question.hint").to_string())
+                    .child(
+                        Button::new("ask")
+                            .primary()
+                            .small()
+                            .label(t!("question.ask").to_string())
+                            .on_click(move |_, window, cx| {
+                                question.update(cx, |q, cx| q.ask(window, cx))
+                            }),
+                    ),
+            )
     }
 }
