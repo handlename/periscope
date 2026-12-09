@@ -69,7 +69,7 @@ Open **Settings** (⌘,) and fill in:
 - **Language**: English or Japanese. Review notes and answers are written in this language.
 - **Editor command**: what **Open in editor** (⌘O) in the PR pane runs on the PR's worktree, with the worktree's path added as the last argument (default `code`). The command is split at spaces, with double quotes keeping a word together, and run without a shell, for example `cursor`, `zed`, `open -a Xcode` or `open -a "Visual Studio Code"`. It is looked up in the same `PATH` as `claude` and `git`. A PR has a worktree once its first-pass review has run.
 
-  Click a line in the Diff tab, then the button that appears beside it (or **Diff: Open the clicked line in the editor** in the command palette) to open that file of the worktree at that line. A removed line opens at the nearest line of the new file. The line is passed as each editor reads it: `--goto file:line` for VS Code, Cursor, Windsurf and VSCodium, `file:line` for Zed, Sublime Text and Helix, `+line file` for Vim and Emacs, `--line line file` for JetBrains IDEs, and the file alone for anything else. To pass it another way, put `{file}`, `{line}` and `{worktree}` in the command, for example `myeditor --open {file} --line {line}`; then nothing else is added.
+  Point at a line in the Diff tab and click the button that appears at the right edge beside it to open that file of the worktree at that line. **Diff: Open the line in the editor** in the command palette opens the line under the pointer, or else the line last clicked. A removed line opens at the nearest line of the new file. The line is passed as each editor reads it: `--goto file:line` for VS Code, Cursor, Windsurf and VSCodium, `file:line` for Zed, Sublime Text and Helix, `+line file` for Vim and Emacs, `--line line file` for JetBrains IDEs, and the file alone for anything else. To pass it another way, put `{file}`, `{line}` and `{worktree}` in the command, for example `myeditor --open {file} --line {line}`; then nothing else is added.
 
 Every build is a new ad-hoc signature, so after an update macOS asks again whether Periscope may read its Keychain item. Choose **Always Allow**.
 
@@ -137,7 +137,7 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.conversation.addSelection` | Quote the selection in the pane last clicked into the question to the agent | `cmd->` |  |
 | `periscope.pane.findNext` | Next match | `cmd-g` |  |
 | `periscope.pane.findPrevious` | Previous match | `shift-cmd-g` |  |
-| `periscope.diff.openLineInEditor` | Open the diff line last clicked in the editor |  |  |
+| `periscope.diff.openLineInEditor` | Open the diff line under the pointer, or else the one last clicked, in the editor |  |  |
 | `periscope.pr.openOnGitHub` | Open the PR on GitHub |  |  |
 | `periscope.pr.showDescription` | Description tab | `cmd-1` |  |
 | `periscope.pr.showDiff` | Diff tab | `cmd-2` |  |

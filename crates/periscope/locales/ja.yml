@@ -247,7 +247,7 @@ cmd:
   refresh: "PR 一覧: 更新"
   refresh_pr: "PR: 再取得"
   open_editor: "PR: worktree をエディタで開く"
-  open_line: "差分: クリックした行をエディタで開く"
+  open_line: "差分: 行をエディタで開く"
   open_github: "PR: GitHub で開く"
   open_review: "PR: レビューを送信…"
   description: "PR ペイン: 説明を表示"
