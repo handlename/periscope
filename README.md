@@ -73,6 +73,8 @@ Open **Settings** (⌘,) and fill in:
 
 Every build is a new ad-hoc signature, so after an update macOS asks again whether Periscope may read its Keychain item. Choose **Always Allow**.
 
+The bundle identifier is `me.handlena.periscope` (it was `net.handlename.periscope`). The settings, the records and the Keychain item are found by the name `periscope`, not by the identifier, so they stay where they are; only macOS's own per-app state, such as the size of the folder picker, starts over.
+
 ## Keyboard shortcuts
 
 | Keys | Action |

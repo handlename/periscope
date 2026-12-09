@@ -11,7 +11,7 @@
 	<key>CFBundleIconFile</key>
 	<string>periscope</string>
 	<key>CFBundleIdentifier</key>
-	<string>net.handlename.periscope</string>
+	<string>me.handlena.periscope</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
