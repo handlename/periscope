@@ -89,6 +89,7 @@ Every build is a new ad-hoc signature, so after an update macOS asks again wheth
 | ⌘F | Find in the pane last clicked (note, PR or agent conversations); Enter / ⇧Enter or ⌘G / ⇧⌘G move between matches, Esc closes the find bar |
 | ⌘\\ | Show or hide the PR pane |
 | ⌥⌘\\ | Show or hide the agent conversations pane |
+| ⌘> | Quote the text or diff lines selected in the pane last clicked into the question to the agent |
 | ⌘Enter | Ask the question you typed |
 | ⌘H / ⌥⌘H | Hide periscope / hide the other apps |
 | ⌘M | Minimize the window |
@@ -123,6 +124,7 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.review.openForm` | Open the review form |  |  |
 | `periscope.pr.openInEditor` | Open the worktree in the editor | `cmd-o` |  |
 | `periscope.pane.find` | Find in the pane last clicked | `cmd-f` |  |
+| `periscope.conversation.addSelection` | Quote the selection in the pane last clicked into the question to the agent | `cmd->` |  |
 | `periscope.pane.findNext` | Next match | `cmd-g` |  |
 | `periscope.pane.findPrevious` | Previous match | `shift-cmd-g` |  |
 | `periscope.diff.openLineInEditor` | Open the diff line last clicked in the editor |  |  |

@@ -186,6 +186,15 @@ pub fn drawn(pane: Pane) -> Vec<Entity<TextViewState>> {
     })
 }
 
+/// The text selected in a Markdown view `pane` drew in `window`.
+pub fn selected_text(pane: Pane, window: &Window, cx: &App) -> Option<String> {
+    CURRENT.set(Some(window.window_handle().window_id()));
+    drawn(pane)
+        .into_iter()
+        .map(|s| s.read(cx).selected_text())
+        .find(|t| !t.trim().is_empty())
+}
+
 #[derive(Clone)]
 pub enum Match {
     Text {

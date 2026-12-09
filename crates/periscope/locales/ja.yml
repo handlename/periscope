@@ -220,6 +220,7 @@ ci:
   failed: CI 失敗
   running: CI 実行中
 cmd:
+  add_selection: "対話: 選択範囲を質問に引用"
   find: "ペイン: 検索"
   find_next: "ペイン: 次を検索"
   find_previous: "ペイン: 前を検索"

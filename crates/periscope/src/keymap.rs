@@ -47,6 +47,10 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("periscope.review.openForm", "periscope::OpenReviewForm"),
     ("periscope.pr.openInEditor", "periscope::OpenInEditor"),
     ("periscope.pane.find", "periscope::FindInPane"),
+    (
+        "periscope.conversation.addSelection",
+        "periscope::AddSelectionToConversation",
+    ),
     ("periscope.pane.findNext", "periscope::FindNext"),
     ("periscope.pane.findPrevious", "periscope::FindPrevious"),
     (
@@ -94,6 +98,7 @@ pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
     (None, "cmd-2", "periscope.pr.showDiff"),
     (None, "cmd-3", "periscope.pr.showComments"),
     (None, "cmd-f", "periscope.pane.find"),
+    (None, "cmd->", "periscope.conversation.addSelection"),
     (None, "cmd-g", "periscope.pane.findNext"),
     (None, "shift-cmd-g", "periscope.pane.findPrevious"),
     (Some("Panes"), "up", "periscope.list.selectPrevious"),

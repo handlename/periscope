@@ -1646,3 +1646,68 @@ fn find_in_the_diff(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(cx.update(|_, cx| pane.read(cx).find.matches.is_empty()));
 }
+
+#[gpui::test]
+fn a_selection_is_quoted_into_the_question(cx: &mut TestAppContext) {
+    use crate::ui::root::AddSelectionToConversation;
+    let mut s = state();
+    s.settings.agent_pane = false;
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    let question = cx.update(|_, cx| {
+        root.read(cx)
+            .agents
+            .read(cx)
+            .question
+            .read(cx)
+            .input
+            .clone()
+    });
+    let value =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| question.read(cx).value().to_string());
+
+    // Nothing selected: nothing happens.
+    let pr = bounds(cx, "pane-pr".into()).unwrap();
+    cx.simulate_click(pr.center(), Modifiers::default());
+    cx.dispatch_action(AddSelectionToConversation);
+    cx.run_until_parked();
+    assert_eq!(value(cx), "");
+
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    cx.update(|_, cx| {
+        let diff = pane.read(cx).diffs_for_test(&key(1)).unwrap();
+        diff.update(cx, |d, cx| {
+            d.set_selected_lines(
+                Some(DiffLineRange::new("src/lib.rs", DiffSide::Modified, 1, 1)),
+                cx,
+            )
+        })
+    });
+    cx.run_until_parked();
+    cx.dispatch_action(AddSelectionToConversation);
+    cx.run_until_parked();
+    assert_eq!(value(cx), "`src/lib.rs:1`:\n\n```\nnew\n```\n\n");
+    assert!(
+        cx.update(|_, cx| state.read(cx).settings.agent_pane),
+        "pane opened"
+    );
+
+    // Text selected in the note is quoted after it.
+    let note = bounds(cx, "pane-note".into()).unwrap();
+    cx.simulate_click(note.center(), Modifiers::default());
+    cx.update(|window, cx| {
+        crate::ui::find::selected_text(crate::ui::find::Pane::Note, window, cx);
+        let summary = crate::ui::find::drawn(crate::ui::find::Pane::Note)[0].clone();
+        summary.update(cx, |s, cx| s.select_all(cx));
+    });
+    cx.dispatch_action(AddSelectionToConversation);
+    cx.run_until_parked();
+    let v = value(cx);
+    assert!(
+        v.starts_with("`src/lib.rs:1`:\n\n```\nnew\n```\n\nFrom the review note:\n\n> "),
+        "{v}"
+    );
+}
