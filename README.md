@@ -137,7 +137,7 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.conversation.addSelection` | Quote the selection in the pane last clicked into the question to the agent | `cmd->` |  |
 | `periscope.pane.findNext` | Next match | `cmd-g` |  |
 | `periscope.pane.findPrevious` | Previous match | `shift-cmd-g` |  |
-| `periscope.diff.openLineInEditor` | Open the diff line last clicked in the editor |  |  |
+| `periscope.diff.openLineInEditor` | Open the diff line under the pointer, or else the one last clicked, in the editor |  |  |
 | `periscope.pr.openOnGitHub` | Open the PR on GitHub |  |  |
 | `periscope.pr.showDescription` | Description tab | `cmd-1` |  |
 | `periscope.pr.showDiff` | Diff tab | `cmd-2` |  |
