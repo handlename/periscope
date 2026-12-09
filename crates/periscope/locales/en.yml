@@ -36,7 +36,7 @@ job:
 list:
   stacked: In a stack with other PRs
   unread: New activity since you last opened it
-  updated_on: "Updated %{time} (UTC)"
+  updated_on: "Updated %{time}"
   age:
     now: "just now"
     minutes: "%{n}m ago"

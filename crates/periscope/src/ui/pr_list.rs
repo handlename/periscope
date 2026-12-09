@@ -38,6 +38,31 @@ fn now_secs() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
+/// The system time zone's offset east of UTC and its abbreviation at
+/// `secs` since the Unix epoch.
+pub fn system_zone(secs: i64) -> (i64, String) {
+    let t = secs as libc::time_t;
+    // SAFETY: localtime_r only writes into the zeroed `tm` we own; tm_zone
+    // points at a static string of the C library or is null.
+    unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&t, &mut tm);
+        let zone = if tm.tm_zone.is_null() {
+            String::new()
+        } else {
+            std::ffi::CStr::from_ptr(tm.tm_zone)
+                .to_string_lossy()
+                .into_owned()
+        };
+        (tm.tm_gmtoff as i64, zone)
+    }
+}
+
+/// A GitHub timestamp in the system time zone.
+pub fn github_time(t: &str) -> String {
+    periscope_core::pr::local_timestamp(t, system_zone)
+}
+
 pub fn local_time(t: SystemTime) -> String {
     let secs = t
         .duration_since(SystemTime::UNIX_EPOCH)
@@ -298,7 +323,7 @@ impl PrListView {
                 Age::Hours(n) => t!("list.age.hours", n = n),
                 Age::Days(n) => t!("list.age.days", n = n),
             };
-            let tip = t!("list.updated_on", time = pr.updated_at).to_string();
+            let tip = t!("list.updated_on", time = github_time(&pr.updated_at)).to_string();
             meta = meta.child(
                 div()
                     .id(SharedString::from(format!("age-{stem}")))

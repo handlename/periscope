@@ -36,7 +36,7 @@ job:
 list:
   stacked: 他の PR とスタックになっています
   unread: 前回開いてから更新があります
-  updated_on: "%{time} (UTC) に更新"
+  updated_on: "%{time} に更新"
   age:
     now: "たった今"
     minutes: "%{n} 分前"
