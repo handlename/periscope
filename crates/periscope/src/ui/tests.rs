@@ -525,6 +525,10 @@ fn draft_shown_in_diff_and_submitted(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(bounds(cx, "review-form".into()).is_some());
     let form = cx.update(|_, cx| pane.read(cx).review_form.clone().unwrap());
+    let body = cx.update(|_, cx| form.read(cx).body.clone());
+    cx.update(|window, cx| body.update(cx, |b, cx| b.set_value("Looks fine", window, cx)));
+    // The review's comment, as GitHub lists it once the review is in.
+    let _threads = thread_mocks(&mut server);
     cx.update(|_, cx| form.update(cx, |f, cx| f.submit(ReviewEvent::Comment, cx)));
     cx.run_until_parked();
 
@@ -533,7 +537,12 @@ fn draft_shown_in_diff_and_submitted(cx: &mut TestAppContext) {
         let s = state.read(cx);
         assert_eq!(s.submits.get(&key(1)), Some(&SubmitState::Sent));
         assert!(s.drafts[&key(1)].is_empty());
+        assert!(
+            matches!(s.threads.get(&key(1)), Some(ThreadsBody::Loaded { review, .. }) if !review.is_empty()),
+            "threads reloaded"
+        );
     });
+    assert_eq!(cx.update(|_, cx| body.read(cx).value().to_string()), "");
 }
 
 #[gpui::test]

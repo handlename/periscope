@@ -17,6 +17,9 @@ pub struct ReviewForm {
     state: Entity<AppState>,
     key: PrKey,
     pub body: Entity<TextareaState>,
+    /// Whether a review of this form is being sent, so the body is cleared
+    /// once it is sent.
+    sending: bool,
 }
 
 impl EventEmitter<DismissEvent> for ReviewForm {}
@@ -33,13 +36,31 @@ impl ReviewForm {
                 s.submits.remove(&key);
             }
         });
-        cx.observe(&state, |_, _, cx| cx.notify()).detach();
+        cx.observe_in(&state, window, |this: &mut Self, state, window, cx| {
+            if this.sending {
+                match state.read(cx).submits.get(&this.key) {
+                    Some(SubmitState::Sent) => {
+                        this.sending = false;
+                        this.body.update(cx, |b, cx| b.set_value("", window, cx));
+                    }
+                    Some(SubmitState::Failed(_)) => this.sending = false,
+                    _ => {}
+                }
+            }
+            cx.notify()
+        })
+        .detach();
         let body = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .rows(4)
                 .placeholder(t!("review.body_placeholder").to_string())
         });
-        Self { state, key, body }
+        Self {
+            state,
+            key,
+            body,
+            sending: false,
+        }
     }
 
     pub fn key(&self) -> &PrKey {
@@ -49,6 +70,7 @@ impl ReviewForm {
     pub fn submit(&mut self, event: ReviewEvent, cx: &mut Context<Self>) {
         let body = self.body.read(cx).value().to_string();
         let key = self.key.clone();
+        self.sending = true;
         self.state
             .update(cx, |s, cx| s.submit_review(key, event, body, cx));
     }
@@ -62,8 +84,7 @@ impl Render for ReviewForm {
         let outdated = state.outdated_drafts(&self.key);
         let submit = state.submits.get(&self.key).cloned();
         let sending = submit == Some(SubmitState::Sending);
-        // A sent form is closed and reopened for the next review, so the same body is not sent twice.
-        let disabled = sending || submit == Some(SubmitState::Sent) || !state.has_pat;
+        let disabled = sending || !state.has_pat;
         let draft_rows: Vec<_> = state
             .drafts
             .get(&self.key)

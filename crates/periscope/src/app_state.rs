@@ -696,8 +696,8 @@ impl AppState {
             .map_or(0, |ds| ds.iter().filter(|d| &d.head_sha != head).count())
     }
 
-    /// Sends the drafts as one review on the head at send time. The drafts stay
-    /// when GitHub refuses them.
+    /// Sends the drafts as one review on the head at send time, then reloads
+    /// the review threads to show it. The drafts stay when GitHub refuses them.
     pub fn submit_review(
         &mut self,
         key: PrKey,
@@ -732,6 +732,7 @@ impl AppState {
                         if let Some(ds) = s.drafts.get_mut(&key) {
                             ds.retain(|d| !sent_ids.contains(&d.id));
                         }
+                        s.load_threads(key.clone(), cx);
                         SubmitState::Sent
                     }
                     Err(e) => SubmitState::Failed(e.to_string()),
