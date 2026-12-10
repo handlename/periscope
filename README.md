@@ -201,7 +201,7 @@ Drag the dividers between the panes to resize them. Double-clicking a divider pu
 
 The Diff tab's file list is a tree of folders, a folder holding only one folder shown joined with it (`src/ui`); clicking a folder folds or unfolds it, clicking a file scrolls to it. The box above it narrows the list to the paths containing its text, case ignored, keeping their folders; Esc clears it.
 
-A draft comment in the Diff tab has **Edit**, which opens it again in the comment editor (Cancel leaves it as it was), and **Remove**. Drafts stay in periscope until the review is submitted.
+A draft comment in the Diff tab has **Edit**, which opens it again in the comment editor (Cancel leaves it as it was), and **Remove**. Drafts stay in periscope until the review is submitted. Once a review is sent, the review form's text is cleared for the next one and the review threads are reloaded to show its comments.
 
 The Diff tab shows each review thread under the line it is on, on the old or new side, with its comments and reactions; a thread whose line is gone from the diff (outdated) shows at the top of its file. A resolved thread starts folded. Click a thread's header to fold or unfold it, and **Reply** under it to answer there as in the Comments tab. In the Comments tab, a thread's location (`src/lib.rs:12`) opens the Diff tab at its lines, marks them and unfolds the thread there; an outdated thread has no link.
 
