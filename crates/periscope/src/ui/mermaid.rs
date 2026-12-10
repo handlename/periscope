@@ -21,8 +21,13 @@ thread_local! {
     static DRAWN: RefCell<HashMap<String, Result<Arc<Image>, String>>> = RefCell::default();
 }
 
-/// `text` as Markdown under `id`, its Mermaid blocks drawn as diagrams.
+/// `text` as Markdown under `id`, its Mermaid blocks drawn as diagrams and
+/// the code of its GitHub permalinks shown under it.
 pub fn render(id: &str, text: &str, md: &dyn Fn(String, String) -> TextView) -> AnyElement {
+    super::permalink::with_cards(id, text, drawn_markdown(id, text, md), md)
+}
+
+fn drawn_markdown(id: &str, text: &str, md: &dyn Fn(String, String) -> TextView) -> AnyElement {
     let parts = mermaid::split(text);
     if !parts.iter().any(|p| matches!(p, Part::Diagram(_))) {
         return md(id.to_string(), text.to_string()).into_any_element();

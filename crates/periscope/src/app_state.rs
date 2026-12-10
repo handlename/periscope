@@ -466,6 +466,11 @@ impl AppState {
         .detach();
     }
 
+    /// The GitHub client, once a token is set.
+    pub fn github(&self) -> Option<GitHubClient> {
+        self.jobs.as_ref().map(|j| j.github.clone())
+    }
+
     pub fn load_threads(&mut self, key: PrKey, cx: &mut Context<Self>) {
         let Some(github) = self.jobs.as_ref().map(|j| j.github.clone()) else {
             return;
