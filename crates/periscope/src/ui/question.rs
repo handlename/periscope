@@ -10,12 +10,13 @@ use gpui::{
 use gpui_component::input::{InputEvent, TextareaState};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{ActiveTheme, Icon, IconName, h_flex, v_flex};
+use periscope_core::code_links::link_locations;
 use periscope_core::pr::PrKey;
 use periscope_core::record::Question;
 use periscope_core::session_log::{LogEntry, LogKind, parse_log};
 use rust_i18n::t;
 
-use crate::app_state::{AppState, ReviewDisplay};
+use crate::app_state::{AppState, PrBody, ReviewDisplay};
 use crate::theme::{Palette, c, palette};
 
 /// Whose session a log is: the review's, or a question's.
@@ -291,6 +292,11 @@ impl Render for QuestionBox {
         if record.reviewed_head_sha.is_none() {
             return root;
         }
+        let files = match state.bodies.get(&key) {
+            Some(PrBody::Loaded { files, .. }) => files.as_slice(),
+            _ => &[],
+        };
+        let in_diff = |path: &str| files.iter().any(|f| f.filename == path);
         let mut prev_head: Option<&str> = None;
         let mut items: Vec<AnyElement> = Vec::new();
         for q in &record.questions {
@@ -316,7 +322,7 @@ impl Render for QuestionBox {
             let log = (matches!(status, QuestionStatus::Waiting | QuestionStatus::Running)
                 || self.logs.contains_key(&owner))
             .then(|| self.log_view(owner, p, cx));
-            items.push(question_view(&key, q, status, log, p).into_any_element());
+            items.push(question_view(&key, q, status, log, &in_diff, p).into_any_element());
         }
         root.child(
             div()
@@ -351,13 +357,19 @@ fn question_view(
     q: &Question,
     status: QuestionStatus,
     log: Option<AnyElement>,
+    in_diff: &dyn Fn(&str) -> bool,
     p: &Palette,
 ) -> impl IntoElement {
     let id = format!("question-{}-{}", key.file_stem(), q.id);
+    let md = |suffix: &str, text: &str| {
+        super::markdown(
+            super::find::Pane::Agent,
+            format!("question-{}-{}-{suffix}", key.file_stem(), q.id),
+            link_locations(text, in_diff),
+        )
+    };
     let answer = match status {
-        QuestionStatus::Answered(md) => {
-            super::markdown(super::find::Pane::Agent, format!("{id}-answer"), md).into_any_element()
-        }
+        QuestionStatus::Answered(answer) => md("answer", &answer).into_any_element(),
         QuestionStatus::Failed(reason) => div()
             .text_color(c(p.severity[0].0))
             .child(format!("{}: {reason}", t!("job.failed")))
@@ -381,7 +393,7 @@ fn question_view(
                 .rounded(px(6.))
                 .px_3()
                 .py_2()
-                .child(q.text.clone()),
+                .child(md("text", &q.text)),
         )
         .children(log)
         .child(div().pl_3().child(answer))
