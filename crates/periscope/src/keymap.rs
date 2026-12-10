@@ -77,6 +77,10 @@ pub const COMMANDS: &[(&str, &str)] = &[
         "periscope.conversation.addSelection",
         "periscope::AddSelectionToConversation",
     ),
+    (
+        "periscope.conversation.quoteReviewPoint",
+        "periscope::QuoteReviewPoint",
+    ),
     ("periscope.pane.findNext", "periscope::FindNext"),
     ("periscope.pane.findPrevious", "periscope::FindPrevious"),
     (

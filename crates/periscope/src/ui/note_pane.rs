@@ -12,9 +12,11 @@ use gpui_component::scroll::ScrollableElement;
 use gpui_component::{ActiveTheme, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::note::{CodeExcerpt, Effort, PointTarget, ReviewNote, ReviewPoint, Severity};
 use periscope_core::pr::PrKey;
+use periscope_core::quote::{Source, quote};
 use rust_i18n::t;
 
 use crate::app_state::{AppState, PrBody, ReviewDisplay};
+use crate::icons::IconName;
 use crate::theme::{Palette, c, palette, severity_colors};
 use crate::ui::find::{self, FindBar, FindOp, Findable};
 use crate::ui::pr_list::severity_label;
@@ -33,6 +35,11 @@ pub struct RevealPoint(pub PointTarget);
 
 impl gpui::EventEmitter<RevealPoint> for NotePane {}
 
+/// Asks for a review point to be quoted into the question, as this Markdown.
+pub struct QuotePoint(pub String);
+
+impl gpui::EventEmitter<QuotePoint> for NotePane {}
+
 pub struct NotePane {
     state: Entity<AppState>,
     /// Severities whose review points are shown.
@@ -42,6 +49,8 @@ pub struct NotePane {
     pub step: Option<usize>,
     /// Call tree nodes folded shut.
     pub collapsed: HashSet<String>,
+    /// The review point last clicked, by its place among those shown.
+    pub last_point: Option<usize>,
     /// The PR and reviewed head the diagram position belongs to; a new
     /// selection or a new note starts the diagram over.
     shown_for: Option<(PrKey, Option<String>)>,
@@ -79,6 +88,7 @@ impl NotePane {
             scene: 0,
             step: None,
             collapsed: HashSet::new(),
+            last_point: None,
             shown_for: None,
             find,
             _subscriptions: subscriptions,
@@ -91,6 +101,24 @@ impl NotePane {
             .iter()
             .filter(|r| self.shown.contains(&r.severity))
             .collect()
+    }
+
+    /// Review point `ix` among those shown, quoted for the question.
+    pub fn point_quote(&self, ix: usize, cx: &App) -> Option<String> {
+        let state = self.state.read(cx);
+        let note = state
+            .selected
+            .as_ref()
+            .and_then(|k| state.records.get(k))
+            .and_then(|r| r.note.as_ref())?;
+        let r = *self.visible_points(note).get(ix)?;
+        Some(quote(
+            &Source::ReviewPoint {
+                severity: severity_label(r.severity),
+                location: &r.location,
+            },
+            &format!("**{}**\n\n{}", r.title, r.detail),
+        ))
     }
 
     pub fn set_shown(&mut self, severity: Severity, on: bool, cx: &mut Context<Self>) {
@@ -602,9 +630,28 @@ fn point_view(
         None => location.into_any_element(),
     };
     let (fg, soft) = severity_colors(p, r.severity);
+    let quote_button = div()
+        .debug_selector(move || format!("quote-point-{ix}"))
+        .child(
+            Button::new(SharedString::from(format!("quote-point-{ix}")))
+                .ghost()
+                .xsmall()
+                .icon(IconName::TextQuote)
+                .tooltip(t!("note.quote_point").to_string())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.last_point = Some(ix);
+                    if let Some(text) = this.point_quote(ix, cx) {
+                        cx.emit(QuotePoint(text));
+                    }
+                })),
+        );
     h_flex()
         .id(SharedString::from(format!("point-{ix}")))
         .debug_selector(move || format!("point-{}", severity_label(r.severity)))
+        .on_mouse_down(
+            gpui::MouseButton::Left,
+            cx.listener(move |this, _, _, _| this.last_point = Some(ix)),
+        )
         .items_start()
         .gap_3()
         .py_2()
@@ -630,6 +677,7 @@ fn point_view(
                 .child(md(format!("point-detail-{ix}"), &r.detail))
                 .children(r.code.as_ref().map(|code| excerpt(code, p, mono))),
         )
+        .child(quote_button)
 }
 
 fn md(id: impl Into<SharedString>, text: &str) -> AnyElement {

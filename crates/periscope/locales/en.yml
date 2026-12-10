@@ -103,6 +103,7 @@ menu:
 code:
   copy: Copy code
 note:
+  quote_point: Quote this review point in the question
   open_in_diff: Show these lines in the diff
   call_tree: Call tree
   no_selection: Select a PR from the list.
@@ -241,6 +242,7 @@ ci:
   failed: CI failed
   running: CI running
 cmd:
+  quote_review_point: "Conversation: Quote the review point in the question"
   group_by_topic: "PR list: Group by topic"
   group_by_repository: "PR list: Group by repository"
   group_by_created_oldest: "PR list: Group by creation date, oldest first"

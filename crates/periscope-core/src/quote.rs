@@ -4,6 +4,12 @@
 pub enum Source<'a> {
     /// Text of a pane, by its name.
     Pane(&'a str),
+    /// A review point of the note, by its severity and location (empty
+    /// when it has none).
+    ReviewPoint {
+        severity: &'a str,
+        location: &'a str,
+    },
     /// Lines of a file, `old` when they are of the base side of the diff.
     Lines {
         path: &'a str,
@@ -17,19 +23,27 @@ pub enum Source<'a> {
 /// fenced block for lines of code. Ends with a blank line.
 pub fn quote(source: &Source, text: &str) -> String {
     let text = text.trim_end_matches('\n');
+    let block_quote = || {
+        text.lines()
+            .map(|l| {
+                if l.is_empty() {
+                    ">".into()
+                } else {
+                    format!("> {l}")
+                }
+            })
+            .collect::<Vec<String>>()
+            .join("\n")
+    };
     match source {
-        Source::Pane(name) => {
-            let body: Vec<String> = text
-                .lines()
-                .map(|l| {
-                    if l.is_empty() {
-                        ">".into()
-                    } else {
-                        format!("> {l}")
-                    }
-                })
-                .collect();
-            format!("From the {name}:\n\n{}\n\n", body.join("\n"))
+        Source::Pane(name) => format!("From the {name}:\n\n{}\n\n", block_quote()),
+        Source::ReviewPoint { severity, location } => {
+            let at = if location.is_empty() {
+                String::new()
+            } else {
+                format!(" at `{location}`")
+            };
+            format!("Review point ({severity}){at}:\n\n{}\n\n", block_quote())
         }
         Source::Lines {
             path,
@@ -53,6 +67,22 @@ pub fn quote(source: &Source, text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_review_point_is_quoted_with_its_severity_and_location() {
+        let point = |location| Source::ReviewPoint {
+            severity: "must",
+            location,
+        };
+        assert_eq!(
+            quote(&point("src/lib.rs:12"), "**Lock held**\n\nRelease it."),
+            "Review point (must) at `src/lib.rs:12`:\n\n> **Lock held**\n>\n> Release it.\n\n"
+        );
+        assert_eq!(
+            quote(&point(""), "**Naming**"),
+            "Review point (must):\n\n> **Naming**\n\n"
+        );
+    }
 
     #[test]
     fn pane_text_becomes_a_block_quote() {

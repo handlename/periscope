@@ -2546,6 +2546,55 @@ fn a_thread_in_the_diff_is_replied_to(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_review_point_is_quoted_into_the_question(cx: &mut TestAppContext) {
+    use crate::ui::root::QuoteReviewPoint;
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let question = cx.update(|_, cx| {
+        root.read(cx)
+            .agents
+            .read(cx)
+            .question
+            .read(cx)
+            .input
+            .clone()
+    });
+    let value =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| question.read(cx).value().to_string());
+
+    // Scroll the review points into view.
+    let scroll = crate::ui::find::scroll_handle(crate::ui::find::Pane::Note);
+    let pane = bounds(cx, "pane-note".into()).unwrap();
+    let top = bounds(cx, "quote-point-0".into()).unwrap().top();
+    scroll.set_offset(point(px(0.), pane.top() + px(100.) - top));
+    cx.run_until_parked();
+    let button = bounds(cx, "quote-point-0".into()).unwrap();
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    let v = value(cx);
+    assert!(
+        v.starts_with("Review point (must) at `src/config.rs:42`:\n\n> **mtime is read after the file**\n>\n> If the file changes"),
+        "{v}"
+    );
+    assert!(cx.update(|window, cx| {
+        gpui::Focusable::focus_handle(question.read(cx), cx).is_focused(window)
+    }));
+
+    // The command quotes the review point last clicked.
+    let point = bounds(cx, "point-nit".into()).unwrap();
+    cx.simulate_click(point.center(), Modifiers::default());
+    cx.dispatch_action(QuoteReviewPoint);
+    cx.run_until_parked();
+    let v = value(cx);
+    assert!(
+        v.contains("\n\nReview point (nit) at `tests/config.rs:10`:\n\n> **Test name**"),
+        "{v}"
+    );
+}
+
+#[gpui::test]
 fn mermaid_blocks_are_drawn(cx: &mut TestAppContext) {
     let mut s = state();
     let note = s.records.get_mut(&key(1)).unwrap().note.as_mut().unwrap();
