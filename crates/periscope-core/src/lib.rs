@@ -11,6 +11,7 @@ pub mod git_remote;
 pub mod knowledge;
 pub mod mermaid;
 pub mod note;
+pub mod pele;
 pub mod permalink;
 pub mod poll;
 pub mod pr;
