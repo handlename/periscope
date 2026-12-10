@@ -2507,3 +2507,39 @@ fn mermaid_blocks_are_drawn(cx: &mut TestAppContext) {
         "diagram again"
     );
 }
+
+#[gpui::test]
+fn a_code_location_in_an_answer_opens_the_diff(cx: &mut TestAppContext) {
+    let mut s = state();
+    s.records
+        .get_mut(&key(1))
+        .unwrap()
+        .questions
+        .push(periscope_core::record::Question {
+            id: 7,
+            asked_at: "2026-12-09T00:00:00Z".into(),
+            text: "Where?".into(),
+            head_sha: None,
+            answer: Some("src/lib.rs:1".into()),
+            error: None,
+        });
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let question = bounds(cx, format!("question-{}-7", key(1).file_stem())).unwrap();
+    cx.simulate_click(
+        point(question.left() + px(30.), question.bottom() - px(8.)),
+        Modifiers::default(),
+    );
+    cx.run_until_parked();
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    let (tab, highlight) = cx.update(|_, cx| {
+        let p = pane.read(cx);
+        (p.tab, p.highlight.clone())
+    });
+    assert_eq!(tab, PrTab::Diff);
+    let (_, range) = highlight.expect("marked lines");
+    assert_eq!(range.path().as_ref(), "src/lib.rs");
+    assert_eq!((range.start(), range.end()), (1, 1));
+}

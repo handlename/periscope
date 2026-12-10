@@ -2,6 +2,7 @@
 
 pub mod agent;
 pub mod bin_path;
+pub mod code_links;
 pub mod details;
 pub mod diff;
 pub mod emoji;

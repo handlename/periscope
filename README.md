@@ -202,6 +202,8 @@ A draft comment in the Diff tab has **Edit**, which opens it again in the commen
 
 The Diff tab shows each review thread under the line it is on, on the old or new side, with its comments and reactions; a thread whose line is gone from the diff (outdated) shows at the top of its file. A resolved thread starts folded. Click a thread's header to fold or unfold it, and **Reply** under it to answer there as in the Comments tab. In the Comments tab, a thread's location (`src/lib.rs:12`) opens the Diff tab at its lines, marks them and unfolds the thread there; an outdated thread has no link.
 
+In the agent conversations, a code location in a question or an answer (`src/config.rs:42`, `src/config.rs:L40-L44`, `src/config.rs#L7`, bare or as inline code) is a link that opens the Diff tab at those lines, when the PR's diff has the file; a location of a file outside the diff stays plain text.
+
 Clicking a review point's location (`src/config.rs:42`, or a range such as `src/config.rs:40-44`) opens the Diff tab at those lines of the new version and marks them. A review point without a file and line has no link. A line outside the diff's context shows the top of its file instead.
 
 The PR list is grouped by the topic of each PR's first-pass note (PRs without a note go to Other), by repository, or by the day each PR was created, oldest or newest first. Pick one under **Group by** above the list or in the command palette; the choice is saved as `pr_grouping` (`topic`, `repository`, `created_oldest`, `created_newest`) in the settings. A stack of PRs stays together in the group of its first PR, ordered by that PR's creation date.
