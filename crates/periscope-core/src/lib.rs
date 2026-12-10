@@ -10,6 +10,7 @@ pub mod find;
 pub mod git_remote;
 pub mod mermaid;
 pub mod note;
+pub mod permalink;
 pub mod poll;
 pub mod pr;
 pub mod prompt;

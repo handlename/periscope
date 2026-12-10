@@ -450,7 +450,12 @@ impl Focusable for RootView {
 }
 
 impl Render for RootView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Permalinks met while drawing are fetched once the frame is drawn,
+        // and any left over at the next draw of the window.
+        super::permalink::fetch_wanted(&self.state, cx);
+        let state = self.state.clone();
+        window.on_next_frame(move |_, cx| super::permalink::fetch_wanted(&state, cx));
         let p = palette(cx);
         let in_settings = self.settings.is_some();
         let agents_open = self.state.read(cx).settings.agent_pane;

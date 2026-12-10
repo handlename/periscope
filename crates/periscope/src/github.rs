@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use periscope_core::diff::Side;
+use periscope_core::permalink::Permalink;
 use periscope_core::poll::FetchedList;
 use periscope_core::pr::{CiState, PrKey, PrSummary, ReviewerState, reviewers};
 use periscope_core::prompt::{CommitInfo, FileChange, PrMeta, PrStatus, ThreadExcerpt};
@@ -637,6 +638,29 @@ reactors(first: 10) { totalCount nodes { ... on Actor { login } } } }";
         });
         self.post_json(&self.repo_url(key, &path), &payload)
             .map(drop)
+    }
+
+    /// The text of the file a permalink points at, at its revision, from
+    /// this client's API only; files over 1 MiB are refused.
+    pub fn permalink_file(&self, link: &Permalink) -> Result<String, GitHubError> {
+        let url = format!(
+            "{}/repos/{}/{}/contents/{}?ref={}",
+            self.base_url, link.owner, link.repo, link.path, link.rev
+        );
+        let resp = self
+            .agent
+            .get(&url)
+            .header("Authorization", format!("Bearer {}", self.token))
+            .header("Accept", "application/vnd.github.raw+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("User-Agent", "periscope")
+            .call()?;
+        check(resp)?
+            .body_mut()
+            .with_config()
+            .limit(1 << 20)
+            .read_to_string()
+            .map_err(|e| GitHubError::Decode(e.to_string()))
     }
 
     fn repo_url(&self, key: &PrKey, path: &str) -> String {

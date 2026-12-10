@@ -8,6 +8,7 @@ pub mod find;
 pub mod mermaid;
 pub mod note_pane;
 pub mod palette;
+pub mod permalink;
 pub mod pr_list;
 pub mod pr_pane;
 pub mod question;

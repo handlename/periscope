@@ -2765,3 +2765,45 @@ fn whitespace_changes_can_be_hidden(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(shown(cx));
 }
+
+#[gpui::test]
+fn a_permalink_shows_its_code(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let file = server
+        .mock("GET", "/repos/acme/app/contents/src/x.go")
+        .match_query(mockito::Matcher::UrlEncoded("ref".into(), "62ac2e6".into()))
+        .match_header("authorization", "Bearer t")
+        .with_body("package x\n\nfunc A() {}\nfunc B() {}\n")
+        .expect(1)
+        .create();
+    let missing = server
+        .mock("GET", "/repos/acme/app/contents/src/gone.go")
+        .match_query(mockito::Matcher::Any)
+        .with_status(404)
+        .with_body(r#"{"message":"Not Found"}"#)
+        .create();
+    let mut s = state_with_github(server.url());
+    if let Some(PrBody::Loaded { meta, .. }) = s.bodies.get_mut(&key(1)) {
+        meta.body = "See https://github.com/acme/app/blob/62ac2e6/src/x.go#L3-L4 and \
+                     https://github.com/acme/app/blob/62ac2e6/src/gone.go#L1"
+            .into();
+    }
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(crate::ui::root::ShowDescription);
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let id = format!("md-{}", key(1).file_stem());
+    assert!(
+        bounds(cx, format!("permalink-{id}-0")).is_some(),
+        "the code is shown"
+    );
+    assert!(
+        bounds(cx, format!("permalink-{id}-1")).is_none(),
+        "a missing file stays a link"
+    );
+    file.assert();
+    missing.assert();
+}
