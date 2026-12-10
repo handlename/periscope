@@ -318,11 +318,6 @@ fn a_diff_line_opens_in_the_editor(cx: &mut TestAppContext) {
     cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
     cx.dispatch_action(ShowDiff);
     cx.run_until_parked();
-    assert!(
-        bounds(cx, "diff-open-line".into()).is_none(),
-        "no line under the pointer"
-    );
-
     // The pointer goes down the diff until it is on the removed line.
     let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
     let diff = bounds(cx, "pr-diff".into()).unwrap();
@@ -332,17 +327,25 @@ fn a_diff_line_opens_in_the_editor(cx: &mut TestAppContext) {
         cx.simulate_mouse_move(point(diff.center().x, y), None, Modifiers::default());
         cx.run_until_parked();
         let on = cx.update(|_, cx| pane.read(cx).hovered.clone());
-        if on.is_some_and(|(_, at, _)| at == removed) {
+        if on.is_some_and(|(_, at)| at == removed) {
             break;
         }
-        y += px(4.);
+        y += px(2.);
     }
-    let button = bounds(cx, "diff-open-line".into()).expect("open button by the line");
-    assert!(diff.right() - button.right() < px(40.), "at the right edge");
-    assert!((button.center().y - y).abs() < px(16.), "beside the line");
+    let button = bounds(cx, "diff-open-line-Original-1-src/lib.rs".into())
+        .expect("open button in the line's row");
+    // The pointer came onto the row at its top edge, at most 2px in.
+    assert!(
+        button.top() >= y - px(2.) && button.top() - y < px(8.),
+        "in the row: {button:?} at {y:?}"
+    );
+    let file = bounds(cx, "file-src/lib.rs".into()).expect("the file list");
+    assert!(
+        button.right() < file.left() && diff.contains(&button.center()),
+        "in the diff, clear of the file list"
+    );
     cx.simulate_mouse_move(button.center(), None, Modifiers::default());
     cx.run_until_parked();
-    let button = bounds(cx, "diff-open-line".into()).expect("kept while on it");
     cx.simulate_click(button.center(), Modifiers::default());
     cx.run_until_parked();
     // The editor runs detached; PATH is empty in tests, so the script only
@@ -2375,7 +2378,7 @@ fn lines_dragged_in_the_diff_are_quoted_into_the_question(cx: &mut TestAppContex
         cx.simulate_mouse_move(point(x, y), None, Modifiers::default());
         cx.run_until_parked();
         let on = cx.update(|_, cx| pane.read(cx).hovered.clone());
-        if let Some((_, at, _)) = on
+        if let Some((_, at)) = on
             && rows.last().is_none_or(|(l, _)| *l != at.line())
         {
             rows.push((at.line(), y + px(4.)));
@@ -2871,4 +2874,47 @@ fn diagram_nodes_grow_to_hold_long_names(cx: &mut TestAppContext) {
         "wrapped onto more lines"
     );
     assert!(grown.size.width <= px(260.), "it wraps rather than grow on");
+}
+
+#[gpui::test]
+fn the_line_under_the_pointer_is_kept_moving_up(cx: &mut TestAppContext) {
+    let mut s = state();
+    if let Some(PrBody::Loaded { files, .. }) = s.bodies.get_mut(&key(1)) {
+        files[0].patch = Some("@@ -1,3 +1,3 @@\n a\n-old\n+new\n c".into());
+    }
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    let diff = bounds(cx, "pr-diff".into()).unwrap();
+    let hovered = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| pane.read(cx).hovered.clone().map(|(_, at)| at))
+    };
+    let mut rows = Vec::new();
+    let mut y = diff.top();
+    while y < diff.bottom() && rows.len() < 2 {
+        cx.simulate_mouse_move(point(diff.center().x, y), None, Modifiers::default());
+        cx.run_until_parked();
+        if let Some(at) = hovered(cx)
+            && rows.last().is_none_or(|(l, _)| *l != at)
+        {
+            rows.push((at, y + px(4.)));
+        }
+        y += px(2.);
+    }
+    let [(upper, upper_y), (_, lower_y)] = rows.try_into().expect("two rows");
+    cx.simulate_mouse_move(point(diff.center().x, lower_y), None, Modifiers::default());
+    cx.run_until_parked();
+    cx.simulate_mouse_move(point(diff.center().x, upper_y), None, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(hovered(cx), Some(upper));
+    cx.simulate_mouse_move(
+        point(diff.left() - px(50.), upper_y),
+        None,
+        Modifiers::default(),
+    );
+    cx.run_until_parked();
+    assert_eq!(hovered(cx), None, "off the diff");
 }
