@@ -48,6 +48,8 @@ pub struct PrPane {
     state: Entity<AppState>,
     pub tab: PrTab,
     show_files: bool,
+    /// The stacks opened under the PR's header, by their bottom PR.
+    open_stacks: HashSet<PrKey>,
     /// Folders folded shut in the diff's file tree.
     pub(crate) collapsed_dirs: HashSet<String>,
     /// Narrows the diff's file tree to the paths containing its text.
@@ -170,6 +172,7 @@ impl PrPane {
             state,
             tab: PrTab::Description,
             show_files: true,
+            open_stacks: HashSet::new(),
             collapsed_dirs: HashSet::new(),
             files_filter,
             diffs: HashMap::new(),
@@ -509,7 +512,10 @@ impl PrPane {
         if stack.is_empty() {
             return None;
         }
-        let rows = stack.into_iter().map(|(pr, depth)| {
+        let bottom = stack[0].0.key.clone();
+        let open = self.open_stacks.contains(&bottom);
+        let count = stack.len();
+        let rows = stack.into_iter().filter(|_| open).map(|(pr, depth)| {
             let id = format!("stack-{}", pr.key.file_stem());
             let current = &pr.key == key;
             let listed = state.summary(&pr.key).is_some();
@@ -567,10 +573,28 @@ impl PrPane {
                 .text_size(px(12.))
                 .child(
                     h_flex()
+                        .id("pr-stack-toggle")
+                        .debug_selector(|| "pr-stack-toggle".into())
                         .gap_1()
                         .text_color(c(p.muted))
+                        .cursor_pointer()
+                        .hover(|el| el.text_color(c(p.fg)))
+                        .child(
+                            Icon::new(if open {
+                                IconName::ChevronDown
+                            } else {
+                                IconName::ChevronRight
+                            })
+                            .size_3(),
+                        )
                         .child(Icon::new(IconName::Layers).size_3())
-                        .child(t!("pr.stack").to_string()),
+                        .child(t!("pr.stack_count", count = count).to_string())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if !this.open_stacks.remove(&bottom) {
+                                this.open_stacks.insert(bottom.clone());
+                            }
+                            cx.notify();
+                        })),
                 )
                 .children(rows),
         )

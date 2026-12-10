@@ -232,7 +232,7 @@ The icons are from [Lucide](https://lucide.dev) (ISC License), bundled by gpui-k
 
 In the note's call tree, the location of a function the PR's diff shows is a link to its lines in the Diff tab. Functions outside the diff are greyed out.
 
-PRs stacked on each other (a PR whose base branch is another open PR's head branch, in the same repository) stay together in the list, bottom first, indented by their place in the stack and marked with a layers icon. The PR pane lists the whole stack, including open PRs the search does not match; click a listed one to open it.
+PRs stacked on each other (a PR whose base branch is another open PR's head branch, in the same repository) stay together in the list, bottom first, indented by their place in the stack and marked with a layers icon. A stack starts folded: the list shows its first PR, with the number of PRs folded under it, and the selected one; click the chevron by the first PR to show or fold the rest. The PR pane lists the whole stack, including open PRs the search does not match, under a folded **Stack** heading; click it to show the stack, and a listed PR in it to open it. Which stacks are shown is kept until periscope quits.
 
 Avatars and images in PR descriptions and comments are fetched without your token.
 

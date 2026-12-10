@@ -42,6 +42,9 @@ list:
     created_oldest: Created, oldest first
     created_newest: Created, newest first
   stacked: In a stack with other PRs
+  stack_hidden: "+%{count}"
+  stack_open: Show the rest of the stack
+  stack_fold: Fold the stack
   unread: New activity since you last opened it
   updated_on: "Updated %{time}"
   age:
@@ -127,8 +130,8 @@ pr:
   refresh_failed: "Could not refresh: %{reason}"
   refresh: Fetch this PR again
   comments: Comments
-  stack: Stack
   stack_not_listed: not in the list
+  stack_count: Stack (%{count} PRs)
   description: Description
   diff: Diff
   open_github: Open on GitHub
