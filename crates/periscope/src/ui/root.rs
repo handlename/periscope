@@ -16,7 +16,7 @@ use crate::app_state::AppState;
 use crate::theme::{c, palette};
 use crate::ui::agent_pane::AgentPane;
 use crate::ui::find::{self, FindOp, Findable};
-use crate::ui::note_pane::{NotePane, RevealPoint};
+use crate::ui::note_pane::{NotePane, QuotePoint, RevealPoint};
 use crate::ui::palette::CommandPalette;
 use crate::ui::pr_list::{PrListView, grouped, local_time};
 use crate::ui::pr_pane::{PrPane, PrTab};
@@ -44,6 +44,7 @@ actions!(
         AddReviewComment,
         AddSingleComment,
         AddSelectionToConversation,
+        QuoteReviewPoint,
         FindNext,
         FindPrevious,
         SelectPrevPr,
@@ -233,6 +234,9 @@ impl RootView {
                 this.pr_pane.update(cx, |p, cx| p.reveal(target, cx));
                 cx.notify();
             }),
+            cx.subscribe_in(&note, window, |this, _, QuotePoint(text), window, cx| {
+                this.insert_quote(text, window, cx)
+            }),
         ];
         Self {
             state,
@@ -280,9 +284,22 @@ impl RootView {
                 find::selected_text(pane, window, cx).map(|t| quote(&Source::Pane(name), &t))
             }
         };
-        let Some(quoted) = quoted else {
-            return;
-        };
+        if let Some(quoted) = quoted {
+            self.insert_quote(&quoted, window, cx);
+        }
+    }
+
+    /// Quotes the review point last clicked, or else the first shown.
+    pub fn quote_point(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let note = self.note.read(cx);
+        if let Some(quoted) = note.point_quote(note.last_point.unwrap_or(0), cx) {
+            self.insert_quote(&quoted, window, cx);
+        }
+    }
+
+    /// Adds `quoted` to the question to the agent, opening the agent
+    /// conversations pane.
+    fn insert_quote(&mut self, quoted: &str, window: &mut Window, cx: &mut Context<Self>) {
         if !self.state.read(cx).settings.agent_pane {
             self.toggle_agent_pane(cx);
         }
@@ -292,7 +309,7 @@ impl RootView {
             if !value.is_empty() && !value.ends_with("\n\n") {
                 value.push_str(if value.ends_with('\n') { "\n" } else { "\n\n" });
             }
-            value.push_str(&quoted);
+            value.push_str(quoted);
             s.set_value(value, window, cx);
             s.focus(window, cx);
         });
@@ -704,6 +721,9 @@ impl Render for RootView {
                 this.pr_pane
                     .update(cx, |p, cx| p.toggle_preview(window, cx))
             }))
+            .on_action(
+                cx.listener(|this, _: &QuoteReviewPoint, window, cx| this.quote_point(window, cx)),
+            )
             .on_action(
                 cx.listener(|this, _: &AddSelectionToConversation, window, cx| {
                     this.add_selection(window, cx)
