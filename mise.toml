@@ -30,6 +30,10 @@ run = "cargo build --release -p periscope"
 [tasks.bundle]
 run = "packaging/bundle.sh"
 
+[tasks.bundle-dev]
+description = "Build dist/Periscope Dev.app: a debug build with the development MCP server"
+run = "packaging/bundle.sh dev"
+
 [tasks.lint-core]
 run = "cargo clippy -p periscope-core --all-targets -- -D warnings"
 
