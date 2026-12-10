@@ -67,6 +67,7 @@ actions!(
         OpenOnGitHub,
         OpenReviewForm,
         ToggleFileTree,
+        ToggleHideWhitespace,
         Minimize,
         Zoom,
         Hide,
@@ -364,6 +365,14 @@ impl RootView {
         self.state.update(cx, |s, cx| {
             let mut settings = s.settings.clone();
             settings.agent_pane = !settings.agent_pane;
+            s.save_error = s.save_settings(settings, cx).err();
+        });
+    }
+
+    pub fn toggle_hide_whitespace(&mut self, cx: &mut Context<Self>) {
+        self.state.update(cx, |s, cx| {
+            let mut settings = s.settings.clone();
+            settings.hide_whitespace = !settings.hide_whitespace;
             s.save_error = s.save_settings(settings, cx).err();
         });
     }
@@ -810,6 +819,11 @@ impl Render for RootView {
                 this.pr_pane
                     .update(cx, |p, cx| p.open_review_form(window, cx))
             }))
+            .on_action(
+                cx.listener(|this, _: &ToggleHideWhitespace, _, cx| {
+                    this.toggle_hide_whitespace(cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &ToggleFileTree, _, cx| {
                 this.pr_pane.update(cx, |p, cx| p.toggle_files(cx))
             }))

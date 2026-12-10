@@ -89,6 +89,95 @@ pub fn parse_patch(patch: &str) -> Vec<Hunk> {
     hunks
 }
 
+/// `patch` without changes of whitespace alone, as `git diff -w` shows it: a
+/// removed and an added line that differ only in whitespace become one
+/// unchanged line with the new text, and hunks left without changes are
+/// dropped. Line numbers stay those of the files.
+pub fn ignore_whitespace(patch: &str) -> String {
+    let squash = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    let mut out = String::new();
+    for hunk in parse_patch(patch) {
+        let mut lines: Vec<(char, &str)> = Vec::new();
+        let all = &hunk.lines;
+        let mut i = 0;
+        while i < all.len() {
+            if all[i].kind == LineKind::Context {
+                lines.push((' ', &all[i].text));
+                i += 1;
+                continue;
+            }
+            let start = i;
+            while i < all.len() && all[i].kind != LineKind::Context {
+                i += 1;
+            }
+            let of = |kind| -> Vec<&str> {
+                all[start..i]
+                    .iter()
+                    .filter(|l| l.kind == kind)
+                    .map(|l| l.text.as_str())
+                    .collect()
+            };
+            let (removed, added) = (of(LineKind::Removed), of(LineKind::Added));
+            let (rs, as_): (Vec<String>, Vec<String>) = (
+                removed.iter().map(|s| squash(s)).collect(),
+                added.iter().map(|s| squash(s)).collect(),
+            );
+            // Longest common subsequence of the lines with whitespace taken out.
+            let mut lcs = vec![vec![0usize; as_.len() + 1]; rs.len() + 1];
+            for x in (0..rs.len()).rev() {
+                for y in (0..as_.len()).rev() {
+                    lcs[x][y] = if rs[x] == as_[y] {
+                        lcs[x + 1][y + 1] + 1
+                    } else {
+                        lcs[x + 1][y].max(lcs[x][y + 1])
+                    };
+                }
+            }
+            let (mut x, mut y) = (0, 0);
+            let (mut gone, mut came): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
+            while x < rs.len() || y < as_.len() {
+                if x < rs.len() && y < as_.len() && rs[x] == as_[y] {
+                    lines.extend(gone.drain(..).map(|t| ('-', t)));
+                    lines.extend(came.drain(..).map(|t| ('+', t)));
+                    lines.push((' ', added[y]));
+                    x += 1;
+                    y += 1;
+                } else if y == as_.len() || (x < rs.len() && lcs[x + 1][y] >= lcs[x][y + 1]) {
+                    gone.push(removed[x]);
+                    x += 1;
+                } else {
+                    came.push(added[y]);
+                    y += 1;
+                }
+            }
+            lines.extend(gone.drain(..).map(|t| ('-', t)));
+            lines.extend(came.drain(..).map(|t| ('+', t)));
+        }
+        if lines.iter().all(|(k, _)| *k == ' ') {
+            continue;
+        }
+        let len = |skip: char| lines.iter().filter(|(k, _)| *k != skip).count();
+        let header = if hunk.header.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", hunk.header)
+        };
+        out.push_str(&format!(
+            "@@ -{},{} +{},{} @@{header}\n",
+            hunk.old_start,
+            len('+'),
+            hunk.new_start,
+            len('-')
+        ));
+        for (k, text) in lines {
+            out.push(k);
+            out.push_str(text);
+            out.push('\n');
+        }
+    }
+    out
+}
+
 /// `@@ -a,b +c,d @@ header`; a missing length means 1.
 fn parse_hunk_header(line: &str) -> Option<Hunk> {
     let rest = line.strip_prefix("@@ -")?;
@@ -204,5 +293,20 @@ mod tests {
         assert_eq!(new_line_for(patch, 12), 11);
         assert_eq!(new_line_for(patch, 31), 29);
         assert_eq!(new_line_for(patch, 99), 1);
+    }
+
+    #[test]
+    fn whitespace_only_changes_are_dropped() {
+        let patch = "@@ -1,4 +1,5 @@ fn f\n a\n-  b\n-c\n+    b\n+C\n+new\n d";
+        assert_eq!(
+            ignore_whitespace(patch),
+            "@@ -1,4 +1,5 @@ fn f\n a\n     b\n-c\n+C\n+new\n d\n"
+        );
+        let lines = &parse_patch(&ignore_whitespace(patch))[0].lines;
+        assert_eq!(
+            (lines[3].kind, lines[3].new_line),
+            (LineKind::Added, Some(3))
+        );
+        assert_eq!(ignore_whitespace("@@ -1 +1 @@\n-x  = 1\n+x = 1"), "");
     }
 }

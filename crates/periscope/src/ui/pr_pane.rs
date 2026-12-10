@@ -54,6 +54,8 @@ pub struct PrPane {
     /// Narrows the diff's file tree to the paths containing its text.
     pub(crate) files_filter: Entity<InputState>,
     diffs: HashMap<PrKey, Entity<DiffState>>,
+    /// Whether the diffs were built without whitespace changes.
+    diffs_hide_whitespace: bool,
     /// The `AppState::refreshes` count each diff was built at.
     diff_refreshes: HashMap<PrKey, u64>,
     /// The lines of the review point last opened in the diff.
@@ -177,6 +179,7 @@ impl PrPane {
             collapsed_dirs: HashSet::new(),
             files_filter,
             diffs: HashMap::new(),
+            diffs_hide_whitespace: false,
             diff_refreshes: HashMap::new(),
             highlight: None,
             scroll_to: None,
@@ -1371,10 +1374,15 @@ impl Render for PrPane {
                     .into_any_element(),
                 PrTab::Diff => {
                     let refreshes = self.state.read(cx).refreshes.get(&key).copied();
+                    let hide = self.state.read(cx).settings.hide_whitespace;
+                    if hide != self.diffs_hide_whitespace {
+                        self.diffs.clear();
+                        self.diffs_hide_whitespace = hide;
+                    }
                     let diff = self
                         .diffs
                         .entry(key.clone())
-                        .or_insert_with(|| diff_view::new_state(&files, cx))
+                        .or_insert_with(|| diff_view::new_state(&files, hide, cx))
                         .clone();
                     match refreshes {
                         Some(n) => self.diff_refreshes.insert(key.clone(), n),

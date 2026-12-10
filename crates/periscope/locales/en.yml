@@ -145,6 +145,8 @@ root:
   hide_pr: Hide PR pane
   show_pr: Show PR pane
 settings:
+  diff: Diff
+  hide_whitespace: Hide whitespace changes
   usage_limit: Pause automatic reviews at
   five_hour: 5-hour usage
   seven_day: Weekly usage
@@ -269,6 +271,7 @@ cmd:
   diff: "PR pane: Show diff"
   comments: "PR pane: Show comments"
   toggle_files: "PR pane: Show or hide the file list"
+  toggle_whitespace: "PR pane: Show or hide whitespace changes in the diff"
   prev_step: "Note: Previous diagram step"
   next_step: "Note: Next diagram step"
   toggle_pr: "View: Show or hide the PR pane"
