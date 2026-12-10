@@ -21,12 +21,13 @@ use gpui_component::link::Link;
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::tab::{Tab, TabBar};
 use gpui_component::{ActiveTheme, Disableable, Icon, Selectable, Sizable, h_flex, v_flex};
-use periscope_core::diff::Side;
+use periscope_core::diff::{DiffLine, Side};
 use periscope_core::emoji::Completion;
 use periscope_core::find::DiffMatch;
 use periscope_core::note::PointTarget;
 use periscope_core::pr::PrKey;
 use periscope_core::prompt::FileChange;
+use periscope_core::suggestion;
 use rust_i18n::t;
 
 use crate::app_state::{AppState, Draft, PrBody, ReplyTarget, ThreadsBody};
@@ -690,7 +691,20 @@ impl PrPane {
                 .with_background(c(palette(cx).surface))
             }))
             .collect();
-        let editor = editor.map(|e| (e.input.clone(), e.preview, e.emoji.clone()));
+        let editor = editor.map(|e| {
+            let original = match self.state.read(cx).bodies.get(key) {
+                Some(PrBody::Loaded { files, .. }) if e.range.side() == DiffSide::Modified => files
+                    .iter()
+                    .find(|f| f.filename == e.range.path().as_ref())
+                    .and_then(|f| f.patch.as_deref())
+                    .map(|patch| {
+                        suggestion::lines_on(patch, e.range.start() as u32, e.range.end() as u32)
+                    })
+                    .unwrap_or_default(),
+                _ => Vec::new(),
+            };
+            (e.input.clone(), e.preview, e.emoji.clone(), original)
+        });
         let pane = cx.entity();
         let replies = self.threads.clone();
         let details = self.details.clone();
@@ -762,6 +776,7 @@ impl PrPane {
                         &threads::Folding {
                             toggled: &details,
                             on_toggle: &on_toggle,
+                            mono: cx.theme().mono_font_family.clone(),
                         },
                         reply,
                         p,
@@ -769,9 +784,10 @@ impl PrPane {
                 }
                 if name.as_ref() == EDITOR_ID {
                     return match &editor {
-                        Some((input, preview, emoji)) => {
-                            let preview = preview
-                                .then(|| comment_preview(input, &details, &on_toggle, p, cx));
+                        Some((input, preview, emoji, original)) => {
+                            let preview = preview.then(|| {
+                                comment_preview(input, original, &details, &on_toggle, p, cx)
+                            });
                             draft_editor(input, preview, emoji.as_ref(), &pane, p)
                         }
                         None => div().into_any_element(),
@@ -1038,6 +1054,7 @@ fn draft_editor(
 /// The draft comment rendered as GitHub would show it.
 fn comment_preview(
     input: &Entity<TextareaState>,
+    original: &[DiffLine],
     toggled: &details::Toggled,
     on_toggle: &details::OnToggle,
     p: &Palette,
@@ -1050,11 +1067,15 @@ fn comment_preview(
             .child(t!("draft.nothing_to_preview").to_string())
             .into_any_element()
     } else {
-        details::render(
+        threads::body_view(
             "draft-preview-body",
             &text,
-            toggled,
-            on_toggle,
+            original,
+            &threads::Folding {
+                toggled,
+                on_toggle,
+                mono: cx.theme().mono_font_family.clone(),
+            },
             &|id, text| {
                 gpui_component::text::TextView::markdown(SharedString::from(id), text)
                     .image_source(crate::images::source)

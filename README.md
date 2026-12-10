@@ -209,7 +209,7 @@ A draft comment in the Diff tab has **Edit**, which opens it again in the commen
 
 A GitHub permalink to lines of a file (`https://github.com/OWNER/REPO/blob/REV/PATH#L10` or `#L10-L20`) in a PR description, a comment or the conversation shows those lines under it, up to 50, with the repository, path and revision, as GitHub does. periscope fetches the file through the GitHub API with your token; a file it cannot fetch leaves the link as it is.
 
-In the Comments tab, a review thread shows the code it is on above its comments: only the lines the comment is on, from the hunk GitHub keeps with it, so an outdated comment shows the code it was written on.
+In the Comments tab, a review thread shows the code it is on above its comments: only the lines the comment is on, from the hunk GitHub keeps with it, so an outdated comment shows the code it was written on. A ` ```suggestion ` block in a review comment, a reply to one or a comment preview is shown as GitHub shows a suggested change: the lines the comment is on taken out and the suggestion put in, with their line numbers.
 
 The Diff tab shows each review thread under the line it is on, on the old or new side, with its comments and reactions; a thread whose line is gone from the diff (outdated) shows at the top of its file. A resolved thread starts folded. Click a thread's header to fold or unfold it, and **Reply** under it to answer there as in the Comments tab. In the Comments tab, a thread's location (`src/lib.rs:12`) opens the Diff tab at its lines, marks them and unfolds the thread there; an outdated thread has no link.
 

@@ -680,7 +680,7 @@ fn thread_mocks(server: &mut mockito::Server) -> Vec<mockito::Mock> {
                 serde_json::json!([
                     comment(11, None, "Resolved one"),
                     comment(12, None, "Open one"),
-                    comment(13, Some(12), "A reply")
+                    comment(13, Some(12), "A reply\n\n```suggestion\nnewer\n```")
                 ])
                 .to_string(),
             )
@@ -766,6 +766,10 @@ fn comments_tab_shows_resolved_and_replies(cx: &mut TestAppContext) {
     assert!(bounds(cx, "thread-11-resolved".into()).is_some());
     assert!(bounds(cx, "thread-12".into()).is_some());
     assert!(bounds(cx, "thread-code-12".into()).is_some(), "its code");
+    assert!(
+        bounds(cx, "suggestion-comment-13-1".into()).is_some(),
+        "a reply's suggestion is shown as a change"
+    );
     assert!(
         bounds(cx, "thread-code-11".into()).is_none(),
         "no hunk, no code"
@@ -1850,7 +1854,11 @@ fn a_draft_comment_can_be_previewed(cx: &mut TestAppContext) {
             );
             let input = p.editor.as_ref().unwrap().input.clone();
             input.update(cx, |s, cx| {
-                s.set_value("**bold**\n\n```rust\nlet a = 1;\n```", window, cx)
+                s.set_value(
+                    "**bold**\n\n```rust\nlet a = 1;\n```\n\n```suggestion\nnewer\n```",
+                    window,
+                    cx,
+                )
             });
         })
     });
@@ -1861,6 +1869,11 @@ fn a_draft_comment_can_be_previewed(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("shift-cmd-p");
     cx.run_until_parked();
     assert!(bounds(cx, "draft-preview-body".into()).is_some());
+    let change = bounds(cx, "suggestion-draft-preview-body-1".into()).expect("the suggestion");
+    assert!(
+        change.size.height > px(30.),
+        "the line taken out and the one put in"
+    );
     assert_ne!(bounds(cx, "draft-editor".into()).unwrap(), writing);
 
     // Back to writing; the text is kept.

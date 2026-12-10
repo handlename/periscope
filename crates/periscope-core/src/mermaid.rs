@@ -1,17 +1,21 @@
 //! Mermaid diagrams drawn as SVG that resvg can paint, by Pele (vendored,
 //! MIT) in an embedded QuickJS.
 
-/// A piece of Markdown: plain Markdown, or the source of a fenced
-/// ` ```mermaid ` block.
+/// A piece of Markdown: plain Markdown, or the body of a fenced block.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Part<'a> {
     Markdown(&'a str),
-    Diagram(&'a str),
+    Fenced(&'a str),
 }
 
-/// `text` cut at its ` ```mermaid ` blocks. A block that is never closed
-/// stays Markdown.
+/// `text` cut at its ` ```mermaid ` blocks.
 pub fn split(text: &str) -> Vec<Part<'_>> {
+    fenced(text, "mermaid")
+}
+
+/// `text` cut at its blocks fenced as `lang`. A block that is never closed
+/// stays Markdown.
+pub fn fenced<'a>(text: &'a str, lang: &str) -> Vec<Part<'a>> {
     let mut parts = Vec::new();
     let mut rest = text;
     let mut markdown_start = 0;
@@ -21,10 +25,7 @@ pub fn split(text: &str) -> Vec<Part<'_>> {
         let len = rest.find('\n').map_or(rest.len(), |i| i + 1);
         let line = rest[..len].trim();
         match open {
-            None if line
-                .strip_prefix("```")
-                .is_some_and(|l| l.trim() == "mermaid") =>
-            {
+            None if line.strip_prefix("```").is_some_and(|l| l.trim() == lang) => {
                 open = Some((offset, offset + len));
             }
             Some((fence, body)) if line == "```" => {
@@ -32,7 +33,7 @@ pub fn split(text: &str) -> Vec<Part<'_>> {
                 if !before.trim().is_empty() {
                     parts.push(Part::Markdown(before));
                 }
-                parts.push(Part::Diagram(text[body..offset].trim_end()));
+                parts.push(Part::Fenced(text[body..offset].trim_end()));
                 markdown_start = offset + len;
                 open = None;
             }
@@ -184,7 +185,7 @@ mod tests {
             split(text),
             vec![
                 Part::Markdown("Intro"),
-                Part::Diagram("flowchart LR\n  A --> B"),
+                Part::Fenced("flowchart LR\n  A --> B"),
                 Part::Markdown("```rust\nfn a() {}\n```"),
             ]
         );
