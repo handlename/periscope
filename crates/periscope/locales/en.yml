@@ -225,6 +225,7 @@ review:
   failed: Submitting failed. The drafts are kept
   sent: Review submitted.
 threads:
+  suggested_change: Suggested change
   send_tip: Send the reply now (⌘Enter)
   comments: "%{n} comments"
   reactors_more: "%{who} and %{n} more"

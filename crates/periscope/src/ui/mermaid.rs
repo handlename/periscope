@@ -48,7 +48,7 @@ pub fn render(id: &str, text: &str, md: &dyn Fn(String, String) -> TextView) -> 
 
 fn drawn_markdown(id: &str, text: &str, md: &dyn Fn(String, String) -> TextView) -> AnyElement {
     let parts = mermaid::split(text);
-    if !parts.iter().any(|p| matches!(p, Part::Diagram(_))) {
+    if !parts.iter().any(|p| matches!(p, Part::Fenced(_))) {
         return md(id.to_string(), text.to_string()).into_any_element();
     }
     v_flex()
@@ -57,7 +57,7 @@ fn drawn_markdown(id: &str, text: &str, md: &dyn Fn(String, String) -> TextView)
             let id = format!("{id}-{i}");
             match part {
                 Part::Markdown(text) => md(id, text.to_string()).into_any_element(),
-                Part::Diagram(source) => diagram(id, source, md),
+                Part::Fenced(source) => diagram(id, source, md),
             }
         }))
         .into_any_element()

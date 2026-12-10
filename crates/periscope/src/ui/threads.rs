@@ -10,7 +10,9 @@ use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{ActiveTheme, Icon, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::diff::{DiffLine, LineKind};
+use periscope_core::mermaid::{self, Part};
 use periscope_core::pr::PrKey;
+use periscope_core::suggestion;
 use periscope_core::thread::CommentThread;
 use rust_i18n::t;
 
@@ -173,13 +175,17 @@ fn target_id(target: &ReplyTarget) -> String {
 pub struct Folding<'a> {
     pub toggled: &'a details::Toggled,
     pub on_toggle: &'a details::OnToggle,
+    /// The font suggested changes are shown in.
+    pub mono: SharedString,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn comment_view(
     id: u64,
     author: &str,
     created_at: &str,
     body: &str,
+    original: &[DiffLine],
     reactions: AnyElement,
     folding: &Folding,
     p: &'static Palette,
@@ -203,11 +209,11 @@ fn comment_view(
                         .child(crate::ui::pr_list::github_time(created_at)),
                 ),
         )
-        .child(details::render(
+        .child(body_view(
             &format!("comment-{id}"),
             body,
-            folding.toggled,
-            folding.on_toggle,
+            original,
+            folding,
             &|id, text| {
                 super::find::view(super::find::Pane::Pr, SharedString::from(id), text)
                     .image_source(crate::images::source)
@@ -216,6 +222,48 @@ fn comment_view(
             p,
         ))
         .child(reactions)
+}
+
+/// `body` rendered, each ` ```suggestion ` block in it shown as the change
+/// it makes to the `original` lines, as GitHub shows a suggested change.
+pub fn body_view(
+    id: &str,
+    body: &str,
+    original: &[DiffLine],
+    folding: &Folding,
+    md: &dyn Fn(String, String) -> gpui_component::text::TextView,
+    p: &Palette,
+) -> AnyElement {
+    let parts = mermaid::fenced(body, "suggestion");
+    if !parts.iter().any(|part| matches!(part, Part::Fenced(_))) {
+        return details::render(id, body, folding.toggled, folding.on_toggle, md, p);
+    }
+    v_flex()
+        .gap_2()
+        .children(parts.into_iter().enumerate().map(|(i, part)| {
+            let id = format!("{id}-{i}");
+            match part {
+                Part::Markdown(text) => {
+                    details::render(&id, text, folding.toggled, folding.on_toggle, md, p)
+                }
+                Part::Fenced(suggested) => v_flex()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(c(p.muted))
+                            .child(t!("threads.suggested_change").to_string()),
+                    )
+                    .child(code_view(
+                        format!("suggestion-{id}"),
+                        &suggestion::change(original, suggested),
+                        p,
+                        folding.mono.clone(),
+                    ))
+                    .into_any_element(),
+            }
+        }))
+        .into_any_element()
 }
 
 /// The comment's reactions as chips with their counts, the viewer's own
@@ -362,12 +410,14 @@ pub fn inline_thread(
         .text_size(px(12.5))
         .child(header);
     if !folded {
+        let original = thread.root.code();
         for comment in std::iter::once(&thread.root).chain(&thread.replies) {
             card = card.child(comment_view(
                 comment.id,
                 &comment.author,
                 &comment.created_at,
                 &comment.body,
+                &original,
                 reaction_row(
                     key,
                     ReactionTarget::ReviewComment(comment.id),
@@ -408,6 +458,7 @@ impl Render for ThreadsView {
         let folding = Folding {
             toggled: &toggled,
             on_toggle: &on_toggle,
+            mono: cx.theme().mono_font_family.clone(),
         };
         let scroll = super::find::scroll_handle(super::find::Pane::Pr);
         let root = v_flex()
@@ -518,7 +569,7 @@ impl Render for ThreadsView {
             let code = thread.root.code();
             if !code.is_empty() {
                 card = card.child(code_view(
-                    root_id,
+                    format!("thread-code-{root_id}"),
                     &code,
                     p,
                     cx.theme().mono_font_family.clone(),
@@ -533,6 +584,7 @@ impl Render for ThreadsView {
                     &comment.author,
                     &comment.created_at,
                     &comment.body,
+                    &code,
                     reaction_row(
                         &key,
                         ReactionTarget::ReviewComment(comment.id),
@@ -572,6 +624,7 @@ impl Render for ThreadsView {
                         &comment.author,
                         &comment.created_at,
                         &comment.body,
+                        &[],
                         reaction_row(
                             &key,
                             ReactionTarget::IssueComment(id),
@@ -592,7 +645,7 @@ impl Render for ThreadsView {
 
 /// Where a thread sits: `path:line`, or `path:start-end` for a range.
 /// The lines a review comment is on, with the lines before them, as a diff.
-fn code_view(id: u64, lines: &[DiffLine], p: &Palette, mono: SharedString) -> AnyElement {
+fn code_view(selector: String, lines: &[DiffLine], p: &Palette, mono: SharedString) -> AnyElement {
     let number = |n: Option<u32>| {
         div()
             .w(px(36.))
@@ -603,7 +656,7 @@ fn code_view(id: u64, lines: &[DiffLine], p: &Palette, mono: SharedString) -> An
             .child(n.map(|n| n.to_string()).unwrap_or_default())
     };
     v_flex()
-        .debug_selector(move || format!("thread-code-{id}"))
+        .debug_selector(move || selector)
         .border_1()
         .border_color(c(p.line))
         .rounded(px(6.))
