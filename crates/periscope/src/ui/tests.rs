@@ -2839,3 +2839,36 @@ fn a_permalink_shows_its_code(cx: &mut TestAppContext) {
     file.assert();
     missing.assert();
 }
+
+#[gpui::test]
+fn diagram_nodes_grow_to_hold_long_names(cx: &mut TestAppContext) {
+    let mut s = state();
+    let scene = &mut s
+        .records
+        .get_mut(&key(1))
+        .unwrap()
+        .note
+        .as_mut()
+        .unwrap()
+        .diagram
+        .as_mut()
+        .expect("the fixture has a diagram")
+        .scenes[0];
+    let (long, short) = (scene.nodes[0].id.clone(), scene.nodes[1].id.clone());
+    scene.nodes[0].label = "AlexaFuncs.createResponseWithApplianceProperties".into();
+    scene.nodes[0].sub = Some("新規: type==='AC' || LIGHT\n照明 powerState (変更)".into());
+    scene.nodes[1].label = "A".into();
+    scene.nodes[1].sub = None;
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let grown = bounds(cx, format!("diagram-node-{long}")).expect("the long node");
+    let plain = bounds(cx, format!("diagram-node-{short}")).expect("the short node");
+    assert!(grown.size.width > plain.size.width, "{grown:?} {plain:?}");
+    assert!(
+        grown.size.height > plain.size.height,
+        "wrapped onto more lines"
+    );
+    assert!(grown.size.width <= px(260.), "it wraps rather than grow on");
+}

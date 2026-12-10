@@ -1,9 +1,13 @@
 //! The note's diagram (plan D5-B): nodes are absolutely positioned divs, edges
 //! are drawn on a canvas underneath them.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use gpui::{
-    App, Bounds, FontWeight, Hsla, IntoElement, ParentElement, PathBuilder, Pixels, Point,
-    SharedString, Styled, Window, canvas, div, point, px,
+    App, Bounds, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement, PathBuilder,
+    Pixels, Point, SharedString, Styled, Window, canvas, div, point, px,
 };
 use periscope_core::note::{Node, NodeKind, Scene, Step};
 
@@ -11,21 +15,45 @@ use crate::theme::{Palette, c};
 
 const NODE_W: f32 = 140.;
 const NODE_H: f32 = 52.;
+/// How wide a node grows for its text before the text wraps.
+const NODE_MAX_W: f32 = 260.;
 
-fn node_rect(n: &Node) -> (f32, f32, f32, f32) {
-    let (w, h) = (n.w.unwrap_or(NODE_W), n.h.unwrap_or(NODE_H));
-    (n.x - w / 2., n.y - h / 2., w, h)
+/// The size a node is given, which its text may make it outgrow.
+fn node_size(n: &Node) -> (f32, f32) {
+    (n.w.unwrap_or(NODE_W), n.h.unwrap_or(NODE_H))
 }
 
-/// Where the line from the node's center toward `toward` leaves its rectangle.
-fn border_point(n: &Node, toward: (f32, f32)) -> (f32, f32) {
-    let (_, _, w, h) = node_rect(n);
-    let (dx, dy) = (toward.0 - n.x, toward.1 - n.y);
+/// `text` with a zero-width space where a long identifier may wrap: after
+/// `.`, `_`, `/` and `:`, and between a lower-case letter and a capital.
+fn breakable(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut prev = ' ';
+    for ch in text.chars() {
+        if prev.is_lowercase() && ch.is_uppercase() {
+            out.push('\u{200b}');
+        }
+        out.push(ch);
+        if matches!(ch, '.' | '_' | '/' | ':') {
+            out.push('\u{200b}');
+        }
+        prev = ch;
+    }
+    out
+}
+
+/// Where the line from the center of a `w` by `h` node toward `toward`
+/// leaves it.
+fn border_point(n: &Node, size: (f32, f32), toward: (f32, f32)) -> (f32, f32) {
+    border_point_at((n.x, n.y), size, toward)
+}
+
+fn border_point_at((x, y): (f32, f32), (w, h): (f32, f32), toward: (f32, f32)) -> (f32, f32) {
+    let (dx, dy) = (toward.0 - x, toward.1 - y);
     if dx == 0. && dy == 0. {
-        return (n.x, n.y);
+        return (x, y);
     }
     let scale = ((w / 2.) / dx.abs()).min((h / 2.) / dy.abs());
-    (n.x + dx * scale, n.y + dy * scale)
+    (x + dx * scale, y + dy * scale)
 }
 
 /// The sub text of each node as of `step`: every `set` up to and including it.
@@ -40,9 +68,11 @@ fn sub_text<'a>(scene: &'a Scene, node: &'a Node, step: Option<usize>) -> Option
         .or(node.sub.as_deref())
 }
 
+/// An edge between the nodes with these ids and centers; where it meets
+/// them is known once the nodes are sized.
 struct EdgePaint {
-    from: (f32, f32),
-    to: (f32, f32),
+    from: (String, (f32, f32)),
+    to: (String, (f32, f32)),
     control: (f32, f32),
     color: Hsla,
     width: f32,
@@ -77,8 +107,8 @@ pub fn render(
         let (dx, dy) = (b.x - a.x, b.y - a.y);
         let len = (dx * dx + dy * dy).sqrt().max(1.);
         let control = (mid.0 - dy / len * bend, mid.1 + dx / len * bend);
-        let from = border_point(a, control);
-        let to = border_point(b, control);
+        let from = border_point(a, node_size(a), control);
+        let to = border_point(b, node_size(b), control);
         let bad = has(|s| &s.bad, &e.id);
         let flow = has(|s| &s.flow, &e.id);
         let (color, width, dashed) = if bad {
@@ -91,8 +121,8 @@ pub fn render(
             (c(p.line), 1.6, e.dashed)
         };
         edges.push(EdgePaint {
-            from,
-            to,
+            from: (a.id.clone(), (a.x, a.y)),
+            to: (b.id.clone(), (b.x, b.y)),
             control,
             color,
             width,
@@ -118,20 +148,30 @@ pub fn render(
         }
     }
 
-    let nodes = scene.nodes.iter().map(|n| {
-        let (x, y, w, h) = node_rect(n);
+    // Each node records its size as laid out, for the edges to meet it.
+    let sizes: Rc<RefCell<HashMap<String, (f32, f32)>>> = Rc::default();
+    let measured = sizes.clone();
+    let nodes = scene.nodes.iter().map(move |n| {
+        let (w, h) = node_size(n);
         let on = has(|s| &s.on, &n.id);
         let bad = has(|s| &s.bad, &n.id);
         let mut el = div()
-            .absolute()
-            .left(px(x))
-            .top(px(y))
-            .w(px(w))
-            .h(px(h))
+            .debug_selector({
+                let id = format!("diagram-node-{}", n.id);
+                move || id
+            })
+            .relative()
+            .flex_none()
+            .min_w(px(w))
+            .max_w(px(w.max(NODE_MAX_W)))
+            .min_h(px(h))
+            .px_2()
+            .py_1p5()
             .flex()
             .flex_col()
             .justify_center()
             .items_center()
+            .text_center()
             .rounded(px(6.))
             .border(px(1.5))
             .border_color(c(p.line))
@@ -152,20 +192,48 @@ pub fn render(
             el = el.opacity(0.38);
         }
         let changed = current.is_some_and(|s| s.set.contains_key(&n.id));
-        el.child(
-            div()
-                .text_size(px(13.))
-                .font_weight(FontWeight::BOLD)
-                .text_color(c(p.fg))
-                .child(n.label.clone()),
-        )
-        .children(sub_text(scene, n, step).map(|s| {
-            div()
-                .text_size(px(11.))
-                .font_family(mono.clone())
-                .text_color(if changed { c(p.accent) } else { c(p.muted) })
-                .child(s.to_string())
-        }))
+        let id = n.id.clone();
+        let sizes = measured.clone();
+        let el = el
+            .child(
+                canvas(
+                    move |b: Bounds<Pixels>, _, _| {
+                        sizes
+                            .borrow_mut()
+                            .insert(id, (b.size.width.into(), b.size.height.into()));
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            )
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(c(p.fg))
+                    .child(breakable(&n.label)),
+            )
+            .children(sub_text(scene, n, step).map(|s| {
+                div()
+                    .text_size(px(11.))
+                    .font_family(mono.clone())
+                    .text_color(if changed { c(p.accent) } else { c(p.muted) })
+                    .child(breakable(s))
+            }));
+        // A box no taller and as wide as the widest node, centered on the
+        // node's point, centers the node on it whatever size its text makes it.
+        let room = w.max(NODE_MAX_W);
+        div()
+            .absolute()
+            .left(px(n.x - room / 2.))
+            .top(px(n.y))
+            .w(px(room))
+            .h(px(0.))
+            .flex()
+            .justify_center()
+            .items_center()
+            .child(el)
     });
 
     div()
@@ -179,24 +247,30 @@ pub fn render(
                     let at = |(x, y): (f32, f32)| -> Point<Pixels> {
                         bounds.origin + point(px(x), px(y))
                     };
+                    let sizes = sizes.borrow();
+                    let end = |(id, center): &(String, (f32, f32)), toward| {
+                        let (w, h) = sizes.get(id).copied().unwrap_or((NODE_W, NODE_H));
+                        border_point_at(*center, (w, h), toward)
+                    };
                     for e in &edges {
+                        let (from, to) = (end(&e.from, e.control), end(&e.to, e.control));
                         let mut path = PathBuilder::stroke(px(e.width));
                         if e.dashed {
                             path = path.dash_array(&[px(5.), px(4.)]);
                         }
-                        path.move_to(at(e.from));
-                        path.curve_to(at(e.to), at(e.control));
+                        path.move_to(at(from));
+                        path.curve_to(at(to), at(e.control));
                         if let Ok(built) = path.build() {
                             window.paint_path(built, e.color);
                         }
-                        let (dx, dy) = (e.to.0 - e.control.0, e.to.1 - e.control.1);
+                        let (dx, dy) = (to.0 - e.control.0, to.1 - e.control.1);
                         let len = (dx * dx + dy * dy).sqrt().max(1.);
                         let (ux, uy) = (dx / len, dy / len);
-                        let base = (e.to.0 - ux * 8., e.to.1 - uy * 8.);
+                        let base = (to.0 - ux * 8., to.1 - uy * 8.);
                         let mut head = PathBuilder::fill();
                         head.add_polygon(
                             &[
-                                at(e.to),
+                                at(to),
                                 at((base.0 - uy * 4., base.1 + ux * 4.)),
                                 at((base.0 + uy * 4., base.1 - ux * 4.)),
                             ],
@@ -220,6 +294,15 @@ pub fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identifiers_may_wrap_at_their_parts() {
+        assert_eq!(
+            breakable("AlexaFuncs.createProps_x").replace('\u{200b}', "|"),
+            "Alexa|Funcs.|create|Props_|x"
+        );
+        assert_eq!(breakable("照明 powerState"), "照明 power\u{200b}State");
+    }
 
     #[test]
     fn sub_text_with_a_step_past_the_end() {
