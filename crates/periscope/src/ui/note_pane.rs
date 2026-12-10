@@ -9,7 +9,6 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::scroll::ScrollableElement;
-use gpui_component::text::TextView;
 use gpui_component::{ActiveTheme, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::note::{CodeExcerpt, Effort, PointTarget, ReviewNote, ReviewPoint, Severity};
 use periscope_core::pr::PrKey;
@@ -633,7 +632,7 @@ fn point_view(
         )
 }
 
-fn md(id: impl Into<SharedString>, text: &str) -> TextView {
+fn md(id: impl Into<SharedString>, text: &str) -> AnyElement {
     super::markdown(super::find::Pane::Note, id, text)
 }
 

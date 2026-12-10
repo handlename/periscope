@@ -1,0 +1,123 @@
+//! ` ```mermaid ` blocks of Markdown drawn as diagrams.
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use gpui::{
+    AnyElement, Image, ImageFormat, InteractiveElement, IntoElement, ParentElement, Styled, div,
+    img, px, rgb,
+};
+use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::text::TextView;
+use gpui_component::{Sizable, h_flex, v_flex};
+use periscope_core::mermaid::{self, Part};
+use rust_i18n::t;
+
+thread_local! {
+    /// Diagrams shown as their source.
+    static SOURCE_SHOWN: RefCell<HashSet<String>> = RefCell::default();
+    // ponytail: drawn diagrams are kept for the life of the app; evict if memory matters.
+    static DRAWN: RefCell<HashMap<String, Result<Arc<Image>, String>>> = RefCell::default();
+}
+
+/// `text` as Markdown under `id`, its Mermaid blocks drawn as diagrams.
+pub fn render(id: &str, text: &str, md: &dyn Fn(String, String) -> TextView) -> AnyElement {
+    let parts = mermaid::split(text);
+    if !parts.iter().any(|p| matches!(p, Part::Diagram(_))) {
+        return md(id.to_string(), text.to_string()).into_any_element();
+    }
+    v_flex()
+        .gap_2()
+        .children(parts.into_iter().enumerate().map(|(i, part)| {
+            let id = format!("{id}-{i}");
+            match part {
+                Part::Markdown(text) => md(id, text.to_string()).into_any_element(),
+                Part::Diagram(source) => diagram(id, source, md),
+            }
+        }))
+        .into_any_element()
+}
+
+fn drawn(source: &str) -> Result<Arc<Image>, String> {
+    DRAWN.with_borrow_mut(|d| {
+        d.entry(source.to_string())
+            .or_insert_with(|| {
+                mermaid::svg(source)
+                    .map(|svg| Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes())))
+            })
+            .clone()
+    })
+}
+
+fn diagram(id: String, source: &str, md: &dyn Fn(String, String) -> TextView) -> AnyElement {
+    let code = md(format!("{id}-source"), format!("```mermaid\n{source}\n```"));
+    let image = match drawn(source) {
+        Ok(image) => image,
+        Err(e) => {
+            return v_flex()
+                .gap_1()
+                .child(code)
+                .child(
+                    div()
+                        .debug_selector({
+                            let id = id.clone();
+                            move || format!("mermaid-error-{id}")
+                        })
+                        .text_xs()
+                        .text_color(rgb(0xb42318))
+                        .child(t!("mermaid.failed", reason = e).to_string()),
+                )
+                .into_any_element();
+        }
+    };
+    let source_shown = SOURCE_SHOWN.with_borrow(|s| s.contains(&id));
+    let toggle = {
+        let id = id.clone();
+        div()
+            .debug_selector({
+                let id = id.clone();
+                move || format!("mermaid-toggle-{id}")
+            })
+            .child(
+                Button::new(gpui::SharedString::from(format!("mermaid-toggle-{id}")))
+                    .ghost()
+                    .xsmall()
+                    .label(
+                        if source_shown {
+                            t!("mermaid.show_diagram")
+                        } else {
+                            t!("mermaid.show_source")
+                        }
+                        .to_string(),
+                    )
+                    .on_click(move |_, window, _| {
+                        SOURCE_SHOWN.with_borrow_mut(|s| {
+                            if !s.remove(&id) {
+                                s.insert(id.clone());
+                            }
+                        });
+                        window.refresh();
+                    }),
+            )
+    };
+    let body = if source_shown {
+        code.into_any_element()
+    } else {
+        div()
+            .debug_selector({
+                let id = id.clone();
+                move || format!("mermaid-{id}")
+            })
+            .p_2()
+            .rounded(px(6.))
+            .bg(rgb(0xffffff))
+            .child(img(image).max_w_full())
+            .into_any_element()
+    };
+    v_flex()
+        .gap_1()
+        .child(h_flex().justify_end().child(toggle))
+        .child(body)
+        .into_any_element()
+}
