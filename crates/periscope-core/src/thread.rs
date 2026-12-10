@@ -31,14 +31,30 @@ fn one() -> u32 {
 }
 
 impl ReviewComment {
-    /// The end of the comment's hunk: its lines and the three before them.
+    /// The lines the comment is on, from the end of its hunk: as many lines
+    /// of its side as it covers, with the other side's lines among them.
     pub fn code(&self) -> Vec<crate::diff::DiffLine> {
         let Some(hunk) = crate::diff::parse_patch(&self.diff_hunk).pop() else {
             return Vec::new();
         };
-        let keep = self.line_count.max(1) as usize + 3;
-        let skip = hunk.lines.len().saturating_sub(keep);
-        hunk.lines.into_iter().skip(skip).collect()
+        let left = self.side == Some(Side::Left);
+        let want = self.line_count.max(1);
+        let (mut seen, mut lines) = (0, Vec::new());
+        for l in hunk.lines.into_iter().rev() {
+            if seen == want {
+                break;
+            }
+            if if left {
+                l.old_line.is_some()
+            } else {
+                l.new_line.is_some()
+            } {
+                seen += 1;
+            }
+            lines.push(l);
+        }
+        lines.reverse();
+        lines
     }
 }
 
@@ -106,14 +122,24 @@ mod tests {
     }
 
     #[test]
-    fn the_code_ends_at_the_commented_lines() {
+    fn the_code_is_the_commented_lines() {
         let mut c = comment(1, None);
         c.diff_hunk = "@@ -1,5 +1,6 @@\n a\n b\n-c\n+C\n+D\n d\n e".into();
         let text = |c: &ReviewComment| c.code().iter().map(|l| l.text.clone()).collect::<Vec<_>>();
+        assert_eq!(text(&c), ["e"], "only the commented line");
+        assert_eq!(c.code()[0].new_line, Some(6));
+        c.line_count = 4;
         assert_eq!(text(&c), ["C", "D", "d", "e"]);
-        assert_eq!(c.code().last().unwrap().new_line, Some(6));
-        c.line_count = 3;
-        assert_eq!(text(&c), ["b", "c", "C", "D", "d", "e"]);
+        c.line_count = 5;
+        assert_eq!(
+            text(&c),
+            ["b", "c", "C", "D", "d", "e"],
+            "removed lines in the range too"
+        );
+        c.diff_hunk = "@@ -1,2 +1,1 @@\n a\n-b".into();
+        c.side = Some(Side::Left);
+        c.line_count = 1;
+        assert_eq!(text(&c), ["b"]);
         c.diff_hunk.clear();
         assert!(c.code().is_empty());
     }
