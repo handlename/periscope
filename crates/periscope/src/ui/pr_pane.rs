@@ -683,16 +683,16 @@ impl PrPane {
             }))
             .collect();
         let editor = editor.map(|e| {
-            let original = match self.state.read(cx).bodies.get(key) {
-                Some(PrBody::Loaded { files, .. }) if e.range.side() == DiffSide::Modified => files
-                    .iter()
-                    .find(|f| f.filename == e.range.path().as_ref())
-                    .and_then(|f| f.patch.as_deref())
-                    .map(|patch| {
-                        suggestion::lines_on(patch, e.range.start() as u32, e.range.end() as u32)
-                    })
-                    .unwrap_or_default(),
-                _ => Vec::new(),
+            let original = if e.range.side() == DiffSide::Modified {
+                lines_of_new_file(
+                    self.state.read(cx),
+                    key,
+                    e.range.path(),
+                    e.range.start() as u32,
+                    e.range.end() as u32,
+                )
+            } else {
+                Vec::new()
             };
             (e.input.clone(), e.preview, e.emoji.clone(), original)
         });
@@ -841,7 +841,19 @@ impl PrPane {
                     .iter()
                     .find(|d| format!("draft-{}", d.id) == name.as_ref())
                 {
-                    Some(d) => draft_view(d, &key, &state, &pane, p),
+                    Some(d) => draft_view(
+                        d,
+                        &key,
+                        &state,
+                        &pane,
+                        &threads::Folding {
+                            toggled: &details,
+                            on_toggle: &on_toggle,
+                            mono: cx.theme().mono_font_family.clone(),
+                        },
+                        p,
+                        cx,
+                    ),
                     None => div().into_any_element(),
                 }
             })
@@ -1101,14 +1113,59 @@ fn comment_preview(
         .into_any_element()
 }
 
+/// The lines from `start` to `end` of the new file `path` in the PR's diff.
+fn lines_of_new_file(
+    state: &AppState,
+    key: &PrKey,
+    path: &str,
+    start: u32,
+    end: u32,
+) -> Vec<DiffLine> {
+    match state.bodies.get(key) {
+        Some(PrBody::Loaded { files, .. }) => files
+            .iter()
+            .find(|f| f.filename == path)
+            .and_then(|f| f.patch.as_deref())
+            .map(|patch| suggestion::lines_on(patch, start, end))
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
+/// A draft comment, its body rendered as GitHub will show it.
 fn draft_view(
     d: &Draft,
     key: &PrKey,
     state: &Entity<AppState>,
     pane: &Entity<PrPane>,
-    p: &Palette,
+    folding: &threads::Folding,
+    p: &'static Palette,
+    cx: &App,
 ) -> AnyElement {
     let id = d.id;
+    let original = if d.comment.side == Side::Right {
+        lines_of_new_file(
+            state.read(cx),
+            key,
+            &d.comment.path,
+            d.comment.start_line.unwrap_or(d.comment.line),
+            d.comment.line,
+        )
+    } else {
+        Vec::new()
+    };
+    let body = threads::body_view(
+        &format!("draft-body-{id}"),
+        &d.comment.body,
+        &original,
+        folding,
+        &|id, text| {
+            super::find::view(super::find::Pane::Pr, SharedString::from(id), text)
+                .image_source(crate::images::source)
+                .selectable(true)
+        },
+        p,
+    );
     let key = key.clone();
     let state = state.clone();
     let pane = pane.clone();
@@ -1160,7 +1217,7 @@ fn draft_view(
                         ),
                 ),
         )
-        .child(div().text_color(c(p.fg)).child(d.comment.body.clone()))
+        .child(div().text_color(c(p.fg)).child(body))
         .into_any_element()
 }
 
