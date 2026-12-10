@@ -102,6 +102,10 @@ pub fn commands() -> Vec<(String, Box<dyn Action>)> {
             t!("cmd.add_selection").into(),
             Box::new(AddSelectionToConversation),
         ),
+        (
+            t!("cmd.quote_review_point").into(),
+            Box::new(QuoteReviewPoint),
+        ),
         (t!("cmd.find_next").into(), Box::new(FindNext)),
         (t!("cmd.find_previous").into(), Box::new(FindPrevious)),
         (t!("cmd.open_github").into(), Box::new(OpenOnGitHub)),
