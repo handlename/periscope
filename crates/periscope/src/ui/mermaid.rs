@@ -1,6 +1,6 @@
 //! ` ```mermaid ` blocks of Markdown drawn as diagrams.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -14,11 +14,30 @@ use gpui_component::{Sizable, h_flex, v_flex};
 use periscope_core::mermaid::{self, Part};
 use rust_i18n::t;
 
+use crate::theme::{DARK, LIGHT, Palette};
+
+type Drawn = Result<Arc<Image>, String>;
+
 thread_local! {
     /// Diagrams shown as their source.
     static SOURCE_SHOWN: RefCell<HashSet<String>> = RefCell::default();
     // ponytail: drawn diagrams are kept for the life of the app; evict if memory matters.
-    static DRAWN: RefCell<HashMap<String, Result<Arc<Image>, String>>> = RefCell::default();
+    static DRAWN: RefCell<HashMap<(bool, String), Drawn>> = RefCell::default();
+    static DARK_SHOWN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Diagrams drawn from now on are in the colors of the dark appearance
+/// or the light one.
+pub fn set_dark(dark: bool) {
+    DARK_SHOWN.set(dark);
+}
+
+fn palette() -> &'static Palette {
+    if DARK_SHOWN.get() { &DARK } else { &LIGHT }
+}
+
+fn hex(c: u32) -> String {
+    format!("#{c:06x}")
 }
 
 /// `text` as Markdown under `id`, its Mermaid blocks drawn as diagrams and
@@ -45,10 +64,23 @@ fn drawn_markdown(id: &str, text: &str, md: &dyn Fn(String, String) -> TextView)
 }
 
 fn drawn(source: &str) -> Result<Arc<Image>, String> {
+    let p = palette();
+    let theme = [
+        ("--pele-bg", hex(p.surface)),
+        ("--pele-fg", hex(p.fg)),
+        ("--pele-muted", hex(p.muted)),
+        ("--pele-line", hex(p.muted)),
+        ("--pele-surface", hex(p.bg)),
+        ("--pele-surface-alt", hex(p.accent_soft)),
+        ("--pele-border", hex(p.line)),
+        ("--pele-accent", hex(p.accent)),
+        ("--pele-font", "Helvetica, Hiragino Sans, sans-serif".into()),
+    ];
+    let theme: Vec<(&str, &str)> = theme.iter().map(|(k, v)| (*k, v.as_str())).collect();
     DRAWN.with_borrow_mut(|d| {
-        d.entry(source.to_string())
+        d.entry((DARK_SHOWN.get(), source.to_string()))
             .or_insert_with(|| {
-                mermaid::svg(source)
+                mermaid::svg(source, &theme)
                     .map(|svg| Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes())))
             })
             .clone()
@@ -116,7 +148,7 @@ fn diagram(id: String, source: &str, md: &dyn Fn(String, String) -> TextView) ->
             })
             .p_2()
             .rounded(px(6.))
-            .bg(rgb(0xffffff))
+            .bg(rgb(palette().surface))
             .child(img(image).max_w_full())
             .into_any_element()
     };
