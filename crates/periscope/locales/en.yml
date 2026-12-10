@@ -289,3 +289,7 @@ reaction:
   heart: Heart
   rocket: Rocket
   eyes: Eyes
+mermaid:
+  show_source: Source
+  show_diagram: Diagram
+  failed: "Could not draw the diagram: %{reason}"

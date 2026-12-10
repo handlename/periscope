@@ -67,6 +67,9 @@ pub struct PrPane {
     pub(crate) hovered: Option<(PrKey, DiffLinePosition, Pixels)>,
     /// Whether the pointer is on the open button, which keeps it shown.
     on_open_button: bool,
+    /// The lines under the pointer when the last drag in the diff started
+    /// and ended, which a text selection gives no location for.
+    pub(crate) dragged: Option<(PrKey, DiffLinePosition, Option<DiffLinePosition>)>,
     /// Where the diff was last drawn, in the window.
     diff_bounds: Rc<Cell<Bounds<Pixels>>>,
     /// The line a draft is being written on.
@@ -179,6 +182,7 @@ impl PrPane {
             scroll_to: None,
             line: None,
             hovered: None,
+            dragged: None,
             on_open_button: false,
             diff_bounds: Rc::default(),
             editor: None,
@@ -258,17 +262,34 @@ impl PrPane {
         self.diffs.get(key).cloned()
     }
 
-    /// The lines selected in the diff, with their text.
-    pub fn selected_lines(&self, cx: &App) -> Option<(DiffLineRange, String)> {
+    /// The text selected in the diff, with its lines: those selected by
+    /// line, or else those a text selection was dragged across, when known.
+    pub fn selected_lines(&self, cx: &App) -> Option<(Option<DiffLineRange>, String)> {
         if self.tab != PrTab::Diff {
             return None;
         }
-        let diff = self
-            .diffs
-            .get(self.state.read(cx).selected.as_ref()?)?
-            .read(cx);
+        let key = self.state.read(cx).selected.as_ref()?;
+        let diff = self.diffs.get(key)?.read(cx);
         let text = diff.selected_text(cx);
-        Some((diff.selected_lines()?, text)).filter(|(_, t)| !t.trim().is_empty())
+        if text.trim().is_empty() {
+            return None;
+        }
+        let dragged =
+            self.dragged
+                .as_ref()
+                .filter(|(k, _, _)| k == key)
+                .and_then(|(_, from, to)| {
+                    let to = to.as_ref()?;
+                    (from.path() == to.path() && from.side() == to.side()).then(|| {
+                        DiffLineRange::new(
+                            from.path().clone(),
+                            from.side(),
+                            from.line().min(to.line()),
+                            from.line().max(to.line()),
+                        )
+                    })
+                });
+        Some((diff.selected_lines().or(dragged), text))
     }
 
     /// The selected PR's files while the diff is shown.
@@ -1370,6 +1391,18 @@ impl Render for PrPane {
                     }
                     div()
                         .id("pr-diff")
+                        .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+                            this.dragged = this
+                                .hovered
+                                .as_ref()
+                                .map(|(k, at, _)| (k.clone(), at.clone(), None));
+                        }))
+                        .capture_any_mouse_up(cx.listener(|this, _, _, _| {
+                            let end = this.hovered.as_ref().map(|(_, at, _)| at.clone());
+                            if let Some((_, _, to)) = &mut this.dragged {
+                                *to = end;
+                            }
+                        }))
                         .debug_selector(|| "pr-diff".into())
                         .relative()
                         .size_full()

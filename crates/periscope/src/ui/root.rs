@@ -26,6 +26,11 @@ use periscope_core::quote::{Source, quote};
 use periscope_core::settings::PrGrouping;
 use periscope_core::usage::Tripped;
 
+/// Shows lines of the selected PR in the Diff tab, from a link in Markdown.
+#[derive(Clone, PartialEq, gpui::Action)]
+#[action(namespace = periscope, no_json)]
+pub struct RevealLines(pub periscope_core::note::PointTarget);
+
 actions!(
     periscope,
     [
@@ -251,17 +256,20 @@ impl RootView {
     pub fn add_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let pr = self.pr_pane.read(cx);
         let quoted = match self.find_pane {
-            find::Pane::Pr if pr.tab == PrTab::Diff => pr.selected_lines(cx).map(|(r, text)| {
-                quote(
-                    &Source::Lines {
-                        path: r.path(),
-                        start: r.start() as u32,
-                        end: r.end() as u32,
-                        old: r.side() == DiffSide::Original,
-                    },
-                    &text,
-                )
-            }),
+            find::Pane::Pr if pr.tab == PrTab::Diff => {
+                pr.selected_lines(cx).map(|(range, text)| match range {
+                    Some(r) => quote(
+                        &Source::Lines {
+                            path: r.path(),
+                            start: r.start() as u32,
+                            end: r.end() as u32,
+                            old: r.side() == DiffSide::Original,
+                        },
+                        &text,
+                    ),
+                    None => quote(&Source::Pane("PR diff"), &text),
+                })
+            }
             pane => {
                 let name = match pane {
                     find::Pane::Note => "review note",
@@ -732,6 +740,13 @@ impl Render for RootView {
             .on_action(cx.listener(|this, _: &GroupByCreatedNewest, _, cx| {
                 this.set_grouping(PrGrouping::CreatedNewest, cx)
             }))
+            .on_action(
+                cx.listener(|this, RevealLines(target): &RevealLines, _, cx| {
+                    this.right_open = true;
+                    this.pr_pane.update(cx, |p, cx| p.reveal(target, cx));
+                    cx.notify();
+                }),
+            )
             .on_action(cx.listener(|this, _: &RefreshPr, _, cx| {
                 if let Some(key) = this.state.read(cx).selected.clone() {
                     this.state.update(cx, |s, cx| s.refresh_pr(key, cx));

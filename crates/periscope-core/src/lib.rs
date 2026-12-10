@@ -2,11 +2,13 @@
 
 pub mod agent;
 pub mod bin_path;
+pub mod code_links;
 pub mod details;
 pub mod diff;
 pub mod emoji;
 pub mod find;
 pub mod git_remote;
+pub mod mermaid;
 pub mod note;
 pub mod poll;
 pub mod pr;

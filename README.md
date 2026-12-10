@@ -92,7 +92,7 @@ The bundle identifier is `me.handlena.periscope` (it was `net.handlename.perisco
 | ⌘F | Find in the pane last clicked (note, PR or agent conversations); Enter / ⇧Enter or ⌘G / ⇧⌘G move between matches, Esc closes the find bar |
 | ⌘\\ | Show or hide the PR pane |
 | ⌥⌘\\ | Show or hide the agent conversations pane |
-| ⌘> | Quote the text or diff lines selected in the pane last clicked into the question to the agent |
+| ⌘> | Quote the text or diff lines selected in the pane last clicked into the question to the agent. Code selected in the diff is quoted with the lines it was dragged across |
 | ⇧⌘P | Switch the draft comment between writing and preview |
 | ⌘Enter / ⇧⌘Enter | In a draft comment: add it to the review / post it now as a single comment |
 | `:` | In a draft comment: offer emoji by GitHub shortcode as you type (`:rocket` → 🚀); ↑ / ↓ choose, Enter or Tab inserts, Esc closes |
@@ -204,6 +204,8 @@ A draft comment in the Diff tab has **Edit**, which opens it again in the commen
 
 The Diff tab shows each review thread under the line it is on, on the old or new side, with its comments and reactions; a thread whose line is gone from the diff (outdated) shows at the top of its file. A resolved thread starts folded. Click a thread's header to fold or unfold it, and **Reply** under it to answer there as in the Comments tab. In the Comments tab, a thread's location (`src/lib.rs:12`) opens the Diff tab at its lines, marks them and unfolds the thread there; an outdated thread has no link.
 
+In the agent conversations, a code location in a question or an answer (`src/config.rs:42`, `src/config.rs:L40-L44`, `src/config.rs#L7`, bare or as inline code) is a link that opens the Diff tab at those lines, when the PR's diff has the file; a location of a file outside the diff stays plain text.
+
 Clicking a review point's location (`src/config.rs:42`, or a range such as `src/config.rs:40-44`) opens the Diff tab at those lines of the new version and marks them. A review point without a file and line has no link. A line outside the diff's context shows the top of its file instead.
 
 The PR list is grouped by the topic of each PR's first-pass note (PRs without a note go to Other), by repository, or by the day each PR was created, oldest or newest first. Pick one under **Group by** above the list or in the command palette; the choice is saved as `pr_grouping` (`topic`, `repository`, `created_oldest`, `created_newest`) in the settings. A stack of PRs stays together in the group of its first PR, ordered by that PR's creation date.
@@ -212,7 +214,9 @@ A blue dot before a PR's key marks it unread: it has new commits, comments or re
 
 Each PR in the list shows its reviewers as avatars, with the login in a tooltip (a team shows its initial), each followed by an icon: an open circle for review requested, a pencil for commented, a diff mark for changes requested, a check for approved. A reviewer asked again after reviewing counts as requested. Next to the PR number are the head commit's checks: a check when they passed, a cross when one failed, a dot while they run.
 
-The icons are from [Lucide](https://lucide.dev) (ISC License), bundled by gpui-kit-assets. The emoji shortcodes are GitHub's, from the [emojis](https://crates.io/crates/emojis) crate (MIT or Apache-2.0; its Unicode data under the Unicode License v3).
+A fenced ` ```mermaid ` block in a note, a PR description, a comment, an answer or a comment preview is drawn as a diagram on a white card; **Source** above it shows the block's text and **Diagram** switches back. A block that cannot be drawn shows its text with the reason under it.
+
+The icons are from [Lucide](https://lucide.dev) (ISC License), bundled by gpui-kit-assets. The emoji shortcodes are GitHub's, from the [emojis](https://crates.io/crates/emojis) crate (MIT or Apache-2.0; its Unicode data under the Unicode License v3). Mermaid diagrams are drawn by the [merman](https://crates.io/crates/merman) crate (MIT or Apache-2.0), whose dependencies include [cssparser](https://crates.io/crates/cssparser) (MPL-2.0).
 
 In the note's call tree, the location of a function the PR's diff shows is a link to its lines in the Diff tab. Functions outside the diff are greyed out.
 
