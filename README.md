@@ -95,6 +95,7 @@ The bundle identifier is `me.handlena.periscope` (it was `net.handlename.perisco
 | ⌘\\ | Show or hide the PR pane |
 | ⌥⌘\\ | Show or hide the agent conversations pane |
 | ⌘> | Quote the text or diff lines selected in the pane last clicked into the question to the agent. Code selected in the diff is quoted with the lines it was dragged across |
+| ⌃P / ⌃N | In a text field: move the cursor up / down a line (keymap.json can rebind them in the `Input` context) |
 | ⇧⌘P | Switch the draft comment between writing and preview |
 | ⌘Enter / ⇧⌘Enter | In a draft comment: add it to the review / post it now as a single comment |
 | `:` | In a draft comment: offer emoji by GitHub shortcode as you type (`:rocket` → 🚀); ↑ / ↓ choose, Enter or Tab inserts, Esc closes |
