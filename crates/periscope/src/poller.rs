@@ -5,8 +5,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use periscope_core::agent::{AgentRunner, Answer, AskRequest, ReviewOutcome, ReviewRequest};
+use periscope_core::agent::{
+    AgentRunner, Answer, AskRequest, ProfileRequest, ReviewOutcome, ReviewRequest,
+};
 use periscope_core::git_remote::pick_remote;
+use periscope_core::knowledge::{
+    ProfileQuestion, build_profile_prompt, question_with_context, reader_context,
+};
 use periscope_core::note::REVIEW_NOTE_SCHEMA;
 use periscope_core::pr::PrKey;
 use periscope_core::prompt::{DIFF_LIMIT_BYTES, build_review_prompt};
@@ -74,8 +79,13 @@ impl Jobs {
         let commits = self.github.pr_commits(key).map_err(|e| e.to_string())?;
         let files = self.github.pr_files(key).map_err(|e| e.to_string())?;
         let status = self.github.pr_status(key).map_err(|e| e.to_string())?;
+        let user_prompt = match reader_context(&self.profile(settings)) {
+            Some(context) if settings.prompt.trim().is_empty() => context,
+            Some(context) => format!("{}\n\n{context}", settings.prompt.trim()),
+            None => settings.prompt.clone(),
+        };
         let prompt = build_review_prompt(
-            &settings.prompt,
+            &user_prompt,
             settings.locale,
             &detail.meta,
             &status,
@@ -124,13 +134,47 @@ impl Jobs {
         let result = self.runner.ask(&AskRequest {
             cwd: wt.clone(),
             session_id,
-            question: question.text.clone(),
+            question: question_with_context(&question.text, &self.profile(settings)),
             model: settings.ask_model.clone(),
             timeout: ASK_TIMEOUT,
             log: Some(self.store.new_log_path(key, &format!("ask-{question_id}"))),
         });
         self.ensure_untouched(&wt, &before)?;
         result.map(JobOutcome::Answered).map_err(|e| e.to_string())
+    }
+
+    /// The knowledge profile handed to reviews and questions; empty when the
+    /// setting is off or the file cannot be read.
+    fn profile(&self, settings: &Settings) -> String {
+        if !settings.knowledge_profile {
+            return String::new();
+        }
+        self.store.load_knowledge().unwrap_or_default()
+    }
+
+    /// Folds `questions` into the knowledge profile and saves it. Runs outside
+    /// the job queue: it touches no worktree.
+    pub fn update_profile(
+        &self,
+        questions: &[ProfileQuestion],
+        settings: &Settings,
+    ) -> Result<String, String> {
+        let current = self.store.load_knowledge().map_err(|e| e.to_string())?;
+        let cwd = self.store.knowledge_work_dir().map_err(|e| e.to_string())?;
+        let profile = self
+            .runner
+            .profile(&ProfileRequest {
+                cwd,
+                prompt: build_profile_prompt(&current, questions, settings.locale),
+                model: settings.ask_model.clone(),
+                timeout: ASK_TIMEOUT,
+                log: Some(self.store.new_knowledge_log_path()),
+            })
+            .map_err(|e| e.to_string())?;
+        self.store
+            .save_knowledge(&profile)
+            .map_err(|e| e.to_string())?;
+        Ok(profile)
     }
 
     /// Puts the PR's worktree at `head`. An Ask fetches only when the worktree
@@ -234,6 +278,11 @@ mod tests {
                 markdown: format!("answer to {}", req.question),
                 session_id: req.session_id.clone(),
             })
+        }
+
+        fn profile(&self, req: &ProfileRequest) -> Result<String, AgentError> {
+            self.prompts.lock().unwrap().push(req.prompt.clone());
+            Ok("## Familiar\n- Rust".into())
         }
     }
 
@@ -427,6 +476,74 @@ mod tests {
         );
         assert_eq!(*e.runner.sessions.lock().unwrap(), vec!["s1".to_string()]);
         assert_eq!(sh(&wt, &["rev-parse", "HEAD"]), e.head);
+    }
+
+    #[test]
+    fn the_profile_reaches_reviews_and_questions_only_when_on() {
+        let mut e = env(FakeRunner::default());
+        mock_pr(&mut e.server, &e.head, "open");
+        e.jobs.store.save_knowledge("- Knows Rust well").unwrap();
+        let mut record = PrRecord {
+            session_id: Some("s1".into()),
+            reviewed_head_sha: Some(e.head.clone()),
+            questions: vec![Question {
+                id: 1,
+                asked_at: "2026-12-08T00:00:00Z".into(),
+                text: "Why two?".into(),
+                head_sha: Some(e.head.clone()),
+                answer: None,
+                error: None,
+            }],
+            ..PrRecord::default()
+        };
+        let ask = ReviewJob {
+            id: 2,
+            key: key(),
+            kind: JobKind::Ask { question_id: 1 },
+        };
+        e.jobs
+            .run(&review_job(&e.head), &e.settings, &record)
+            .unwrap();
+        let answer = e.jobs.run(&ask, &e.settings, &record);
+        {
+            let prompts = e.runner.prompts.lock().unwrap();
+            assert!(prompts[0].starts_with("Focus on safety.\n\n## About the reviewer"));
+            assert!(prompts[0].contains("- Knows Rust well"));
+        }
+        assert!(
+            matches!(&answer, Ok(JobOutcome::Answered(a))
+                if a.markdown.contains("- Knows Rust well") && a.markdown.ends_with("Why two?")),
+            "{answer:?}"
+        );
+
+        e.settings.knowledge_profile = false;
+        record.questions[0].answer = None;
+        e.jobs
+            .run(&review_job(&e.head), &e.settings, &record)
+            .unwrap();
+        let answer = e.jobs.run(&ask, &e.settings, &record);
+        assert!(!e.runner.prompts.lock().unwrap()[1].contains("About the reviewer"));
+        assert!(
+            matches!(&answer, Ok(JobOutcome::Answered(a)) if a.markdown == "answer to Why two?"),
+            "{answer:?}"
+        );
+    }
+
+    #[test]
+    fn update_profile_saves_what_the_agent_returns() {
+        let e = env(FakeRunner::default());
+        e.jobs.store.save_knowledge("- old").unwrap();
+        let questions = [ProfileQuestion {
+            repo: "acme/app".into(),
+            asked_at: "2026-12-08T00:00:00Z".into(),
+            text: "What is a trait object?".into(),
+        }];
+        let profile = e.jobs.update_profile(&questions, &e.settings).unwrap();
+        assert_eq!(profile, "## Familiar\n- Rust");
+        assert_eq!(e.jobs.store.load_knowledge().unwrap(), profile);
+        let prompts = e.runner.prompts.lock().unwrap();
+        assert!(prompts[0].contains("- old"));
+        assert!(prompts[0].contains("[acme/app] What is a trait object?"));
     }
 
     #[test]

@@ -42,6 +42,9 @@ pub struct Settings {
     pub pr_grouping: PrGrouping,
     /// Whether the Diff tab leaves out changes of whitespace alone.
     pub hide_whitespace: bool,
+    /// Whether questions update the knowledge profile and reviews and
+    /// answers are given it.
+    pub knowledge_profile: bool,
 }
 
 impl Default for Settings {
@@ -61,6 +64,7 @@ impl Default for Settings {
             ask_model: None,
             pr_grouping: PrGrouping::Topic,
             hide_whitespace: false,
+            knowledge_profile: true,
         }
     }
 }

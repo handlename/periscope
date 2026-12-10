@@ -32,6 +32,17 @@ pub struct AskRequest {
     pub log: Option<PathBuf>,
 }
 
+/// A knowledge profile update: no PR, no session and no tools.
+#[derive(Debug, Clone)]
+pub struct ProfileRequest {
+    /// An empty directory, so the run sees no project files.
+    pub cwd: PathBuf,
+    pub prompt: String,
+    pub model: Option<String>,
+    pub timeout: Duration,
+    pub log: Option<PathBuf>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Answer {
     pub markdown: String,
@@ -64,6 +75,8 @@ pub enum AgentError {
 pub trait AgentRunner: Send + Sync {
     fn review(&self, req: &ReviewRequest) -> Result<ReviewOutcome, AgentError>;
     fn ask(&self, req: &AskRequest) -> Result<Answer, AgentError>;
+    /// Returns the updated knowledge profile as Markdown.
+    fn profile(&self, req: &ProfileRequest) -> Result<String, AgentError>;
 }
 
 /// Flags that keep the agent read-only and ignore the PR's own Claude Code config.
@@ -107,6 +120,35 @@ pub fn claude_ask_args(session_id: &str, model: Option<&str>) -> Vec<String> {
     args
 }
 
+/// A profile update reads nothing and is never resumed, so it gets no tools
+/// and leaves no session behind.
+pub fn claude_profile_args(model: Option<&str>) -> Vec<String> {
+    let mut args: Vec<String> = [
+        "-p",
+        "--restricted",
+        "--strict-mcp-config",
+        "--settings",
+        r#"{"disableAllHooks":true}"#,
+        "--tools",
+        "",
+        "--permission-mode",
+        "dontAsk",
+        "--disable-slash-commands",
+        "--no-session-persistence",
+        "--max-turns",
+        "1",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+    ]
+    .map(String::from)
+    .to_vec();
+    if let Some(model) = model {
+        args.extend(["--model".to_string(), model.to_string()]);
+    }
+    args
+}
+
 #[derive(Deserialize)]
 struct ClaudeResult {
     #[serde(default)]
@@ -124,6 +166,14 @@ struct ClaudeResult {
 /// The `result` event, the last line of a `stream-json` run; a single `json`
 /// result is read too.
 fn parse_claude_result(stdout: &str) -> Result<ClaudeResult, AgentError> {
+    let r = parse_claude_result_any_session(stdout)?;
+    if r.session_id.is_empty() {
+        return Err(AgentError::MissingField("session_id"));
+    }
+    Ok(r)
+}
+
+fn parse_claude_result_any_session(stdout: &str) -> Result<ClaudeResult, AgentError> {
     let line = stdout
         .lines()
         .rev()
@@ -137,9 +187,6 @@ fn parse_claude_result(stdout: &str) -> Result<ClaudeResult, AgentError> {
     if r.is_error || r.subtype.starts_with("error") {
         let reason = r.result.filter(|s| !s.is_empty()).unwrap_or(r.subtype);
         return Err(AgentError::Reported(reason));
-    }
-    if r.session_id.is_empty() {
-        return Err(AgentError::MissingField("session_id"));
     }
     Ok(r)
 }
@@ -167,6 +214,15 @@ pub fn parse_ask_result(stdout: &str) -> Result<Answer, AgentError> {
         markdown,
         session_id: r.session_id,
     })
+}
+
+/// Reads the stdout of a profile update; it has no session to keep.
+pub fn parse_profile_result(stdout: &str) -> Result<String, AgentError> {
+    parse_claude_result_any_session(stdout)?
+        .result
+        .map(|s| crate::knowledge::clean_profile(&s))
+        .filter(|s| !s.is_empty())
+        .ok_or(AgentError::MissingField("result"))
 }
 
 #[cfg(test)]
@@ -211,6 +267,39 @@ mod tests {
         let args = claude_ask_args("s1", None);
         assert_isolated(&args);
         assert!(!args.contains(&"--json-schema".to_string()));
+    }
+
+    #[test]
+    fn profile_args_have_no_tools_and_no_session() {
+        let args = claude_profile_args(Some("haiku"));
+        let pos = |flag: &str| args.iter().position(|a| a == flag);
+        let value = |flag: &str| pos(flag).map(|i| args[i + 1].as_str());
+        for flag in [
+            "-p",
+            "--restricted",
+            "--strict-mcp-config",
+            "--disable-slash-commands",
+            "--no-session-persistence",
+        ] {
+            assert!(pos(flag).is_some(), "missing {flag}");
+        }
+        assert_eq!(value("--tools"), Some(""));
+        assert_eq!(value("--settings"), Some(r#"{"disableAllHooks":true}"#));
+        assert_eq!(value("--max-turns"), Some("1"));
+        assert_eq!(value("--model"), Some("haiku"));
+        assert!(pos("--allowedTools").is_none());
+        assert!(pos("--resume").is_none());
+    }
+
+    #[test]
+    fn parse_profile_needs_no_session() {
+        let out = r#"{"type":"result","subtype":"success","is_error":false,"result":"```md\n## Familiar\n- Rust\n```"}"#;
+        assert_eq!(parse_profile_result(out).unwrap(), "## Familiar\n- Rust");
+        let empty = r#"{"type":"result","subtype":"success","is_error":false,"result":"  "}"#;
+        assert!(matches!(
+            parse_profile_result(empty),
+            Err(AgentError::MissingField("result"))
+        ));
     }
 
     #[test]

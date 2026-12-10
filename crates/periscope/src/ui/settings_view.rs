@@ -42,6 +42,11 @@ pub struct SettingsView {
     next_row: u64,
     locale: Locale,
     hide_whitespace: bool,
+    knowledge_profile: bool,
+    knowledge: Entity<TextareaState>,
+    /// The profile as the view loaded or last saved it, so a save leaves an
+    /// update made in the meantime alone unless the user edited the text.
+    knowledge_loaded: String,
     message: Option<(bool, String)>,
     _subscriptions: Vec<Subscription>,
 }
@@ -106,6 +111,12 @@ impl SettingsView {
         };
         let review_model = model(&settings.review_model, window, cx);
         let ask_model = model(&settings.ask_model, window, cx);
+        let knowledge_loaded = state.read(cx).knowledge().unwrap_or_default();
+        let knowledge = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .rows(8)
+                .default_value(knowledge_loaded.clone())
+        });
         let round = cx.subscribe_in(&interval, window, |_, input, event, window, cx| {
             if let InputEvent::Blur = event {
                 let text = input.read(cx).value();
@@ -132,6 +143,9 @@ impl SettingsView {
             next_row: 0,
             locale: settings.locale,
             hide_whitespace: settings.hide_whitespace,
+            knowledge_profile: settings.knowledge_profile,
+            knowledge,
+            knowledge_loaded,
             message: None,
             _subscriptions: vec![round],
         };
@@ -234,6 +248,7 @@ impl SettingsView {
             .collect();
         settings.locale = self.locale;
         settings.hide_whitespace = self.hide_whitespace;
+        settings.knowledge_profile = self.knowledge_profile;
 
         let pat = self.pat.read(cx).value().trim().to_string();
         if !pat.is_empty() {
@@ -247,6 +262,18 @@ impl SettingsView {
                 i.set_placeholder(t!("settings.pat_saved"), window, cx);
             });
             self.state.update(cx, |s, cx| s.set_pat(Some(pat), cx));
+        }
+        let profile = self.knowledge.read(cx).value().to_string();
+        if profile != self.knowledge_loaded {
+            if let Err(e) = self
+                .state
+                .update(cx, |s, cx| s.save_knowledge(&profile, cx))
+            {
+                self.message = Some((false, e));
+                cx.notify();
+                return;
+            }
+            self.knowledge_loaded = profile;
         }
         let saved = self.state.update(cx, |s, cx| s.save_settings(settings, cx));
         self.message = Some(match saved {
@@ -331,6 +358,19 @@ impl Render for SettingsView {
         let p = palette(cx);
         let mono = cx.theme().mono_font_family.clone();
         let tools = self.state.read(cx).tools.clone();
+        let knowledge_status = {
+            let state = self.state.read(cx);
+            if state.knowledge_updating() {
+                Some((true, t!("settings.knowledge_updating").to_string()))
+            } else {
+                state.knowledge_error.as_ref().map(|e| {
+                    (
+                        false,
+                        t!("settings.knowledge_failed", reason = e).to_string(),
+                    )
+                })
+            }
+        };
         let tool_line = |name: &str, path: Option<PathBuf>| {
             h_flex()
                 .gap_2()
@@ -478,6 +518,33 @@ impl Render for SettingsView {
                                     cx.notify();
                                 })),
                         ),
+                    ))
+                    .child(field(
+                        t!("settings.knowledge").into(),
+                        v_flex()
+                            .gap_1()
+                            .child(
+                                div().debug_selector(|| "knowledge-profile".into()).child(
+                                    Checkbox::new("knowledge-profile")
+                                        .checked(self.knowledge_profile)
+                                        .label(t!("settings.knowledge_enabled").to_string())
+                                        .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                            this.knowledge_profile = *on;
+                                            cx.notify();
+                                        })),
+                                ),
+                            )
+                            .child(Textarea::new(&self.knowledge).h(px(180.)))
+                            .child(
+                                div()
+                                    .text_color(c(p.muted))
+                                    .child(t!("settings.knowledge_hint").to_string()),
+                            )
+                            .children(knowledge_status.map(|(ok, m)| {
+                                div()
+                                    .text_color(if ok { c(p.muted) } else { c(p.severity[0].0) })
+                                    .child(m)
+                            })),
                     ))
                     .child(field(
                         t!("settings.editor").into(),

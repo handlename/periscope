@@ -3,6 +3,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use periscope_core::knowledge::KnowledgeState;
 use periscope_core::pr::PrKey;
 use periscope_core::record::PrRecord;
 use periscope_core::settings::Settings;
@@ -154,6 +155,56 @@ impl Store {
         write_json(&self.record_path(key), record)
     }
 
+    /// The knowledge profile, a Markdown file the user may edit; empty when
+    /// there is none yet.
+    pub fn knowledge_path(&self) -> PathBuf {
+        self.config.join("knowledge.md")
+    }
+
+    pub fn load_knowledge(&self) -> Result<String, StoreError> {
+        let path = self.knowledge_path();
+        match fs::read_to_string(&path) {
+            Ok(text) => Ok(text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+            Err(source) => Err(StoreError::Io { path, source }),
+        }
+    }
+
+    pub fn save_knowledge(&self, profile: &str) -> Result<(), StoreError> {
+        write_atomic(&self.knowledge_path(), profile.as_bytes())
+    }
+
+    /// Which questions the profile has read; nothing yet when the file is
+    /// missing or unreadable.
+    pub fn load_knowledge_state(&self) -> KnowledgeState {
+        read_json(&self.dir.join("knowledge.json")).unwrap_or_default()
+    }
+
+    pub fn save_knowledge_state(&self, state: &KnowledgeState) -> Result<(), StoreError> {
+        write_json(&self.dir.join("knowledge.json"), state)
+    }
+
+    /// An empty directory for profile runs to start in, created on demand.
+    pub fn knowledge_work_dir(&self) -> Result<PathBuf, StoreError> {
+        let dir = self.dir.join("knowledge");
+        fs::create_dir_all(&dir).map_err(|source| StoreError::Io {
+            path: dir.clone(),
+            source,
+        })?;
+        Ok(dir)
+    }
+
+    /// A new log for a profile run.
+    pub fn new_knowledge_log_path(&self) -> PathBuf {
+        let millis = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis());
+        self.dir
+            .join("logs")
+            .join("knowledge")
+            .join(format!("{millis}-profile.log"))
+    }
+
     pub fn worktree_path(&self, key: &PrKey) -> PathBuf {
         self.dir
             .join("worktrees")
@@ -236,14 +287,18 @@ fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, StoreError> {
 /// Writes a sibling `*.tmp`, syncs it, then renames it over the target, so a crash
 /// leaves either the old file or the new one. Leftover `*.tmp` files are never read.
 fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), StoreError> {
-    let io = |source| StoreError::Io {
-        path: path.to_path_buf(),
-        source,
-    };
     let bytes = serde_json::to_vec_pretty(value).map_err(|source| StoreError::Json {
         path: path.to_path_buf(),
         source,
     })?;
+    write_atomic(path, &bytes)
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
+    let io = |source| StoreError::Io {
+        path: path.to_path_buf(),
+        source,
+    };
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(io)?;
     }
@@ -255,7 +310,7 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), StoreError> {
     tmp_name.push(format!(".{}.{n}.tmp", std::process::id()));
     let tmp = PathBuf::from(tmp_name);
     let mut file = fs::File::create(&tmp).map_err(io)?;
-    file.write_all(&bytes).map_err(io)?;
+    file.write_all(bytes).map_err(io)?;
     file.sync_all().map_err(io)?;
     fs::rename(&tmp, path).map_err(io)
 }
@@ -280,6 +335,28 @@ mod tests {
             config_dir_from(None, home),
             Some(PathBuf::from("/Users/u/.config/periscope"))
         );
+    }
+
+    #[test]
+    fn knowledge_lives_in_config_and_its_state_in_data() {
+        let data = tempfile::tempdir().unwrap();
+        let config = tempfile::tempdir().unwrap();
+        let store = Store::with_config(data.path(), config.path());
+        assert_eq!(store.load_knowledge().unwrap(), "");
+        assert_eq!(store.load_knowledge_state(), KnowledgeState::default());
+        store.save_knowledge("## Familiar\n- Rust\n").unwrap();
+        assert_eq!(
+            fs::read_to_string(config.path().join("knowledge.md")).unwrap(),
+            "## Familiar\n- Rust\n"
+        );
+        let state = KnowledgeState {
+            updated_through: Some("2026-12-01T00:00:00Z".into()),
+        };
+        store.save_knowledge_state(&state).unwrap();
+        assert_eq!(store.load_knowledge_state(), state);
+        assert!(data.path().join("knowledge.json").exists());
+        let work = store.knowledge_work_dir().unwrap();
+        assert!(work.is_dir() && work.starts_with(data.path()));
     }
 
     #[test]

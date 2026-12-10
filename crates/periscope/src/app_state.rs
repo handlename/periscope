@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use gpui::{AppContext, Context, Task};
+use periscope_core::knowledge::{KnowledgeState, PROFILE_BATCH, new_questions};
 use periscope_core::pr::{PrKey, PrSummary};
 use periscope_core::prompt::{FileChange, PrMeta};
 use periscope_core::queue::{JobKind, ReviewJob, ReviewQueue};
@@ -123,6 +124,10 @@ pub struct AppState {
     /// What the last search found in all, when that is more than it listed.
     pub unlisted_total: Option<u64>,
     job_task: Option<Task<()>>,
+    /// The running knowledge profile update, if any.
+    knowledge_task: Option<Task<()>>,
+    /// Why the last knowledge profile update failed.
+    pub knowledge_error: Option<String>,
 }
 
 impl AppState {
@@ -173,6 +178,8 @@ impl AppState {
             last_polled: None,
             unlisted_total: None,
             job_task: None,
+            knowledge_task: None,
+            knowledge_error: None,
         }
     }
 
@@ -833,6 +840,7 @@ impl AppState {
         let repoll = settings.query != self.settings.query
             || settings.poll_interval_secs() != self.settings.poll_interval_secs();
         self.settings = settings;
+        self.update_knowledge(cx);
         if repoll {
             self.start(cx);
         } else {
@@ -905,6 +913,68 @@ impl AppState {
         cx.notify();
     }
 
+    /// The knowledge profile as saved; empty when there is none.
+    pub fn knowledge(&self) -> Result<String, String> {
+        self.store.load_knowledge().map_err(|e| e.to_string())
+    }
+
+    pub fn knowledge_updating(&self) -> bool {
+        self.knowledge_task.is_some()
+    }
+
+    /// Saves the profile as the user edited it.
+    pub fn save_knowledge(&mut self, profile: &str, cx: &mut Context<Self>) -> Result<(), String> {
+        let saved = self
+            .store
+            .save_knowledge(profile)
+            .map_err(|e| e.to_string());
+        cx.notify();
+        saved
+    }
+
+    /// Folds the answered questions the profile has not read into it, once
+    /// there are `PROFILE_BATCH` of them. It is automatic use of the plan, so
+    /// it waits while automatic reviews are paused.
+    fn update_knowledge(&mut self, cx: &mut Context<Self>) {
+        if !self.settings.knowledge_profile
+            || self.knowledge_task.is_some()
+            || self.auto_paused().is_some()
+        {
+            return;
+        }
+        let Some(jobs) = self.jobs.clone() else {
+            return;
+        };
+        let state = self.store.load_knowledge_state();
+        let questions = new_questions(&self.records, state.updated_through.as_deref());
+        let Some(through) = questions.last().map(|q| q.asked_at.clone()) else {
+            return;
+        };
+        if questions.len() < PROFILE_BATCH {
+            return;
+        }
+        let settings = self.settings.clone();
+        self.knowledge_task = Some(cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move { jobs.update_profile(&questions, &settings) })
+                .await;
+            let _ = this.update(cx, |s, cx| {
+                s.knowledge_task = None;
+                s.knowledge_error = match result {
+                    Ok(_) => s
+                        .store
+                        .save_knowledge_state(&KnowledgeState {
+                            updated_through: Some(through),
+                        })
+                        .err()
+                        .map(|e| e.to_string()),
+                    Err(e) => Some(e),
+                };
+                cx.notify();
+            });
+        }));
+    }
+
     /// Starts the next job when none is running.
     fn pump(&mut self, cx: &mut Context<Self>) {
         if self.job_task.is_some() {
@@ -957,6 +1027,7 @@ impl AppState {
                     }
                 }
                 s.apply_result(job, result, before);
+                s.update_knowledge(cx);
                 s.mark_selected_seen();
                 s.queue_auto_reviews();
                 s.pump(cx);
