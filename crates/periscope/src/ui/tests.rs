@@ -2946,3 +2946,35 @@ fn a_draft_shows_the_code_of_its_permalink(cx: &mut TestAppContext) {
         "the code under the draft"
     );
 }
+
+#[gpui::test]
+fn ctrl_p_and_ctrl_n_move_between_lines(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    let input = cx.update(|window, cx| {
+        pane.update(cx, |p, cx| {
+            p.open_editor(
+                &DiffLineRange::new("src/lib.rs", DiffSide::Modified, 1, 1),
+                window,
+                cx,
+            );
+            let input = p.editor.as_ref().unwrap().input.clone();
+            input.update(cx, |s, cx| {
+                s.set_value("first\nsecond", window, cx);
+                s.focus(window, cx);
+            });
+            input
+        })
+    });
+    cx.run_until_parked();
+    let cursor = |cx: &mut VisualTestContext| cx.update(|_, cx| input.read(cx).cursor());
+    assert_eq!(cursor(cx), 0);
+    cx.simulate_keystrokes("ctrl-n");
+    assert_eq!(cursor(cx), "first\n".len(), "on the second line");
+    cx.simulate_keystrokes("ctrl-p");
+    assert_eq!(cursor(cx), 0, "back on the first line");
+}

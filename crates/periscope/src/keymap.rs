@@ -208,6 +208,13 @@ pub fn merge(user: Option<&str>) -> (Vec<Binding>, Vec<String>) {
 /// Binds the defaults and `user` on top of what gpui-component bound, and
 /// returns the problems found, one line each.
 pub fn apply(user: Option<&str>, cx: &mut App) -> Vec<String> {
+    // Emacs-style line moves in every text field, as in other macOS apps;
+    // bound with gpui-component's own keys, so keymap.json can rebind them.
+    use gpui_component::input::{MoveDown, MoveUp};
+    cx.bind_keys([
+        KeyBinding::new("ctrl-p", MoveUp, Some("Input")),
+        KeyBinding::new("ctrl-n", MoveDown, Some("Input")),
+    ]);
     let (bindings, mut errors) = merge(user);
     let mut loaded = Vec::new();
     for b in bindings {
