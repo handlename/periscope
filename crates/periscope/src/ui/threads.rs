@@ -8,7 +8,8 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement;
-use gpui_component::{Icon, Selectable, Sizable, h_flex, v_flex};
+use gpui_component::{ActiveTheme, Icon, Selectable, Sizable, h_flex, v_flex};
+use periscope_core::diff::{DiffLine, LineKind};
 use periscope_core::pr::PrKey;
 use periscope_core::thread::CommentThread;
 use rust_i18n::t;
@@ -514,6 +515,15 @@ impl Render for ThreadsView {
                                 .child(t!("threads.resolved").to_string())
                         })),
                 );
+            let code = thread.root.code();
+            if !code.is_empty() {
+                card = card.child(code_view(
+                    root_id,
+                    &code,
+                    p,
+                    cx.theme().mono_font_family.clone(),
+                ));
+            }
             if is_resolved {
                 card = card.opacity(0.75);
             }
@@ -581,6 +591,47 @@ impl Render for ThreadsView {
 }
 
 /// Where a thread sits: `path:line`, or `path:start-end` for a range.
+/// The lines a review comment is on, with the lines before them, as a diff.
+fn code_view(id: u64, lines: &[DiffLine], p: &Palette, mono: SharedString) -> AnyElement {
+    let number = |n: Option<u32>| {
+        div()
+            .w(px(36.))
+            .flex_none()
+            .px_1()
+            .text_right()
+            .text_color(c(p.muted))
+            .child(n.map(|n| n.to_string()).unwrap_or_default())
+    };
+    v_flex()
+        .debug_selector(move || format!("thread-code-{id}"))
+        .border_1()
+        .border_color(c(p.line))
+        .rounded(px(6.))
+        .overflow_hidden()
+        .font_family(mono)
+        .text_size(px(11.5))
+        .children(lines.iter().map(|l| {
+            let (sign, bg) = match l.kind {
+                LineKind::Added => ("+", Some(c(p.ok).opacity(0.12))),
+                LineKind::Removed => ("-", Some(c(p.severity[0].0).opacity(0.12))),
+                LineKind::Context => (" ", None),
+            };
+            h_flex()
+                .when_some(bg, |d, bg| d.bg(bg))
+                .child(number(l.old_line))
+                .child(number(l.new_line))
+                .child(
+                    div()
+                        .w(px(14.))
+                        .flex_none()
+                        .text_color(c(p.muted))
+                        .child(sign),
+                )
+                .child(div().whitespace_nowrap().child(l.text.clone()))
+        }))
+        .into_any_element()
+}
+
 pub fn location(c: &periscope_core::thread::ReviewComment) -> String {
     match (c.start_line, c.line) {
         (Some(start), Some(end)) if start != end => format!("{}:{start}-{end}", c.path),
@@ -606,6 +657,8 @@ mod tests {
                 author: "dev".into(),
                 body: String::new(),
                 created_at: String::new(),
+                diff_hunk: String::new(),
+                line_count: 1,
             },
             replies: Vec::new(),
         }

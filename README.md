@@ -203,6 +203,8 @@ The Diff tab's file list is a tree of folders, a folder holding only one folder 
 
 A draft comment in the Diff tab has **Edit**, which opens it again in the comment editor (Cancel leaves it as it was), and **Remove**. Drafts stay in periscope until the review is submitted. Once a review is sent, the review form's text is cleared for the next one and the review threads are reloaded to show its comments.
 
+In the Comments tab, a review thread shows the code it is on above its comments: the lines of the comment and the three before them, from the hunk GitHub keeps with it, so an outdated comment shows the code it was written on.
+
 The Diff tab shows each review thread under the line it is on, on the old or new side, with its comments and reactions; a thread whose line is gone from the diff (outdated) shows at the top of its file. A resolved thread starts folded. Click a thread's header to fold or unfold it, and **Reply** under it to answer there as in the Comments tab. In the Comments tab, a thread's location (`src/lib.rs:12`) opens the Diff tab at its lines, marks them and unfolds the thread there; an outdated thread has no link.
 
 The quote button at the right of a review point (or **Conversation: Quote the review point in the question** in the command palette, for the review point last clicked) adds it to the question to the agent with its severity, title, detail and location.

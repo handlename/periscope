@@ -511,6 +511,8 @@ impl GitHubClient {
                     author: str_of(&c["user"]["login"]),
                     body: str_of(&c["body"]),
                     created_at: str_of(&c["created_at"]),
+                    diff_hunk: str_of(&c["diff_hunk"]),
+                    line_count: line_count(c),
                 })
             })
             .collect())
@@ -879,6 +881,18 @@ fn parse_reactions(pr: &Value) -> HashMap<ReactionTarget, Reactions> {
             ))
         })
         .collect()
+}
+
+/// How many lines a review comment is on, from its current lines or, when
+/// it is outdated, its original ones.
+fn line_count(c: &Value) -> u32 {
+    let span = |start: &str, end: &str| {
+        let end = c[end].as_u64()?;
+        Some(end.saturating_sub(c[start].as_u64().unwrap_or(end)) as u32 + 1)
+    };
+    span("start_line", "line")
+        .or_else(|| span("original_start_line", "original_line"))
+        .unwrap_or(1)
 }
 
 fn str_of(v: &Value) -> String {

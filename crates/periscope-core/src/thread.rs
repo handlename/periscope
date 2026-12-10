@@ -18,6 +18,28 @@ pub struct ReviewComment {
     pub author: String,
     pub body: String,
     pub created_at: String,
+    /// The hunk the comment was written on, ending at its (last) line.
+    #[serde(default)]
+    pub diff_hunk: String,
+    /// How many lines the comment is on: 1, or more for a range.
+    #[serde(default = "one")]
+    pub line_count: u32,
+}
+
+fn one() -> u32 {
+    1
+}
+
+impl ReviewComment {
+    /// The end of the comment's hunk: its lines and the three before them.
+    pub fn code(&self) -> Vec<crate::diff::DiffLine> {
+        let Some(hunk) = crate::diff::parse_patch(&self.diff_hunk).pop() else {
+            return Vec::new();
+        };
+        let keep = self.line_count.max(1) as usize + 3;
+        let skip = hunk.lines.len().saturating_sub(keep);
+        hunk.lines.into_iter().skip(skip).collect()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,7 +100,22 @@ mod tests {
             author: "dev".into(),
             body: format!("comment {id}"),
             created_at: format!("2026-12-08T00:00:{id:02}Z"),
+            diff_hunk: String::new(),
+            line_count: 1,
         }
+    }
+
+    #[test]
+    fn the_code_ends_at_the_commented_lines() {
+        let mut c = comment(1, None);
+        c.diff_hunk = "@@ -1,5 +1,6 @@\n a\n b\n-c\n+C\n+D\n d\n e".into();
+        let text = |c: &ReviewComment| c.code().iter().map(|l| l.text.clone()).collect::<Vec<_>>();
+        assert_eq!(text(&c), ["C", "D", "d", "e"]);
+        assert_eq!(c.code().last().unwrap().new_line, Some(6));
+        c.line_count = 3;
+        assert_eq!(text(&c), ["b", "c", "C", "D", "d", "e"]);
+        c.diff_hunk.clear();
+        assert!(c.code().is_empty());
     }
 
     #[test]

@@ -649,7 +649,8 @@ fn thread_mocks(server: &mut mockito::Server) -> Vec<mockito::Mock> {
     let comment = |id: u64, reply: Option<u64>, body: &str| {
         serde_json::json!({
             "id": id, "in_reply_to_id": reply, "path": "src/lib.rs", "line": 1, "side": "RIGHT",
-            "user": { "login": "dev" }, "body": body, "created_at": "2026-12-08T00:00:00Z"
+            "user": { "login": "dev" }, "body": body, "created_at": "2026-12-08T00:00:00Z",
+            "diff_hunk": if id == 12 { "@@ -1 +1 @@\n-old\n+new" } else { "" }
         })
     };
     vec![
@@ -745,6 +746,11 @@ fn comments_tab_shows_resolved_and_replies(cx: &mut TestAppContext) {
     assert!(bounds(cx, "threads".into()).is_some());
     assert!(bounds(cx, "thread-11-resolved".into()).is_some());
     assert!(bounds(cx, "thread-12".into()).is_some());
+    assert!(bounds(cx, "thread-code-12".into()).is_some(), "its code");
+    assert!(
+        bounds(cx, "thread-code-11".into()).is_none(),
+        "no hunk, no code"
+    );
     let open = bounds(cx, "thread-12".into()).unwrap();
     let done = bounds(cx, "thread-11-resolved".into()).unwrap();
     assert!(open.top() < done.top(), "unresolved threads come first");
