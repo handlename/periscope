@@ -11,6 +11,7 @@ diagram:
   prev: Previous step
   next: Next step
 diff:
+  filter_files: Filter files
   no_patch: no diff
   open_line: Open this line in the editor
 find:

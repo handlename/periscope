@@ -11,6 +11,7 @@ diagram:
   prev: 前のステップ
   next: 次のステップ
 diff:
+  filter_files: ファイルを絞り込む
   open_line: この行をエディタで開く
   no_patch: 差分なし
 find:
