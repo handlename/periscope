@@ -80,15 +80,23 @@ pub fn local_time(t: SystemTime) -> String {
     format!("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec)
 }
 
-/// A listed PR and its depth in its stack.
-pub type ListItem<'a> = (&'a PrSummary, Option<usize>);
+/// A listed PR.
+pub struct ListItem<'a> {
+    pub pr: &'a PrSummary,
+    /// Its depth in its stack.
+    pub depth: Option<usize>,
+    /// On the first PR of a stack with others listed: how many of them are
+    /// folded under it.
+    pub folded: Option<usize>,
+}
 
 /// The listed PRs in groups as the settings ask, each with its depth when it
 /// is in a stack: by the note's `group` or by repository, in name order, or
 /// by the local day the PR was created, in time order. PRs with no group
 /// (no note, or no creation time) go to the "Other" group, listed last. A
 /// stack stays together, in the group of its first PR in the list, and is
-/// ordered by that PR's creation time.
+/// ordered by that PR's creation time. Unless opened, a stack shows only its
+/// first PR, and the selected one.
 pub fn grouped(state: &AppState) -> Vec<(Option<String>, Vec<ListItem<'_>>)> {
     let prs: Vec<&PrSummary> = state.prs.iter().collect();
     let by = state.settings.pr_grouping;
@@ -105,6 +113,21 @@ pub fn grouped(state: &AppState) -> Vec<(Option<String>, Vec<ListItem<'_>>)> {
     let mut groups: Vec<(Option<String>, Vec<ListItem>)> = Vec::new();
     for unit in units {
         let first = unit[0].0;
+        let open = state.open_stacks.contains(&first.key);
+        let listed = unit.len();
+        let mut unit: Vec<ListItem> = unit
+            .into_iter()
+            .enumerate()
+            .filter(|(i, (pr, _))| *i == 0 || open || state.selected.as_ref() == Some(&pr.key))
+            .map(|(_, (pr, depth))| ListItem {
+                pr,
+                depth,
+                folded: None,
+            })
+            .collect();
+        if listed > 1 {
+            unit[0].folded = Some(listed - unit.len());
+        }
         let group = match by {
             PrGrouping::Topic => state
                 .records
@@ -182,6 +205,53 @@ fn grouping_menu(by: PrGrouping, p: &Palette) -> impl IntoElement + use<> {
                     }),
             ),
         )
+}
+
+/// Opens or folds the stack a row heads, with how many PRs are folded.
+fn stack_toggle(
+    key: &PrKey,
+    open: bool,
+    hidden: usize,
+    state: &Entity<AppState>,
+    p: &Palette,
+) -> impl IntoElement + use<> {
+    let id = format!("stack-toggle-{}", key.file_stem());
+    let (key, state) = (key.clone(), state.clone());
+    h_flex()
+        .id(SharedString::from(id.clone()))
+        .debug_selector(move || id)
+        .px_1()
+        .rounded(px(4.))
+        .text_color(c(p.accent))
+        .hover(|d| d.bg(c(p.bg)))
+        .child(
+            Icon::new(if open {
+                IconName::ChevronDown
+            } else {
+                IconName::ChevronRight
+            })
+            .size_3(),
+        )
+        .when(hidden > 0, |d| {
+            d.child(t!("list.stack_hidden", count = hidden).to_string())
+        })
+        .tooltip(move |window, cx| {
+            gpui_component::tooltip::Tooltip::new(if open {
+                t!("list.stack_fold").to_string()
+            } else {
+                t!("list.stack_open").to_string()
+            })
+            .build(window, cx)
+        })
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            state.update(cx, |s, cx| {
+                if !s.open_stacks.remove(&key) {
+                    s.open_stacks.insert(key.clone());
+                }
+                cx.notify();
+            });
+        })
 }
 
 impl Render for PrListView {
@@ -297,8 +367,8 @@ impl Render for PrListView {
                     .text_color(c(p.muted))
                     .child(name.to_uppercase()),
             );
-            for (pr, depth) in prs {
-                list = list.child(self.row(pr, depth, cx));
+            for item in prs {
+                list = list.child(self.row(item, cx));
             }
         }
         v_flex()
@@ -310,12 +380,8 @@ impl Render for PrListView {
 }
 
 impl PrListView {
-    fn row(
-        &self,
-        pr: &PrSummary,
-        depth: Option<usize>,
-        cx: &Context<Self>,
-    ) -> impl IntoElement + use<> {
+    fn row(&self, item: ListItem, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let ListItem { pr, depth, folded } = item;
         let p = palette(cx);
         let state = self.state.read(cx);
         let key = pr.key.clone();
@@ -523,7 +589,16 @@ impl PrListView {
                                     })
                             }))
                             .child(pr.key.to_string())
-                            .children(pr.ci.map(|ci| ci_mark(ci, &key, p))),
+                            .children(pr.ci.map(|ci| ci_mark(ci, &key, p)))
+                            .children(folded.map(|hidden| {
+                                stack_toggle(
+                                    &key,
+                                    state.open_stacks.contains(&key),
+                                    hidden,
+                                    &self.state,
+                                    p,
+                                )
+                            })),
                     )
                     .child(badges),
             )

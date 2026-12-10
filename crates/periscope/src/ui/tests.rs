@@ -1301,6 +1301,15 @@ fn a_stack_is_grouped_and_listed_in_the_pr_pane(cx: &mut TestAppContext) {
     s.stacks.insert(key(2), vec![between]);
     let (root, cx) = setup_with(cx, s);
     let state = cx.update(|_, cx| root.read(cx).state.clone());
+    let row_of =
+        |n: u64, cx: &mut VisualTestContext| bounds(cx, format!("pr-row-{}", key(n).file_stem()));
+    assert!(row_of(1, cx).is_some());
+    assert!(row_of(2, cx).is_none(), "folded under the first PR");
+    let toggle = bounds(cx, format!("stack-toggle-{}", key(1).file_stem())).unwrap();
+    cx.simulate_click(toggle.center(), Modifiers::default());
+    cx.run_until_parked();
+    let selected = |cx: &mut VisualTestContext| cx.update(|_, cx| state.read(cx).selected.clone());
+    assert_eq!(selected(cx), None, "the toggle does not open the PR");
     for n in [1, 2] {
         assert!(bounds(cx, format!("stacked-{}", key(n).file_stem())).is_some());
     }
@@ -1314,12 +1323,15 @@ fn a_stack_is_grouped_and_listed_in_the_pr_pane(cx: &mut TestAppContext) {
 
     cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(2), cx)));
     cx.run_until_parked();
+    assert!(bounds(cx, format!("stack-{}", key(1).file_stem())).is_none());
+    let toggle = bounds(cx, "pr-stack-toggle".into()).unwrap();
+    cx.simulate_click(toggle.center(), Modifiers::default());
+    cx.run_until_parked();
     let row = |n: u64, cx: &mut VisualTestContext| {
         bounds(cx, format!("stack-{}", key(n).file_stem())).expect("stack row")
     };
     assert!(row(1, cx).origin.y < row(9, cx).origin.y);
     assert!(row(9, cx).origin.y < row(2, cx).origin.y);
-    let selected = |cx: &mut VisualTestContext| cx.update(|_, cx| state.read(cx).selected.clone());
     let center = row(9, cx).center();
     cx.simulate_click(center, Modifiers::default());
     cx.run_until_parked();
@@ -1329,6 +1341,14 @@ fn a_stack_is_grouped_and_listed_in_the_pr_pane(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(selected(cx), Some(key(1)));
     assert!(bounds(cx, "pr-stack".into()).is_some());
+
+    let toggle = bounds(cx, format!("stack-toggle-{}", key(1).file_stem())).unwrap();
+    cx.simulate_click(toggle.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(row_of(2, cx).is_none(), "folded again");
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(2), cx)));
+    cx.run_until_parked();
+    assert!(row_of(2, cx).is_some(), "the selected PR stays in sight");
 }
 
 #[gpui::test]
@@ -2433,7 +2453,7 @@ fn the_pr_list_is_grouped_as_chosen(cx: &mut TestAppContext) {
             crate::ui::pr_list::grouped(state.read(cx))
                 .into_iter()
                 .map(|(g, prs)| {
-                    let numbers: Vec<u64> = prs.iter().map(|(p, _)| p.key.number).collect();
+                    let numbers: Vec<u64> = prs.iter().map(|i| i.pr.key.number).collect();
                     (g.unwrap_or_default(), numbers)
                 })
                 .collect::<Vec<_>>()

@@ -42,6 +42,9 @@ list:
     created_oldest: 作成日 (古い順)
     created_newest: 作成日 (新しい順)
   stacked: 他の PR とスタックになっています
+  stack_hidden: "+%{count}"
+  stack_open: スタックの残りを表示
+  stack_fold: スタックを折りたたむ
   unread: 前回開いてから更新があります
   updated_on: "%{time} に更新"
   age:
@@ -127,8 +130,8 @@ pr:
   refresh_failed: "再取得できませんでした: %{reason}"
   refresh: この PR を取得し直す
   comments: コメント
-  stack: スタック
   stack_not_listed: 一覧にない PR
+  stack_count: スタック（%{count} 件の PR）
   description: 説明
   diff: 差分
   open_github: GitHub で開く

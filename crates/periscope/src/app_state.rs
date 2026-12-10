@@ -95,6 +95,9 @@ pub struct AppState {
     pub quota: Quota,
     /// The open PRs of the stack of each PR whose body was loaded.
     pub stacks: HashMap<PrKey, Vec<PrSummary>>,
+    /// The stacks opened in the PR list, by their first PR there; the
+    /// others are folded under it.
+    pub open_stacks: HashSet<PrKey>,
     /// Why the last clone path picked from a PR could not be used.
     pub clone_error: Option<String>,
     pub tools: Tools,
@@ -160,6 +163,7 @@ impl AppState {
             quota: store.load_quota(),
             clone_error: None,
             stacks: HashMap::new(),
+            open_stacks: HashSet::new(),
             tools,
             has_pat: jobs.is_some(),
             threads: HashMap::new(),
