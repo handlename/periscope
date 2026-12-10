@@ -388,8 +388,12 @@ fn question_view(
         .debug_selector(move || id)
         .gap_1()
         .child(
+            // Not the accent tint inline code is drawn on, so code in a
+            // question stands out.
             div()
-                .bg(c(p.accent_soft))
+                .bg(c(p.surface))
+                .border_1()
+                .border_color(c(p.accent).opacity(0.45))
                 .rounded(px(6.))
                 .px_3()
                 .py_2()
