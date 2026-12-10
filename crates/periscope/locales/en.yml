@@ -146,6 +146,11 @@ root:
   show_pr: Show PR pane
 settings:
   diff: Diff
+  knowledge: Knowledge profile
+  knowledge_enabled: Learn what I know from my questions
+  knowledge_hint: "After every 3 answered questions, Claude updates this profile, and first-pass reviews and answers use it to explain at your level. Edit it freely; it is saved as knowledge.md beside settings.json. It waits while automatic reviews are paused."
+  knowledge_updating: Updating the profile…
+  knowledge_failed: "The last profile update failed: %{reason}"
   hide_whitespace: Hide whitespace changes
   usage_limit: Pause automatic reviews at
   five_hour: 5-hour usage

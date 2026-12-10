@@ -189,9 +189,28 @@ fn settings_float_above_the_panes(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_knowledge_profile_is_turned_off_without_touching_it(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    cx.simulate_resize(size(px(1400.), px(2000.)));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.read(cx).store.save_knowledge("- Knows Rust").unwrap());
+    cx.update(|window, cx| root.update(cx, |r, cx| r.open_settings(window, cx)));
+    let open = bounds(cx, "settings-floating".into()).unwrap();
+    let toggle = bounds(cx, "knowledge-profile".into()).expect("knowledge toggle");
+    assert!(open.contains(&toggle.center()));
+    cx.simulate_click(toggle.center(), Modifiers::default());
+    let save = bounds(cx, "settings-save".into()).expect("save button");
+    cx.simulate_click(save.center(), Modifiers::default());
+    cx.run_until_parked();
+    let store = cx.update(|_, cx| state.read(cx).store.clone());
+    assert!(!store.load_settings().unwrap().knowledge_profile);
+    assert_eq!(store.load_knowledge().unwrap(), "- Knows Rust");
+}
+
+#[gpui::test]
 fn models_are_picked_from_a_menu_and_saved(cx: &mut TestAppContext) {
     let (root, cx) = setup(cx);
-    cx.simulate_resize(size(px(1400.), px(1600.)));
+    cx.simulate_resize(size(px(1400.), px(2000.)));
     let state = cx.update(|_, cx| root.read(cx).state.clone());
     cx.update(|window, cx| root.update(cx, |r, cx| r.open_settings(window, cx)));
     let open = bounds(cx, "settings-floating".into()).unwrap();

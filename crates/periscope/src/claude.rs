@@ -4,8 +4,9 @@ use std::process::Command;
 use std::time::Duration;
 
 use periscope_core::agent::{
-    AgentError, AgentRunner, Answer, AskRequest, ReviewOutcome, ReviewRequest, claude_ask_args,
-    claude_review_args, parse_ask_result, parse_review_result,
+    AgentError, AgentRunner, Answer, AskRequest, ProfileRequest, ReviewOutcome, ReviewRequest,
+    claude_ask_args, claude_profile_args, claude_review_args, parse_ask_result,
+    parse_profile_result, parse_review_result,
 };
 
 use crate::process::{self, Output, ProcessError};
@@ -105,6 +106,17 @@ impl AgentRunner for ClaudeCodeRunner {
             req.log.as_deref(),
         )?;
         parse_or_exit(out, parse_ask_result)
+    }
+
+    fn profile(&self, req: &ProfileRequest) -> Result<String, AgentError> {
+        let out = self.run(
+            &claude_profile_args(req.model.as_deref()),
+            Some(&req.cwd),
+            req.prompt.clone().into_bytes(),
+            req.timeout,
+            req.log.as_deref(),
+        )?;
+        parse_or_exit(out, parse_profile_result)
     }
 }
 

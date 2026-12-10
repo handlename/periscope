@@ -8,6 +8,7 @@ pub mod diff;
 pub mod emoji;
 pub mod find;
 pub mod git_remote;
+pub mod knowledge;
 pub mod mermaid;
 pub mod note;
 pub mod poll;
