@@ -260,8 +260,11 @@ Tools are pinned in `mise.toml`.
 ```sh
 mise run ci       # fmt-check, clippy and tests (macOS)
 mise run ci-core  # fmt-check, clippy and tests of periscope-core only (any OS)
-mise run bundle   # dist/Periscope.app and dist/periscope-{version}-aarch64-apple-darwin.zip
+mise run bundle      # dist/Periscope.app and dist/periscope-{version}-aarch64-apple-darwin.zip
+mise run bundle-dev  # dist/Periscope Dev.app, a debug build for trying changes locally
 ```
+
+`Periscope Dev.app` is a debug build with the `dev-mcp` feature, named Periscope Dev with the bundle ID `me.handlena.periscope.dev`, so it sits beside an installed Periscope.app instead of replacing it. It reads and writes the same settings, records and Keychain token as the release app; macOS asks once whether it may read the token, since it is signed differently. Its MCP server (below) starts only when `PERISCOPE_DEV_MCP` is set, for example `open --env PERISCOPE_DEV_MCP=47800 "dist/Periscope Dev.app"`; opened from Finder it has none. The release build and `mise run bundle` are unchanged.
 
 GitHub Actions runs `ci-core` on Linux for pull requests, and the full `ci` on macOS only for pushes to `main` (or when started by hand), because macOS runners cost far more. Run `mise run ci` locally before pushing changes to `crates/periscope`. The release build runs on macOS only when tagpr tags a release.
 
