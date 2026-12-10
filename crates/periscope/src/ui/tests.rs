@@ -2918,3 +2918,31 @@ fn the_line_under_the_pointer_is_kept_moving_up(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(hovered(cx), None, "off the diff");
 }
+
+#[gpui::test]
+fn a_draft_shows_the_code_of_its_permalink(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let _file = server
+        .mock("GET", "/repos/acme/app/contents/src/x.go")
+        .match_query(mockito::Matcher::Any)
+        .with_body("package x\n\nfunc A() {}\n")
+        .create();
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    write_draft(
+        &root,
+        cx,
+        1,
+        "Like https://github.com/acme/app/blob/62ac2e6/src/x.go#L3",
+    );
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let id = cx.update(|_, cx| state.read(cx).drafts[&key(1)][0].id);
+    assert!(
+        bounds(cx, format!("permalink-draft-body-{id}-0")).is_some(),
+        "the code under the draft"
+    );
+}
