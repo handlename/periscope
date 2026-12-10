@@ -1,4 +1,3 @@
-use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -8,11 +7,10 @@ use gpui::{
     InteractiveElement, IntoElement, ParentElement, Render, SharedString,
     StatefulInteractiveElement, Styled, Subscription, Window, div, px,
 };
-use gpui::{Bounds, Pixels};
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::diff::{
-    Diff, DiffAnnotation, DiffDecoration, DiffLinePosition, DiffLineRange, DiffSide,
-    DiffSpanHighlight, DiffState,
+    Diff, DiffAnnotation, DiffDecoration, DiffGutterMarker, DiffLinePosition, DiffLineRange,
+    DiffSide, DiffSpanHighlight, DiffState,
 };
 use gpui_component::input::{
     Enter, Escape, IndentInline, InputEvent, InputState, MoveDown, MoveUp, Textarea, TextareaState,
@@ -21,7 +19,7 @@ use gpui_component::link::Link;
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::tab::{Tab, TabBar};
 use gpui_component::{ActiveTheme, Disableable, Icon, Selectable, Sizable, h_flex, v_flex};
-use periscope_core::diff::{DiffLine, Side};
+use periscope_core::diff::{DiffLine, LineKind, Side};
 use periscope_core::emoji::Completion;
 use periscope_core::find::DiffMatch;
 use periscope_core::note::PointTarget;
@@ -65,16 +63,11 @@ pub struct PrPane {
     scroll_to: Option<(PrKey, DiffLinePosition)>,
     /// The diff line last clicked, which opens in the editor.
     pub(crate) line: Option<(PrKey, DiffLinePosition)>,
-    /// The diff line under the pointer, with the pointer's height in the
-    /// diff when it came onto the line, where the open button is shown.
-    pub(crate) hovered: Option<(PrKey, DiffLinePosition, Pixels)>,
-    /// Whether the pointer is on the open button, which keeps it shown.
-    on_open_button: bool,
+    /// The diff line the pointer is on, or was last on while in the diff.
+    pub(crate) hovered: Option<(PrKey, DiffLinePosition)>,
     /// The lines under the pointer when the last drag in the diff started
     /// and ended, which a text selection gives no location for.
     pub(crate) dragged: Option<(PrKey, DiffLinePosition, Option<DiffLinePosition>)>,
-    /// Where the diff was last drawn, in the window.
-    diff_bounds: Rc<Cell<Bounds<Pixels>>>,
     /// The line a draft is being written on.
     pub editor: Option<DraftEditor>,
     pub review_form: Option<Entity<ReviewForm>>,
@@ -105,8 +98,8 @@ pub struct DraftEditor {
 }
 
 const EDITOR_ID: &str = "draft-editor";
-const INLINE_THREAD: &str = "inline-thread-";
 const LINE_EDITOR_ID: &str = "diff-open-line";
+const INLINE_THREAD: &str = "inline-thread-";
 
 fn side_of(side: DiffSide) -> Side {
     match side {
@@ -187,8 +180,6 @@ impl PrPane {
             line: None,
             hovered: None,
             dragged: None,
-            on_open_button: false,
-            diff_bounds: Rc::default(),
             editor: None,
             review_form: None,
             _form_subscription: None,
@@ -735,7 +726,60 @@ impl PrPane {
                 .with_background(if current { strong } else { soft })
             })
             .collect();
+        // Every line carries a button that opens it in the editor, shown
+        // while the pointer is on the line's row.
+        let open_markers: Vec<DiffGutterMarker> = match self.state.read(cx).bodies.get(&key) {
+            Some(PrBody::Loaded { files, .. }) => files
+                .iter()
+                .filter_map(|f| Some((f.filename.as_str(), f.patch.as_deref()?)))
+                .flat_map(|(path, patch)| {
+                    periscope_core::diff::parse_patch(patch)
+                        .into_iter()
+                        .flat_map(|h| h.lines)
+                        .map(move |l| match (l.kind, l.old_line, l.new_line) {
+                            (LineKind::Removed, Some(old), _) => (path, DiffSide::Original, old),
+                            (_, _, new) => (path, DiffSide::Modified, new.unwrap_or(0)),
+                        })
+                })
+                .map(|(path, side, line)| {
+                    DiffGutterMarker::new(
+                        SharedString::from(format!("{LINE_EDITOR_ID}-{side:?}-{line}-{path}")),
+                        DiffLinePosition::new(path.to_string(), side, line as usize),
+                    )
+                    .with_label(t!("diff.open_line").to_string())
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let open_pane = pane.clone();
+        let open_key = key.clone();
         Diff::new(diff)
+            .gutter_markers(open_markers)
+            .render_gutter_marker(move |marker, _, _| {
+                let at = marker.position().clone();
+                let (pane, key) = (open_pane.clone(), open_key.clone());
+                let ElementId::Name(id) = marker.id().clone() else {
+                    unreachable!("markers are named")
+                };
+                div()
+                    .debug_selector(move || id.to_string())
+                    .opacity(0.)
+                    .group_hover("diff-line", |s| s.opacity(1.))
+                    .child(
+                        Button::new(marker.id().clone())
+                            .ghost()
+                            .xsmall()
+                            .icon(Icon::new(IconName::ExternalLink))
+                            .tooltip(marker.label().clone())
+                            .on_click(move |_, _, cx| {
+                                pane.update(cx, |this, cx| {
+                                    this.line = Some((key.clone(), at.clone()));
+                                    this.hovered = None;
+                                    this.open_line(cx);
+                                })
+                            }),
+                    )
+            })
             .span_highlights(found)
             .annotations(annotations)
             .decorations(decorations)
@@ -810,50 +854,16 @@ impl PrPane {
                     cx.notify();
                 });
             })
-            .on_line_hover(move |position, window, cx| {
-                let y = window.mouse_position().y;
-                on_hover.update(cx, |this, cx| {
-                    match position {
-                        Some(at) => {
-                            let top = y - this.diff_bounds.get().top();
-                            this.hovered = Some((hover_key.clone(), at.clone(), top));
-                        }
-                        None if !this.on_open_button => this.hovered = None,
-                        None => return,
-                    }
-                    cx.notify();
-                });
+            // Leaving one row and coming onto the next are heard in either
+            // order, so only leaving the diff forgets the line.
+            .on_line_hover(move |position, _, cx| {
+                if let Some(at) = position {
+                    on_hover.update(cx, |this, cx| {
+                        this.hovered = Some((hover_key.clone(), at.clone()));
+                        cx.notify();
+                    });
+                }
             })
-    }
-
-    /// The button at the right edge of the diff, by the line under the
-    /// pointer, that opens that line in the editor.
-    fn open_button(&self, key: &PrKey, cx: &Context<Self>) -> Option<AnyElement> {
-        let (_, _, y) = self.hovered.as_ref().filter(|(k, _, _)| k == key)?;
-        Some(
-            div()
-                .id(LINE_EDITOR_ID)
-                .debug_selector(|| LINE_EDITOR_ID.into())
-                .absolute()
-                .right(px(16.))
-                .top(*y - px(11.))
-                .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                    this.on_open_button = *hovered;
-                    if !hovered {
-                        this.hovered = None;
-                    }
-                    cx.notify();
-                }))
-                .child(
-                    Button::new("diff-open-line-button")
-                        .outline()
-                        .xsmall()
-                        .icon(Icon::new(IconName::ExternalLink))
-                        .tooltip(t!("diff.open_line").to_string())
-                        .on_click(cx.listener(|this, _, _, cx| this.open_line(cx))),
-                )
-                .into_any_element(),
-        )
     }
 
     /// Opens the diff line under the pointer in the editor, or else the one
@@ -862,7 +872,7 @@ impl PrPane {
         let hovered = self
             .hovered
             .as_ref()
-            .map(|(key, at, _)| (key.clone(), at.clone()));
+            .map(|(key, at)| (key.clone(), at.clone()));
         let Some((key, at)) = hovered.or_else(|| self.line.clone()) else {
             return;
         };
@@ -1424,12 +1434,18 @@ impl Render for PrPane {
                             this.dragged = this
                                 .hovered
                                 .as_ref()
-                                .map(|(k, at, _)| (k.clone(), at.clone(), None));
+                                .map(|(k, at)| (k.clone(), at.clone(), None));
                         }))
                         .capture_any_mouse_up(cx.listener(|this, _, _, _| {
-                            let end = this.hovered.as_ref().map(|(_, at, _)| at.clone());
+                            let end = this.hovered.as_ref().map(|(_, at)| at.clone());
                             if let Some((_, _, to)) = &mut this.dragged {
                                 *to = end;
+                            }
+                        }))
+                        .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                            if !hovered {
+                                this.hovered = None;
+                                cx.notify();
                             }
                         }))
                         .debug_selector(|| "pr-diff".into())
@@ -1451,15 +1467,6 @@ impl Render for PrPane {
                             p,
                             mono,
                         ))
-                        .child({
-                            let bounds = self.diff_bounds.clone();
-                            gpui::canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {})
-                                .absolute()
-                                .top_0()
-                                .left_0()
-                                .size_full()
-                        })
-                        .children(self.open_button(&key, cx))
                         .into_any_element()
                 }
             },
