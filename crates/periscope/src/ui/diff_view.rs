@@ -1,11 +1,14 @@
+use std::collections::{BTreeMap, HashSet};
+use std::rc::Rc;
+
 use gpui::prelude::FluentBuilder;
 use gpui::{
     App, AppContext, Entity, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, div, px,
+    StatefulInteractiveElement, Styled, Window, div, px,
 };
 use gpui_component::diff::{Diff, DiffFile, DiffState};
 use gpui_component::scroll::ScrollableElement;
-use gpui_component::{h_flex, v_flex};
+use gpui_component::{Icon, IconName, Sizable, h_flex, v_flex};
 use periscope_core::prompt::FileChange;
 use rust_i18n::t;
 
@@ -45,15 +48,91 @@ pub fn new_state(files: &[FileChange], cx: &mut App) -> Entity<DiffState> {
     cx.new(|cx| DiffState::new(parsed, cx))
 }
 
-/// The diff with a file list on the right; clicking a file scrolls to it.
+/// A line of the file list: a folder, named by the folders it stands for
+/// when they hold one folder each, or a file, by its index in the PR's files.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Row {
+    Dir {
+        path: String,
+        name: String,
+        depth: usize,
+        open: bool,
+    },
+    File {
+        ix: usize,
+        name: String,
+        depth: usize,
+    },
+}
+
+#[derive(Default)]
+struct Node<'a> {
+    dirs: BTreeMap<&'a str, Node<'a>>,
+    files: Vec<(usize, &'a str)>,
+}
+
+/// `paths` as a tree, folders first, without the insides of `collapsed`
+/// folders.
+pub fn rows(paths: &[&str], collapsed: &HashSet<String>) -> Vec<Row> {
+    let mut root = Node::default();
+    for (ix, path) in paths.iter().enumerate() {
+        let mut parts: Vec<&str> = path.split('/').collect();
+        let name = parts.pop().unwrap_or_default();
+        let mut node = &mut root;
+        for part in parts {
+            node = node.dirs.entry(part).or_default();
+        }
+        node.files.push((ix, name));
+    }
+    let mut out = Vec::new();
+    walk(&root, "", 0, collapsed, &mut out);
+    out
+}
+
+fn walk(node: &Node, prefix: &str, depth: usize, collapsed: &HashSet<String>, out: &mut Vec<Row>) {
+    for (name, mut dir) in &node.dirs {
+        let mut name = name.to_string();
+        while dir.files.is_empty() && dir.dirs.len() == 1 {
+            let (child, only) = dir.dirs.iter().next().unwrap();
+            name = format!("{name}/{child}");
+            dir = only;
+        }
+        let path = format!("{prefix}{name}");
+        let open = !collapsed.contains(&path);
+        out.push(Row::Dir {
+            path: path.clone(),
+            name,
+            depth,
+            open,
+        });
+        if open {
+            walk(dir, &format!("{path}/"), depth + 1, collapsed, out);
+        }
+    }
+    let mut files = node.files.clone();
+    files.sort_by_key(|(_, name)| *name);
+    out.extend(files.into_iter().map(|(ix, name)| Row::File {
+        ix,
+        name: name.to_string(),
+        depth,
+    }));
+}
+
+/// The diff with the file tree on the right; clicking a file scrolls to it,
+/// clicking a folder folds it. `collapsed` holds the folded folders; `None`
+/// hides the file tree.
 pub fn render(
     diff: Diff,
     state: &Entity<DiffState>,
     files: &[FileChange],
-    show_files: bool,
+    collapsed: Option<&HashSet<String>>,
+    on_toggle: impl Fn(&SharedString, &mut Window, &mut App) + 'static,
     p: &Palette,
     mono: SharedString,
 ) -> impl IntoElement {
+    let on_toggle = Rc::new(on_toggle);
+    let paths: Vec<&str> = files.iter().map(|f| f.filename.as_str()).collect();
+    let indent = |depth: usize| px(8. + 12. * depth as f32);
     let list = v_flex()
         .id("diff-files")
         .w(px(230.))
@@ -65,47 +144,91 @@ pub fn render(
         .overflow_y_scrollbar()
         .text_size(px(11.))
         .font_family(mono)
-        .children(files.iter().map(|f| {
-            let path = f.filename.clone();
-            let state = state.clone();
-            let has_patch = f.patch.is_some();
-            div()
-                .id(SharedString::from(format!("file-{}", f.filename)))
-                .px_2()
-                .py_1()
-                .cursor_pointer()
-                .hover(|d| d.bg(c(p.surface)))
-                .on_click(move |_, _, cx| {
-                    state.update(cx, |s, cx| s.scroll_to_file(&path, cx));
-                })
-                .child(
-                    div()
-                        .text_color(c(p.fg))
-                        .truncate()
-                        .child(f.filename.clone()),
-                )
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .child(div().text_color(c(p.ok)).child(format!("+{}", f.additions)))
-                        .child(
-                            div()
-                                .text_color(c(p.severity[0].0))
-                                .child(format!("−{}", f.deletions)),
-                        )
-                        .when(!has_patch, |d| {
-                            d.child(
-                                div()
-                                    .text_color(c(p.muted))
-                                    .child(t!("diff.no_patch").to_string()),
+        .children(
+            rows(&paths, collapsed.unwrap_or(&HashSet::new()))
+                .into_iter()
+                .map(|row| match row {
+                    Row::Dir {
+                        path,
+                        name,
+                        depth,
+                        open,
+                    } => {
+                        let path = SharedString::from(path);
+                        let on_toggle = on_toggle.clone();
+                        h_flex()
+                            .id(SharedString::from(format!("dir-{path}")))
+                            .debug_selector({
+                                let path = path.clone();
+                                move || format!("dir-{path}")
+                            })
+                            .gap_1()
+                            .pl(indent(depth))
+                            .pr_2()
+                            .py_1()
+                            .cursor_pointer()
+                            .text_color(c(p.muted))
+                            .hover(|d| d.bg(c(p.surface)))
+                            .on_click(move |_, window, cx| on_toggle(&path, window, cx))
+                            .child(
+                                Icon::new(if open {
+                                    IconName::ChevronDown
+                                } else {
+                                    IconName::ChevronRight
+                                })
+                                .xsmall(),
                             )
-                        }),
-                )
-        }));
+                            .child(div().truncate().child(name))
+                            .into_any_element()
+                    }
+                    Row::File { ix, name, depth } => {
+                        let f = &files[ix];
+                        let path = f.filename.clone();
+                        let state = state.clone();
+                        div()
+                            .id(SharedString::from(format!("file-{}", f.filename)))
+                            .debug_selector(move || format!("file-{path}"))
+                            .pl(indent(depth) + px(16.))
+                            .pr_2()
+                            .py_1()
+                            .cursor_pointer()
+                            .hover(|d| d.bg(c(p.surface)))
+                            .on_click({
+                                let path = f.filename.clone();
+                                move |_, _, cx| {
+                                    state.update(cx, |s, cx| s.scroll_to_file(&path, cx))
+                                }
+                            })
+                            .child(div().text_color(c(p.fg)).truncate().child(name))
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .text_color(c(p.ok))
+                                            .child(format!("+{}", f.additions)),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_color(c(p.severity[0].0))
+                                            .child(format!("−{}", f.deletions)),
+                                    )
+                                    .when(f.patch.is_none(), |d| {
+                                        d.child(
+                                            div()
+                                                .text_color(c(p.muted))
+                                                .child(t!("diff.no_patch").to_string()),
+                                        )
+                                    }),
+                            )
+                            .into_any_element()
+                    }
+                }),
+        );
     h_flex()
         .size_full()
         .child(div().flex_1().min_w_0().h_full().child(diff.size_full()))
-        .when(show_files, |d| d.child(list))
+        .when(collapsed.is_some(), |d| d.child(list))
 }
 
 #[cfg(test)]
@@ -129,5 +252,46 @@ mod tests {
         let parsed = DiffFile::parse(&patch).unwrap();
         let paths: Vec<_> = parsed.iter().map(|f| f.path().to_string()).collect();
         assert_eq!(paths, ["a.rs", "new.rs"]);
+    }
+
+    #[test]
+    fn files_become_a_tree_with_lone_folders_joined() {
+        let paths = [
+            "src/ui/a.rs",
+            "README.md",
+            "src/ui/b.rs",
+            "src/lib.rs",
+            "docs/x/y/z.md",
+        ];
+        let short = |rows: Vec<Row>| {
+            rows.into_iter()
+                .map(|r| match r {
+                    Row::Dir {
+                        name, depth, open, ..
+                    } => {
+                        format!("{depth}{}{name}/", if open { "" } else { "+" })
+                    }
+                    Row::File { ix, name, depth } => format!("{depth}{name}#{ix}"),
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            short(rows(&paths, &HashSet::new())),
+            [
+                "0docs/x/y/",
+                "1z.md#4",
+                "0src/",
+                "1ui/",
+                "2a.rs#0",
+                "2b.rs#2",
+                "1lib.rs#3",
+                "0README.md#1"
+            ]
+        );
+        let collapsed = HashSet::from(["src/ui".to_string(), "docs/x/y".to_string()]);
+        assert_eq!(
+            short(rows(&paths, &collapsed)),
+            ["0+docs/x/y/", "0src/", "1+ui/", "1lib.rs#3", "0README.md#1"]
+        );
     }
 }

@@ -49,6 +49,8 @@ pub struct PrPane {
     state: Entity<AppState>,
     pub tab: PrTab,
     show_files: bool,
+    /// Folders folded shut in the diff's file tree.
+    pub(crate) collapsed_dirs: HashSet<String>,
     diffs: HashMap<PrKey, Entity<DiffState>>,
     /// The `AppState::refreshes` count each diff was built at.
     diff_refreshes: HashMap<PrKey, u64>,
@@ -160,6 +162,7 @@ impl PrPane {
             state,
             tab: PrTab::Description,
             show_files: true,
+            collapsed_dirs: HashSet::new(),
             diffs: HashMap::new(),
             diff_refreshes: HashMap::new(),
             highlight: None,
@@ -1364,7 +1367,13 @@ impl Render for PrPane {
                             self.diff_element(&diff, &key, cx),
                             &diff,
                             &files,
-                            self.show_files,
+                            self.show_files.then_some(&self.collapsed_dirs),
+                            cx.listener(|this, path: &SharedString, _, cx| {
+                                if !this.collapsed_dirs.remove(path.as_ref()) {
+                                    this.collapsed_dirs.insert(path.to_string());
+                                }
+                                cx.notify();
+                            }),
                             p,
                             mono,
                         ))

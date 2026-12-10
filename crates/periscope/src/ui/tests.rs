@@ -2477,3 +2477,30 @@ fn a_thread_in_the_diff_is_replied_to(cx: &mut TestAppContext) {
     reply.assert();
     assert!(bounds(cx, "reply-box".into()).is_none());
 }
+
+#[gpui::test]
+fn the_diff_files_are_a_folding_tree(cx: &mut TestAppContext) {
+    let mut s = state();
+    if let Some(PrBody::Loaded { files, .. }) = s.bodies.get_mut(&key(1)) {
+        let mut f = files[0].clone();
+        f.filename = "src/ui/a.rs".into();
+        files.push(f);
+    }
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    cx.update(|_, cx| pane.update(cx, |p, _| p.tab = PrTab::Diff));
+    cx.run_until_parked();
+    assert!(bounds(cx, "dir-src".into()).is_some());
+    let ui = bounds(cx, "dir-src/ui".into()).unwrap();
+    assert!(bounds(cx, "file-src/ui/a.rs".into()).is_some());
+    cx.simulate_click(ui.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(bounds(cx, "file-src/ui/a.rs".into()).is_none(), "folded");
+    assert!(bounds(cx, "file-src/lib.rs".into()).is_some());
+    let ui = bounds(cx, "dir-src/ui".into()).unwrap();
+    cx.simulate_click(ui.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(bounds(cx, "file-src/ui/a.rs".into()).is_some(), "unfolded");
+}
