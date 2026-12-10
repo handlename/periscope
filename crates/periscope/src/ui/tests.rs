@@ -2301,6 +2301,73 @@ fn a_thread_in_the_comments_tab_jumps_to_its_lines(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn lines_dragged_in_the_diff_are_quoted_into_the_question(cx: &mut TestAppContext) {
+    use gpui::MouseButton;
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    let question = cx.update(|_, cx| {
+        root.read(cx)
+            .agents
+            .read(cx)
+            .question
+            .read(cx)
+            .input
+            .clone()
+    });
+    // Find the rows of the diff's lines, then drag across them in the new
+    // side's code.
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    let diff = bounds(cx, "pr-diff".into()).unwrap();
+    let x = diff.center().x;
+    let mut rows = Vec::new();
+    let mut y = diff.top();
+    while y < diff.bottom() {
+        cx.simulate_mouse_move(point(x, y), None, Modifiers::default());
+        cx.run_until_parked();
+        let on = cx.update(|_, cx| pane.read(cx).hovered.clone());
+        if let Some((_, at, _)) = on
+            && rows.last().is_none_or(|(l, _)| *l != at.line())
+        {
+            rows.push((at.line(), y + px(4.)));
+        }
+        y += px(2.);
+    }
+    // A press and release on the line note where a text selection would be
+    // dragged; the test platform makes no text selection itself.
+    let at = point(diff.center().x, rows[0].1);
+    cx.simulate_mouse_move(at, None, Modifiers::default());
+    cx.run_until_parked();
+    assert!(
+        cx.update(|_, cx| pane.read(cx).hovered.is_some()),
+        "on the line"
+    );
+    cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+    cx.run_until_parked();
+    let dragged = cx.update(|_, cx| pane.read(cx).dragged.clone());
+    let line = DiffLinePosition::new("src/lib.rs", DiffSide::Original, 1);
+    assert_eq!(dragged, Some((key(1), line.clone(), Some(line))));
+
+    cx.update(|_, cx| {
+        let diff = pane.read(cx).diffs_for_test(&key(1)).unwrap();
+        diff.update(cx, |d, cx| {
+            d.set_selected_lines(
+                Some(DiffLineRange::new("src/lib.rs", DiffSide::Modified, 1, 1)),
+                cx,
+            )
+        })
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("cmd->");
+    cx.run_until_parked();
+    let value = cx.update(|_, cx| question.read(cx).value().to_string());
+    assert_eq!(value, "`src/lib.rs:1`:\n\n```\nnew\n```\n\n");
+}
+
+#[gpui::test]
 fn the_pr_list_is_grouped_as_chosen(cx: &mut TestAppContext) {
     let mut s = state();
     s.prs[0].created_at = "2026-12-03T00:00:00Z".into();
