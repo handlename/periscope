@@ -7,6 +7,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, div, px,
 };
 use gpui_component::diff::{Diff, DiffFile, DiffState};
+use gpui_component::input::{Escape, Input, InputState};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{Icon, IconName, Sizable, h_flex, v_flex};
 use periscope_core::prompt::FileChange;
@@ -71,11 +72,17 @@ struct Node<'a> {
     files: Vec<(usize, &'a str)>,
 }
 
-/// `paths` as a tree, folders first, without the insides of `collapsed`
-/// folders.
-pub fn rows(paths: &[&str], collapsed: &HashSet<String>) -> Vec<Row> {
+/// The `paths` containing `filter`, case ignored, as a tree, folders first.
+/// Without a filter the insides of `collapsed` folders are left out.
+pub fn rows(paths: &[&str], collapsed: &HashSet<String>, filter: &str) -> Vec<Row> {
+    let filter = filter.trim().to_lowercase();
+    let none = HashSet::new();
+    let collapsed = if filter.is_empty() { collapsed } else { &none };
     let mut root = Node::default();
     for (ix, path) in paths.iter().enumerate() {
+        if !path.to_lowercase().contains(&filter) {
+            continue;
+        }
         let mut parts: Vec<&str> = path.split('/').collect();
         let name = parts.pop().unwrap_or_default();
         let mut node = &mut root;
@@ -120,12 +127,16 @@ fn walk(node: &Node, prefix: &str, depth: usize, collapsed: &HashSet<String>, ou
 
 /// The diff with the file tree on the right; clicking a file scrolls to it,
 /// clicking a folder folds it. `collapsed` holds the folded folders; `None`
-/// hides the file tree.
+/// hides the file tree. `filter` is the input narrowing it to the paths
+/// containing its text.
+#[allow(clippy::too_many_arguments)]
 pub fn render(
     diff: Diff,
     state: &Entity<DiffState>,
     files: &[FileChange],
     collapsed: Option<&HashSet<String>>,
+    filter: &Entity<InputState>,
+    filter_text: &str,
     on_toggle: impl Fn(&SharedString, &mut Window, &mut App) + 'static,
     p: &Palette,
     mono: SharedString,
@@ -144,8 +155,20 @@ pub fn render(
         .overflow_y_scrollbar()
         .text_size(px(11.))
         .font_family(mono)
+        .child(
+            div()
+                .debug_selector(|| "diff-files-filter".into())
+                .p_1()
+                .on_action({
+                    let filter = filter.clone();
+                    move |_: &Escape, window, cx| {
+                        filter.update(cx, |f, cx| f.set_value("", window, cx))
+                    }
+                })
+                .child(Input::new(filter).xsmall().cleanable(true)),
+        )
         .children(
-            rows(&paths, collapsed.unwrap_or(&HashSet::new()))
+            rows(&paths, collapsed.unwrap_or(&HashSet::new()), filter_text)
                 .into_iter()
                 .map(|row| match row {
                     Row::Dir {
@@ -276,7 +299,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(
-            short(rows(&paths, &HashSet::new())),
+            short(rows(&paths, &HashSet::new(), "")),
             [
                 "0docs/x/y/",
                 "1z.md#4",
@@ -290,8 +313,13 @@ mod tests {
         );
         let collapsed = HashSet::from(["src/ui".to_string(), "docs/x/y".to_string()]);
         assert_eq!(
-            short(rows(&paths, &collapsed)),
+            short(rows(&paths, &collapsed, "")),
             ["0+docs/x/y/", "0src/", "1+ui/", "1lib.rs#3", "0README.md#1"]
+        );
+        assert_eq!(
+            short(rows(&paths, &collapsed, " UI/B")),
+            ["0src/ui/", "1b.rs#2"],
+            "a filter shows folded matches"
         );
     }
 }

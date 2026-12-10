@@ -2504,3 +2504,32 @@ fn the_diff_files_are_a_folding_tree(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(bounds(cx, "file-src/ui/a.rs".into()).is_some(), "unfolded");
 }
+
+#[gpui::test]
+fn the_diff_files_are_filtered_by_name(cx: &mut TestAppContext) {
+    let mut s = state();
+    if let Some(PrBody::Loaded { files, .. }) = s.bodies.get_mut(&key(1)) {
+        let mut f = files[0].clone();
+        f.filename = "src/ui/a.rs".into();
+        files.push(f);
+    }
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    cx.update(|_, cx| pane.update(cx, |p, _| p.tab = PrTab::Diff));
+    cx.run_until_parked();
+    let filter = bounds(cx, "diff-files-filter".into()).unwrap();
+    cx.simulate_click(filter.center(), Modifiers::default());
+    cx.simulate_input("A.RS");
+    cx.run_until_parked();
+    assert!(bounds(cx, "file-src/lib.rs".into()).is_none());
+    assert!(bounds(cx, "file-src/ui/a.rs".into()).is_some());
+    assert!(
+        bounds(cx, "dir-src/ui".into()).is_some(),
+        "its folder stays"
+    );
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(bounds(cx, "file-src/lib.rs".into()).is_some(), "cleared");
+}

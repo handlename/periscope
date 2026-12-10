@@ -15,7 +15,7 @@ use gpui_component::diff::{
     DiffSpanHighlight, DiffState,
 };
 use gpui_component::input::{
-    Enter, Escape, IndentInline, InputEvent, MoveDown, MoveUp, Textarea, TextareaState,
+    Enter, Escape, IndentInline, InputEvent, InputState, MoveDown, MoveUp, Textarea, TextareaState,
 };
 use gpui_component::link::Link;
 use gpui_component::scroll::ScrollableElement;
@@ -51,6 +51,8 @@ pub struct PrPane {
     show_files: bool,
     /// Folders folded shut in the diff's file tree.
     pub(crate) collapsed_dirs: HashSet<String>,
+    /// Narrows the diff's file tree to the paths containing its text.
+    pub(crate) files_filter: Entity<InputState>,
     diffs: HashMap<PrKey, Entity<DiffState>>,
     /// The `AppState::refreshes` count each diff was built at.
     diff_refreshes: HashMap<PrKey, u64>,
@@ -140,7 +142,14 @@ impl PrPane {
     pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let threads = cx.new(|cx| ThreadsView::new(state.clone(), window, cx));
         let find = FindBar::new(find::Pane::Pr, window, cx);
+        let files_filter = cx
+            .new(|cx| InputState::new(window, cx).placeholder(t!("diff.filter_files").to_string()));
         let subscriptions = vec![
+            cx.subscribe(&files_filter, |_, _, e: &InputEvent, cx| {
+                if matches!(e, InputEvent::Change) {
+                    cx.notify()
+                }
+            }),
             find::subscribe(&find.input, window, cx),
             cx.subscribe(&threads, |this, _, e: &JumpToThread, cx| {
                 this.jump_to_thread(e.0, cx)
@@ -163,6 +172,7 @@ impl PrPane {
             tab: PrTab::Description,
             show_files: true,
             collapsed_dirs: HashSet::new(),
+            files_filter,
             diffs: HashMap::new(),
             diff_refreshes: HashMap::new(),
             highlight: None,
@@ -1368,6 +1378,8 @@ impl Render for PrPane {
                             &diff,
                             &files,
                             self.show_files.then_some(&self.collapsed_dirs),
+                            &self.files_filter,
+                            &self.files_filter.read(cx).value(),
                             cx.listener(|this, path: &SharedString, _, cx| {
                                 if !this.collapsed_dirs.remove(path.as_ref()) {
                                     this.collapsed_dirs.insert(path.to_string());
