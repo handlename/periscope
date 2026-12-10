@@ -39,8 +39,19 @@ pub fn to_git_patch(files: &[FileChange]) -> String {
     out
 }
 
-/// Files are parsed one by one so a patch the parser rejects drops only that file.
-pub fn new_state(files: &[FileChange], cx: &mut App) -> Entity<DiffState> {
+/// Files are parsed one by one so a patch the parser rejects drops only that
+/// file. With `hide_whitespace` changes of whitespace alone are left out.
+pub fn new_state(files: &[FileChange], hide_whitespace: bool, cx: &mut App) -> Entity<DiffState> {
+    let files: Vec<FileChange> = files
+        .iter()
+        .cloned()
+        .map(|mut f| {
+            if hide_whitespace {
+                f.patch = f.patch.map(|p| periscope_core::diff::ignore_whitespace(&p));
+            }
+            f
+        })
+        .collect();
     let parsed: Vec<DiffFile> = files
         .iter()
         .filter_map(|f| DiffFile::parse(&to_git_patch(std::slice::from_ref(f))).ok())

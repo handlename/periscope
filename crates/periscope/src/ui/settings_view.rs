@@ -5,6 +5,7 @@ use gpui::{
     PathPromptOptions, Render, SharedString, Styled, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::checkbox::Checkbox;
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_component::scroll::ScrollableElement;
@@ -40,6 +41,7 @@ pub struct SettingsView {
     repos: Vec<RepoRow>,
     next_row: u64,
     locale: Locale,
+    hide_whitespace: bool,
     message: Option<(bool, String)>,
     _subscriptions: Vec<Subscription>,
 }
@@ -129,6 +131,7 @@ impl SettingsView {
             repos: Vec::new(),
             next_row: 0,
             locale: settings.locale,
+            hide_whitespace: settings.hide_whitespace,
             message: None,
             _subscriptions: vec![round],
         };
@@ -230,6 +233,7 @@ impl SettingsView {
             })
             .collect();
         settings.locale = self.locale;
+        settings.hide_whitespace = self.hide_whitespace;
 
         let pat = self.pat.read(cx).value().trim().to_string();
         if !pat.is_empty() {
@@ -462,6 +466,18 @@ impl Render for SettingsView {
                                     .text_color(c(p.muted))
                                     .child(t!("settings.usage_limit_hint").to_string()),
                             ),
+                    ))
+                    .child(field(
+                        t!("settings.diff").into(),
+                        div().debug_selector(|| "hide-whitespace".into()).child(
+                            Checkbox::new("hide-whitespace")
+                                .checked(self.hide_whitespace)
+                                .label(t!("settings.hide_whitespace").to_string())
+                                .on_click(cx.listener(|this, on: &bool, _, cx| {
+                                    this.hide_whitespace = *on;
+                                    cx.notify();
+                                })),
+                        ),
                     ))
                     .child(field(
                         t!("settings.editor").into(),

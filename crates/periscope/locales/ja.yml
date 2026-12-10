@@ -145,6 +145,8 @@ root:
   hide_pr: PR ペインを隠す
   show_pr: PR ペインを表示
 settings:
+  diff: 差分
+  hide_whitespace: 空白の変更を隠す
   usage_limit: 自動レビューを止める利用率
   five_hour: 5 時間枠
   seven_day: 週間枠
@@ -269,6 +271,7 @@ cmd:
   diff: "PR ペイン: 差分を表示"
   comments: "PR ペイン: コメントを表示"
   toggle_files: "PR ペイン: ファイル一覧の表示を切り替え"
+  toggle_whitespace: "PR ペイン: 差分の空白の変更の表示を切り替え"
   prev_step: "ノート: 図解の前のステップ"
   next_step: "ノート: 図解の次のステップ"
   toggle_pr: "表示: PR ペインの表示を切り替え"

@@ -114,6 +114,10 @@ pub fn commands() -> Vec<(String, Box<dyn Action>)> {
         (t!("cmd.diff").into(), Box::new(ShowDiff)),
         (t!("cmd.comments").into(), Box::new(ShowComments)),
         (t!("cmd.toggle_files").into(), Box::new(ToggleFileTree)),
+        (
+            t!("cmd.toggle_whitespace").into(),
+            Box::new(ToggleHideWhitespace),
+        ),
         (t!("cmd.prev_step").into(), Box::new(PrevStep)),
         (t!("cmd.next_step").into(), Box::new(NextStep)),
         (t!("cmd.toggle_pr").into(), Box::new(ToggleRightPane)),

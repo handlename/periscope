@@ -2730,3 +2730,38 @@ fn a_code_location_in_an_answer_opens_the_diff(cx: &mut TestAppContext) {
     assert_eq!(range.path().as_ref(), "src/lib.rs");
     assert_eq!((range.start(), range.end()), (1, 1));
 }
+
+#[gpui::test]
+fn whitespace_changes_can_be_hidden(cx: &mut TestAppContext) {
+    use crate::ui::root::ToggleHideWhitespace;
+    let mut s = state();
+    if let Some(PrBody::Loaded { files, .. }) = s.bodies.get_mut(&key(1)) {
+        let mut f = files[0].clone();
+        f.filename = "src/ws.rs".into();
+        f.patch = Some("@@ -1 +1 @@\n-a  b\n+a b".into());
+        files.push(f);
+    }
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    let shown = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            pane.read(cx)
+                .diffs_for_test(&key(1))
+                .unwrap()
+                .read(cx)
+                .has_line(&DiffLinePosition::new("src/ws.rs", DiffSide::Modified, 1))
+        })
+    };
+    assert!(shown(cx));
+    cx.dispatch_action(ToggleHideWhitespace);
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| state.read(cx).settings.hide_whitespace));
+    assert!(!shown(cx), "a whitespace-only change is gone");
+    cx.dispatch_action(ToggleHideWhitespace);
+    cx.run_until_parked();
+    assert!(shown(cx));
+}

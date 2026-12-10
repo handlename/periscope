@@ -40,6 +40,8 @@ pub struct Settings {
     pub ask_model: Option<String>,
     /// How the PR list is grouped.
     pub pr_grouping: PrGrouping,
+    /// Whether the Diff tab leaves out changes of whitespace alone.
+    pub hide_whitespace: bool,
 }
 
 impl Default for Settings {
@@ -58,6 +60,7 @@ impl Default for Settings {
             review_model: None,
             ask_model: None,
             pr_grouping: PrGrouping::Topic,
+            hide_whitespace: false,
         }
     }
 }

@@ -67,6 +67,7 @@ Open **Settings** (⌘,) and fill in:
 - **Models**: the model for first-pass reviews and the model for questions, each passed to `claude --model`. Pick an alias (`opus`, `sonnet`, `haiku`) or a model ID (`claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`) from the menu, or type another model ID. Leave a field blank to use Claude Code's default. A value with spaces or one that starts with `-` is refused, so it can never be read as a flag. The agent conversations pane shows the model each session started with.
 - **Repositories and clone paths**: **Add repository…** asks for the folder of a local clone and takes `owner/repo` from its git remote on github.com (`origin` first). PRs from a repository without a clone path are listed as "Clone path not set" and are not reviewed; **Set clone path…** on such a PR asks for the clone in Finder.
 - **Language**: English or Japanese. Review notes and answers are written in this language.
+- **Diff**: **Hide whitespace changes** leaves changes of whitespace alone out of the Diff tab, as `git diff -w` does: a line whose only change is whitespace shows as unchanged, with its new text. **PR pane: Show or hide whitespace changes in the diff** in the command palette switches it too.
 - **Editor command**: what **Open in editor** (⌘O) in the PR pane runs on the PR's worktree, with the worktree's path added as the last argument (default `code`). The command is split at spaces, with double quotes keeping a word together, and run without a shell, for example `cursor`, `zed`, `open -a Xcode` or `open -a "Visual Studio Code"`. It is looked up in the same `PATH` as `claude` and `git`. A PR has a worktree once its first-pass review has run.
 
   Point at a line in the Diff tab and click the button that appears at the right edge beside it to open that file of the worktree at that line. **Diff: Open the line in the editor** in the command palette opens the line under the pointer, or else the line last clicked. A removed line opens at the nearest line of the new file. The line is passed as each editor reads it: `--goto file:line` for VS Code, Cursor, Windsurf and VSCodium, `file:line` for Zed, Sublime Text and Helix, `+line file` for Vim and Emacs, `--line line file` for JetBrains IDEs, and the file alone for anything else. To pass it another way, put `{file}`, `{line}` and `{worktree}` in the command, for example `myeditor --open {file} --line {line}`; then nothing else is added.
@@ -153,6 +154,7 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.view.togglePrPane` | Show or hide the PR pane | `cmd-\` |  |
 | `periscope.view.toggleAgentPane` | Show or hide the agent conversations pane | `alt-cmd-\` |  |
 | `periscope.view.toggleFileTree` | Show or hide the file list |  |  |
+| `periscope.view.toggleHideWhitespace` | Show or hide whitespace changes in the diff |  |  |
 | `periscope.app.hide` | Hide periscope | `cmd-h` |  |
 | `periscope.app.hideOthers` | Hide the other apps | `alt-cmd-h` |  |
 | `periscope.app.showAll` | Show all apps |  |  |
@@ -183,6 +185,7 @@ The action names used before command IDs still work in keymap.json but are depre
 | `periscope::ToggleRightPane` | `periscope.view.togglePrPane` |
 | `periscope::ToggleAgentPane` | `periscope.view.toggleAgentPane` |
 | `periscope::ToggleFileTree` | `periscope.view.toggleFileTree` |
+| `periscope::ToggleHideWhitespace` | `periscope.view.toggleHideWhitespace` |
 | `periscope::Hide` | `periscope.app.hide` |
 | `periscope::HideOthers` | `periscope.app.hideOthers` |
 | `periscope::ShowAll` | `periscope.app.showAll` |
