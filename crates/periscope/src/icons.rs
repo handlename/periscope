@@ -20,6 +20,7 @@ gpui_kit_assets::icon_assets!(
         FileDiff,
         Layers,
         MessageSquare,
+        MessageSquarePlus,
         PartyPopper,
         Pencil,
         Rocket,

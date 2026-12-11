@@ -45,17 +45,18 @@ pub enum ReviewEvent {
 }
 
 /// A comment on a diff line, or on the lines from `start_line` to `line`,
-/// sent with a review submission.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// or, with `on_file`, on the whole file, sent with a review submission.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DraftComment {
     pub path: String,
+    /// Unused for a comment on the file.
     pub line: u32,
     pub side: Side,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub start_line: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub start_side: Option<Side>,
     pub body: String,
+    /// Whether the comment is on the whole file rather than on lines.
+    pub on_file: bool,
 }
 
 impl DraftComment {
@@ -70,7 +71,41 @@ impl DraftComment {
             start_line: range.then_some(start.1),
             start_side: range.then_some(start.0),
             body,
+            on_file: false,
         }
+    }
+
+    /// A comment on the whole file at `path`.
+    pub fn on_file(path: String, body: String) -> Self {
+        Self {
+            path,
+            line: 0,
+            side: Side::Right,
+            start_line: None,
+            start_side: None,
+            body,
+            on_file: true,
+        }
+    }
+
+    /// The comment as GitHub's REST API takes it.
+    fn payload(&self) -> Value {
+        if self.on_file {
+            return json!({ "path": self.path, "body": self.body, "subject_type": "file" });
+        }
+        let mut v = json!({
+            "path": self.path,
+            "line": self.line,
+            "side": self.side,
+            "body": self.body,
+        });
+        if let Some(start) = self.start_line {
+            v["start_line"] = json!(start);
+        }
+        if let Some(side) = self.start_side {
+            v["start_side"] = json!(side);
+        }
+        v
     }
 }
 
@@ -514,6 +549,7 @@ impl GitHubClient {
                     created_at: str_of(&c["created_at"]),
                     diff_hunk: str_of(&c["diff_hunk"]),
                     line_count: line_count(c),
+                    on_file: c["subject_type"] == "file",
                 })
             })
             .collect())
@@ -576,7 +612,7 @@ impl GitHubClient {
         comment: &DraftComment,
     ) -> Result<(), GitHubError> {
         let path = format!("pulls/{}/comments", key.number);
-        let mut payload = json!(comment);
+        let mut payload = comment.payload();
         payload["commit_id"] = json!(commit_id);
         self.post_json(&self.repo_url(key, &path), &payload)
             .map(drop)
@@ -620,7 +656,10 @@ reactors(first: 10) { totalCount nodes { ... on Actor { login } } } }";
         Ok(parse_reactions(&data["repository"]["pullRequest"]))
     }
 
-    /// Sends the drafts and the event as one review on `commit_id`.
+    /// Sends the drafts and the event as one review on `commit_id`. The
+    /// review endpoint takes only line comments, so with comments on files
+    /// the review is opened pending, those are added to it as file threads,
+    /// and then it is submitted.
     pub fn create_review(
         &self,
         key: &PrKey,
@@ -630,13 +669,53 @@ reactors(first: 10) { totalCount nodes { ... on Actor { login } } } }";
         comments: &[DraftComment],
     ) -> Result<(), GitHubError> {
         let path = format!("pulls/{}/reviews", key.number);
-        let payload = json!({
-            "commit_id": commit_id,
-            "event": event,
-            "body": body,
-            "comments": comments,
-        });
-        self.post_json(&self.repo_url(key, &path), &payload)
+        let (on_files, on_lines): (Vec<_>, Vec<_>) = comments.iter().partition(|c| c.on_file);
+        let lines: Vec<Value> = on_lines.iter().map(|c| c.payload()).collect();
+        if on_files.is_empty() {
+            let payload = json!({
+                "commit_id": commit_id,
+                "event": event,
+                "body": body,
+                "comments": lines,
+            });
+            return self
+                .post_json(&self.repo_url(key, &path), &payload)
+                .map(drop);
+        }
+        let pending = self.post_json(
+            &self.repo_url(key, &path),
+            &json!({ "commit_id": commit_id, "comments": lines }),
+        )?;
+        let (Some(id), Some(node_id)) = (pending["id"].as_u64(), pending["node_id"].as_str())
+        else {
+            return Err(GitHubError::Decode(format!(
+                "a pending review without an id: {pending}"
+            )));
+        };
+        let added = on_files
+            .iter()
+            .try_for_each(|c| self.add_file_thread(node_id, &c.path, &c.body));
+        if let Err(e) = added {
+            // Leave no pending review behind for the next try.
+            let _ = self.delete(&self.repo_url(key, &format!("{path}/{id}")));
+            return Err(e);
+        }
+        self.post_json(
+            &self.repo_url(key, &format!("{path}/{id}/events")),
+            &json!({ "event": event, "body": body }),
+        )
+        .map(drop)
+    }
+
+    /// Adds a comment on the file at `path` to the pending review `review`
+    /// (a node id).
+    fn add_file_thread(&self, review: &str, path: &str, body: &str) -> Result<(), GitHubError> {
+        const GQL: &str = "mutation($review: ID!, $path: String!, $body: String!) {
+  addPullRequestReviewThread(input: {
+    pullRequestReviewId: $review, path: $path, body: $body, subjectType: FILE
+  }) { thread { id } }
+}";
+        self.graphql(GQL, json!({ "review": review, "path": path, "body": body }))
             .map(drop)
     }
 
@@ -715,6 +794,10 @@ reactors(first: 10) { totalCount nodes { ... on Actor { login } } } }";
     fn post_json(&self, url: &str, body: &Value) -> Result<Value, GitHubError> {
         let resp = self.authorize(self.agent.post(url)).send_json(body)?;
         read_json(check(resp)?)
+    }
+
+    fn delete(&self, url: &str) -> Result<(), GitHubError> {
+        check(self.authorize(self.agent.delete(url)).call()?).map(drop)
     }
 
     fn authorize<B>(&self, req: ureq::RequestBuilder<B>) -> ureq::RequestBuilder<B> {
@@ -1356,6 +1439,110 @@ mod tests {
                 ReviewEvent::RequestChanges,
                 "See comments",
                 &drafts,
+            )
+            .unwrap();
+        m.assert();
+    }
+
+    #[test]
+    fn create_review_with_file_comments() {
+        let mut server = Server::new();
+        let pending = server
+            .mock("POST", "/repos/acme/app/pulls/7/reviews")
+            .match_body(Matcher::Json(json!({
+                "commit_id": "abc",
+                "comments": [
+                    { "path": "a.rs", "line": 3, "side": "RIGHT", "body": "Why?" }
+                ]
+            })))
+            .with_status(200)
+            .with_body(r#"{ "id": 12, "node_id": "PRR_12", "state": "PENDING" }"#)
+            .create();
+        let thread = server
+            .mock("POST", "/graphql")
+            .match_body(Matcher::PartialJson(json!({
+                "variables": { "review": "PRR_12", "path": "b.rs", "body": "Split this file" }
+            })))
+            .with_status(200)
+            .with_body(
+                r#"{ "data": { "addPullRequestReviewThread": { "thread": { "id": "T" } } } }"#,
+            )
+            .create();
+        let submit = server
+            .mock("POST", "/repos/acme/app/pulls/7/reviews/12/events")
+            .match_body(Matcher::Json(
+                json!({ "event": "COMMENT", "body": "Notes" }),
+            ))
+            .with_status(200)
+            .with_body("{}")
+            .create();
+        let drafts = vec![
+            DraftComment::on_lines(
+                "a.rs".into(),
+                (Side::Right, 3),
+                (Side::Right, 3),
+                "Why?".into(),
+            ),
+            DraftComment::on_file("b.rs".into(), "Split this file".into()),
+        ];
+        GitHubClient::new(server.url(), "t")
+            .create_review(&key(), "abc", ReviewEvent::Comment, "Notes", &drafts)
+            .unwrap();
+        pending.assert();
+        thread.assert();
+        submit.assert();
+    }
+
+    #[test]
+    fn a_refused_file_comment_drops_the_pending_review() {
+        let mut server = Server::new();
+        server
+            .mock("POST", "/repos/acme/app/pulls/7/reviews")
+            .with_status(200)
+            .with_body(r#"{ "id": 12, "node_id": "PRR_12" }"#)
+            .create();
+        server
+            .mock("POST", "/graphql")
+            .with_status(200)
+            .with_body(r#"{ "errors": [{ "message": "no such path" }] }"#)
+            .create();
+        let dropped = server
+            .mock("DELETE", "/repos/acme/app/pulls/7/reviews/12")
+            .with_status(200)
+            .with_body("{}")
+            .create();
+        let submit = server
+            .mock("POST", "/repos/acme/app/pulls/7/reviews/12/events")
+            .expect(0)
+            .create();
+        let drafts = [DraftComment::on_file("b.rs".into(), "Hm".into())];
+        let err = GitHubClient::new(server.url(), "t")
+            .create_review(&key(), "abc", ReviewEvent::Comment, "", &drafts)
+            .unwrap_err();
+        assert!(err.to_string().contains("no such path"), "{err}");
+        dropped.assert();
+        submit.assert();
+    }
+
+    #[test]
+    fn post_a_file_comment() {
+        let mut server = Server::new();
+        let m = server
+            .mock("POST", "/repos/acme/app/pulls/7/comments")
+            .match_body(Matcher::Json(json!({
+                "path": "b.rs",
+                "body": "Split this file",
+                "subject_type": "file",
+                "commit_id": "abc"
+            })))
+            .with_status(201)
+            .with_body("{}")
+            .create();
+        GitHubClient::new(server.url(), "t")
+            .create_review_comment(
+                &key(),
+                "abc",
+                &DraftComment::on_file("b.rs".into(), "Split this file".into()),
             )
             .unwrap();
         m.assert();
