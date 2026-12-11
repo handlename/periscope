@@ -11,6 +11,7 @@ diagram:
   prev: 前のステップ
   next: 次のステップ
 diff:
+  comment_on_file: このファイルにコメント
   filter_files: ファイルを絞り込む
   open_line: この行をエディタで開く
   no_patch: 差分なし
@@ -195,6 +196,8 @@ settings:
   save: 設定を保存
   saved: 設定を保存しました。
 draft:
+  label_file: "下書き · ファイル"
+  file_placeholder: このファイルへのコメントを書く
   edit: 編集
   post: 単発コメントとして送信
   save_tip: 送信するレビューに含めます (⌘Enter)
@@ -229,6 +232,7 @@ review:
   failed: 送信に失敗しました。下書きは残っています
   sent: レビューを送信しました。
 threads:
+  on_file: ファイル
   suggested_change: 変更の提案
   send_tip: 返信をすぐに送信します (⌘Enter)
   comments: "コメント %{n} 件"
