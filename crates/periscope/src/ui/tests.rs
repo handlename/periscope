@@ -1401,6 +1401,19 @@ fn a_stack_is_grouped_and_listed_in_the_pr_pane(cx: &mut TestAppContext) {
     cx.simulate_click(center, Modifiers::default());
     cx.run_until_parked();
     assert_eq!(selected(cx), Some(key(2)), "not listed, so not opened");
+    let link = bounds(cx, format!("stack-github-{}", key(9).file_stem())).expect("link");
+    cx.simulate_click(link.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(cx.opened_url(), Some(key(9).html_url()));
+    let link = bounds(cx, format!("stack-github-{}", key(1).file_stem())).expect("link");
+    cx.simulate_click(link.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(cx.opened_url(), Some(key(1).html_url()));
+    assert_eq!(
+        selected(cx),
+        Some(key(2)),
+        "the link does not open the PR here"
+    );
     let center = row(1, cx).center();
     cx.simulate_click(center, Modifiers::default());
     cx.run_until_parked();

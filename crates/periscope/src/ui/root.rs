@@ -817,11 +817,7 @@ impl Render for RootView {
             }))
             .on_action(cx.listener(|this, _: &OpenOnGitHub, _, cx| {
                 if let Some(key) = &this.state.read(cx).selected {
-                    cx.open_url(&format!(
-                        "https://github.com/{}/pull/{}",
-                        key.repo_full_name(),
-                        key.number
-                    ));
+                    cx.open_url(&key.html_url());
                 }
             }))
             .on_action(cx.listener(|this, _: &OpenReviewForm, window, cx| {

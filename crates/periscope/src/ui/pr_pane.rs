@@ -551,6 +551,26 @@ impl PrPane {
                             .text_color(c(p.muted))
                             .child(t!("pr.stack_not_listed").to_string()),
                     )
+                })
+                .child({
+                    let url = pr.key.html_url();
+                    let id = format!("stack-github-{}", pr.key.file_stem());
+                    div()
+                        .debug_selector({
+                            let id = id.clone();
+                            move || id
+                        })
+                        .child(
+                            Button::new(SharedString::from(id))
+                                .ghost()
+                                .xsmall()
+                                .icon(Icon::new(IconName::ExternalLink))
+                                .tooltip(t!("pr.open_github").to_string())
+                                .on_click(move |_, _, cx| {
+                                    cx.stop_propagation();
+                                    cx.open_url(&url);
+                                }),
+                        )
                 });
             if current || !listed {
                 return row.into_any_element();
@@ -1291,11 +1311,7 @@ impl Render for PrPane {
         let comment_error = state.comment_errors.get(&key).cloned();
         let refreshing = state.refreshing.contains(&key);
         let refresh_error = state.refresh_errors.get(&key).cloned();
-        let url = format!(
-            "https://github.com/{}/pull/{}",
-            key.repo_full_name(),
-            key.number
-        );
+        let url = key.html_url();
         let tabs = TabBar::new("pr-tabs")
             .underline()
             .selected_index(match self.tab {
