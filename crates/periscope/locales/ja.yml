@@ -210,7 +210,7 @@ draft:
   remove: 削除
 question:
   title: 質問
-  placeholder: この PR について Claude Code に質問する
+  placeholder: この PR について Claude Code に質問する (差分への下書きコメントも頼めます)
   hint: ⌘Enter で質問
   ask: 質問する
   since: "head %{head} のレビュー以降"
@@ -307,3 +307,14 @@ mermaid:
   show_source: ソース
   show_diagram: 図
   failed: "図を描けませんでした: %{reason}"
+agent_comments:
+  added: "差分に下書きコメントを %{n} 件追加しました:"
+  unplaced: "%{n} 件のコメントは追加できませんでした:"
+  line: "%{line} 行目"
+  lines: "%{start}〜%{end} 行目"
+  old: (変更前のファイル)
+  empty_body: コメントが空です
+  file_not_in_diff: このファイルは PR の差分にありません
+  line_not_in_diff: この行は PR の差分にありません
+  range_not_in_one_hunk: 行が差分の同じハンクにありません
+  error: "回答中の下書きコメントを読み取れなかったため、追加しませんでした: %{reason}"

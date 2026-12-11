@@ -59,6 +59,7 @@ Code, documentation, ADRs, and UI copy in periscope use the terms in these table
 | Step | `Step` | Step | ステップ | One stage of diagram emphasis; stepping forward highlights stages in order |
 | Question | `Question` | Question | 質問 | A question to the agent about a PR, with its answer (Markdown), time, and state |
 | Answer | `Answer` | Answer | 回答 | The agent's answer to a question (Markdown) |
+| Agent draft comment | `SuggestedComment` | — | — | A comment on diff lines that the agent writes in a ` ```periscope-comments ` block of an answer when a question asks for it. periscope checks its lines against the diff and adds it as a draft comment |
 
 ## Local git and storage
 

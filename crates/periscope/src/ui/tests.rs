@@ -657,6 +657,71 @@ fn question_waits_in_queue(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn draft_comments_in_an_answer_become_drafts(cx: &mut TestAppContext) {
+    use periscope_core::agent::Answer;
+    use periscope_core::agent_comments::{SuggestedComment, Unplaced};
+
+    use crate::github::DraftComment;
+    use crate::poller::{AskOutcome, JobOutcome};
+
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| {
+        state.update(cx, |s, cx| {
+            s.select(key(1), cx);
+            s.ask(key(1), "Comment on line 1".into(), cx);
+        })
+    });
+    let job = cx
+        .update(|_, cx| state.update(cx, |s, _| s.queue.start_next()))
+        .unwrap();
+    let comment = DraftComment::on_lines(
+        "src/lib.rs".into(),
+        (Side::Right, 1),
+        (Side::Right, 2),
+        "Why?".into(),
+    );
+    let far = SuggestedComment {
+        path: "src/lib.rs".into(),
+        line: 90,
+        start_line: None,
+        side: Side::Right,
+        start_side: None,
+        body: "Far".into(),
+    };
+    let outcome = AskOutcome {
+        answer: Answer {
+            markdown: "Added.".into(),
+            session_id: "s2".into(),
+        },
+        comments: vec![comment.clone()],
+        unplaced: vec![(far, Unplaced::LineNotInDiff)],
+        comments_error: None,
+    };
+    cx.update(|_, cx| {
+        state.update(cx, |s, _| {
+            s.apply_result(job, Ok(JobOutcome::Answered(outcome)), (None, None))
+        })
+    });
+    let (drafts, answer) = cx.update(|_, cx| {
+        let s = state.read(cx);
+        (
+            s.drafts[&key(1)].clone(),
+            s.records[&key(1)].questions[0].answer.clone().unwrap(),
+        )
+    });
+    assert_eq!(drafts.len(), 1);
+    assert_eq!(drafts[0].comment, comment);
+    assert_eq!(drafts[0].head_sha, format!("{:040}", 1));
+    assert!(answer.starts_with("Added.\n\n---"), "{answer}");
+    assert!(answer.contains("- `src/lib.rs` lines 1–2"), "{answer}");
+    assert!(
+        answer.contains("- `src/lib.rs` line 90: the line is not in the PR's diff\n  > Far"),
+        "{answer}"
+    );
+}
+
+#[gpui::test]
 fn no_question_box_without_note(cx: &mut TestAppContext) {
     let mut s = state();
     s.records.get_mut(&key(1)).unwrap().reviewed_head_sha = None;
@@ -1847,6 +1912,12 @@ fn a_selection_is_quoted_into_the_question(cx: &mut TestAppContext) {
     cx.dispatch_action(AddSelectionToConversation);
     cx.run_until_parked();
     assert_eq!(value(cx), "`src/lib.rs:1`:\n\n```\nnew\n```\n\n");
+    let cursor = |cx: &mut VisualTestContext| cx.update(|_, cx| question.read(cx).cursor());
+    assert_eq!(
+        cursor(cx),
+        value(cx).len(),
+        "typing goes on after the quote"
+    );
     assert!(
         cx.update(|_, cx| state.read(cx).settings.agent_pane),
         "pane opened"
@@ -1867,6 +1938,7 @@ fn a_selection_is_quoted_into_the_question(cx: &mut TestAppContext) {
         v.starts_with("`src/lib.rs:1`:\n\n```\nnew\n```\n\nFrom the review note:\n\n> "),
         "{v}"
     );
+    assert_eq!(cursor(cx), v.len());
 }
 
 #[gpui::test]
@@ -2560,6 +2632,48 @@ fn a_draft_can_be_edited(cx: &mut TestAppContext) {
     assert_eq!(drafts.len(), 1);
     assert_eq!((drafts[0].id, drafts[0].comment.line), (id, 1));
     assert_eq!(body(cx), "Why not reuse?");
+}
+
+#[gpui::test]
+fn asking_scrolls_the_conversation_to_the_end(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let (state, agents) = cx.update(|_, cx| {
+        let r = root.read(cx);
+        (r.state.clone(), r.agents.clone())
+    });
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let (input, question) = cx.update(|_, cx| {
+        let q = agents.read(cx).question.clone();
+        (q.read(cx).input.clone(), q)
+    });
+    let ask = |cx: &mut VisualTestContext, text: &str| {
+        cx.update(|window, cx| {
+            input.update(cx, |s, cx| s.set_value(text, window, cx));
+            question.update(cx, |q, cx| q.ask(window, cx));
+        });
+        cx.run_until_parked();
+    };
+    let long = "Why?\n".repeat(8);
+    for _ in 0..12 {
+        ask(cx, &long);
+    }
+    let last_shown = |cx: &mut VisualTestContext| {
+        let id = cx.update(|_, cx| state.read(cx).records[&key(1)].questions.last().unwrap().id);
+        let messages = bounds(cx, "agent-messages".into()).unwrap();
+        bounds(cx, format!("question-{}-{id}", key(1).file_stem())).is_some_and(|q| {
+            q.bottom() <= messages.bottom() + px(1.) && q.bottom() > messages.top()
+        })
+    };
+
+    // Scrolled back to the top, the latest question is out of sight.
+    crate::ui::find::scroll_handle(crate::ui::find::Pane::Agent).set_offset(point(px(0.), px(0.)));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(!last_shown(cx));
+
+    ask(cx, "And this?");
+    assert!(last_shown(cx), "the question just asked is in view");
 }
 
 #[gpui::test]

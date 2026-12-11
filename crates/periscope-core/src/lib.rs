@@ -1,6 +1,7 @@
 //! Pure logic for periscope: no GPUI and no I/O.
 
 pub mod agent;
+pub mod agent_comments;
 pub mod bin_path;
 pub mod code_links;
 pub mod details;

@@ -7,6 +7,8 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use gpui::{AppContext, Context, Task};
+use periscope_core::agent_comments::Unplaced;
+use periscope_core::diff::Side;
 use periscope_core::knowledge::{KnowledgeState, PROFILE_BATCH, new_questions};
 use periscope_core::pr::{PrKey, PrSummary};
 use periscope_core::prompt::{FileChange, PrMeta};
@@ -24,7 +26,7 @@ use crate::github::{
     API_URL, DraftComment, GitHubClient, GitHubError, IssueComment, PrSearch, Reaction,
     ReactionGroup, ReactionTarget, Reactions, ReviewEvent,
 };
-use crate::poller::{JobOutcome, JobResult, Jobs, confirm_closed};
+use crate::poller::{AskOutcome, JobOutcome, JobResult, Jobs, confirm_closed};
 use crate::store::Store;
 
 /// The PR description and files shown in the right pane, fetched when a PR is
@@ -1041,7 +1043,7 @@ impl AppState {
         cx.notify();
     }
 
-    fn apply_result(
+    pub(crate) fn apply_result(
         &mut self,
         job: ReviewJob,
         result: JobResult,
@@ -1072,15 +1074,26 @@ impl AppState {
                 Err(reason)
             }
             (JobKind::Ask { question_id }, result) => {
+                let mut head = record.reviewed_head_sha.clone();
                 if let Some(q) = record.question_mut(*question_id) {
+                    head = q.head_sha.clone().or(head);
                     match &result {
-                        Ok(JobOutcome::Answered(a)) => q.answer = Some(a.markdown.clone()),
+                        Ok(JobOutcome::Answered(o)) => q.answer = Some(answer_with_comments(o)),
                         Err(reason) => q.error = Some(reason.clone()),
                         Ok(other) => q.error = Some(format!("unexpected job outcome: {other:?}")),
                     }
                 }
-                if let Ok(JobOutcome::Answered(a)) = result {
-                    record.session_id = Some(a.session_id);
+                if let Ok(JobOutcome::Answered(o)) = result {
+                    record.session_id = Some(o.answer.session_id);
+                    let head = head.unwrap_or_default();
+                    for comment in o.comments {
+                        self.next_draft_id += 1;
+                        self.drafts.entry(job.key.clone()).or_default().push(Draft {
+                            id: self.next_draft_id,
+                            comment,
+                            head_sha: head.clone(),
+                        });
+                    }
                 }
                 Ok(())
             }
@@ -1119,6 +1132,64 @@ impl AppState {
                 .map(|e| e.to_string());
         }
     }
+}
+
+/// The answer as the question history keeps it: the agent's text, then what
+/// became of the draft comments it wrote.
+fn answer_with_comments(o: &AskOutcome) -> String {
+    let mut out = o.answer.markdown.clone();
+    let location = |path: &str, start: Option<u32>, line: u32, side: Side| {
+        let lines = match start {
+            Some(start) => t!("agent_comments.lines", start = start, end = line),
+            None => t!("agent_comments.line", line = line),
+        };
+        match side {
+            Side::Right => format!("`{path}` {lines}"),
+            Side::Left => format!("`{path}` {lines} {}", t!("agent_comments.old")),
+        }
+    };
+    if !o.comments.is_empty() {
+        out.push_str(&format!(
+            "\n\n---\n\n**{}**\n\n",
+            t!("agent_comments.added", n = o.comments.len())
+        ));
+        for c in &o.comments {
+            out.push_str(&format!(
+                "- {}\n",
+                location(&c.path, c.start_line, c.line, c.side)
+            ));
+        }
+    }
+    if !o.unplaced.is_empty() {
+        out.push_str(&format!(
+            "\n\n**{}**\n\n",
+            t!("agent_comments.unplaced", n = o.unplaced.len())
+        ));
+        for (c, why) in &o.unplaced {
+            let why = match why {
+                Unplaced::EmptyBody => t!("agent_comments.empty_body"),
+                Unplaced::FileNotInDiff => t!("agent_comments.file_not_in_diff"),
+                Unplaced::LineNotInDiff => t!("agent_comments.line_not_in_diff"),
+                Unplaced::RangeNotInOneHunk => t!("agent_comments.range_not_in_one_hunk"),
+            };
+            let body = c
+                .body
+                .lines()
+                .map(|l| format!("  > {l}\n"))
+                .collect::<String>();
+            out.push_str(&format!(
+                "- {}: {why}\n{body}",
+                location(&c.path, c.start_line, c.line, c.side)
+            ));
+        }
+    }
+    if let Some(e) = &o.comments_error {
+        out.push_str(&format!(
+            "\n\n**{}**",
+            t!("agent_comments.error", reason = e)
+        ));
+    }
+    out.trim_end().to_string()
 }
 
 /// What the PR list shows for a PR's first-pass review.

@@ -311,7 +311,10 @@ impl RootView {
                 value.push_str(if value.ends_with('\n') { "\n" } else { "\n\n" });
             }
             value.push_str(quoted);
+            let end = value.len();
             s.set_value(value, window, cx);
+            // Typing goes on after the quote rather than before it.
+            s.set_selected_range(end..end, cx);
             s.focus(window, cx);
         });
     }

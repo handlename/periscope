@@ -8,6 +8,9 @@ use std::time::Duration;
 use periscope_core::agent::{
     AgentRunner, Answer, AskRequest, ProfileRequest, ReviewOutcome, ReviewRequest,
 };
+use periscope_core::agent_comments::{
+    Extracted, SuggestedComment, Unplaced, extract, place, question_with_instructions,
+};
 use periscope_core::git_remote::pick_remote;
 use periscope_core::knowledge::{
     ProfileQuestion, build_profile_prompt, question_with_context, reader_context,
@@ -20,7 +23,7 @@ use periscope_core::record::PrRecord;
 use periscope_core::settings::Settings;
 
 use crate::git::Git;
-use crate::github::GitHubClient;
+use crate::github::{DraftComment, GitHubClient};
 use crate::store::Store;
 
 pub const REVIEW_TIMEOUT: Duration = Duration::from_secs(15 * 60);
@@ -34,8 +37,31 @@ pub enum JobOutcome {
     HeadMoved {
         new_head: String,
     },
-    Answered(Answer),
+    Answered(AskOutcome),
     WorktreeRemoved,
+}
+
+/// An answer, and the draft comments the agent wrote in it (ADR 18).
+#[derive(Debug)]
+pub struct AskOutcome {
+    pub answer: Answer,
+    /// Comments on lines of the PR's diff, to add as drafts.
+    pub comments: Vec<DraftComment>,
+    /// Comments GitHub would refuse, and why.
+    pub unplaced: Vec<(SuggestedComment, Unplaced)>,
+    /// Why the comments could not be read or checked; none were added.
+    pub comments_error: Option<String>,
+}
+
+impl AskOutcome {
+    fn plain(answer: Answer) -> Self {
+        Self {
+            answer,
+            comments: Vec::new(),
+            unplaced: Vec::new(),
+            comments_error: None,
+        }
+    }
 }
 
 pub type JobResult = Result<JobOutcome, String>;
@@ -134,13 +160,61 @@ impl Jobs {
         let result = self.runner.ask(&AskRequest {
             cwd: wt.clone(),
             session_id,
-            question: question_with_context(&question.text, &self.profile(settings)),
+            question: question_with_instructions(&question_with_context(
+                &question.text,
+                &self.profile(settings),
+            )),
             model: settings.ask_model.clone(),
             timeout: ASK_TIMEOUT,
             log: Some(self.store.new_log_path(key, &format!("ask-{question_id}"))),
         });
         self.ensure_untouched(&wt, &before)?;
-        result.map(JobOutcome::Answered).map_err(|e| e.to_string())
+        let answer = result.map_err(|e| e.to_string())?;
+        Ok(JobOutcome::Answered(self.take_comments(key, answer)))
+    }
+
+    /// Takes the draft comments out of `answer` and keeps those on lines of
+    /// the PR's diff. The answer stays whole when they cannot be checked.
+    fn take_comments(&self, key: &PrKey, answer: Answer) -> AskOutcome {
+        let (markdown, suggested) = match extract(&answer.markdown) {
+            Extracted::None => return AskOutcome::plain(answer),
+            Extracted::Invalid(e) => {
+                return AskOutcome {
+                    comments_error: Some(e),
+                    ..AskOutcome::plain(answer)
+                };
+            }
+            Extracted::Comments { answer, comments } => (answer, comments),
+        };
+        let files = if suggested.is_empty() {
+            Vec::new()
+        } else {
+            match self.github.pr_files(key) {
+                Ok(files) => files,
+                Err(e) => {
+                    return AskOutcome {
+                        comments_error: Some(e.to_string()),
+                        ..AskOutcome::plain(answer)
+                    };
+                }
+            }
+        };
+        let mut outcome = AskOutcome::plain(Answer {
+            markdown,
+            session_id: answer.session_id,
+        });
+        for comment in suggested {
+            match place(&comment, &files) {
+                Ok(p) => outcome.comments.push(DraftComment::on_lines(
+                    p.path,
+                    p.start.unwrap_or((p.side, p.line)),
+                    (p.side, p.line),
+                    p.body,
+                )),
+                Err(why) => outcome.unplaced.push((comment, why)),
+            }
+        }
+        outcome
     }
 
     /// The knowledge profile handed to reviews and questions; empty when the
@@ -239,6 +313,7 @@ mod tests {
 
     use mockito::{Server, ServerGuard};
     use periscope_core::agent::AgentError;
+    use periscope_core::diff::Side;
     use periscope_core::note::parse_note;
     use periscope_core::record::Question;
     use periscope_core::settings::RepoSetting;
@@ -255,6 +330,8 @@ mod tests {
     #[derive(Default)]
     struct FakeRunner {
         dirty: bool,
+        /// What `ask` answers instead of echoing the question.
+        answer: Option<String>,
         prompts: Mutex<Vec<String>>,
         sessions: Mutex<Vec<String>>,
     }
@@ -275,7 +352,10 @@ mod tests {
         fn ask(&self, req: &AskRequest) -> Result<Answer, AgentError> {
             self.sessions.lock().unwrap().push(req.session_id.clone());
             Ok(Answer {
-                markdown: format!("answer to {}", req.question),
+                markdown: self
+                    .answer
+                    .clone()
+                    .unwrap_or_else(|| format!("answer to {}", req.question)),
                 session_id: req.session_id.clone(),
             })
         }
@@ -471,7 +551,8 @@ mod tests {
         };
         let result = e.jobs.run(&ask, &e.settings, &record);
         assert!(
-            matches!(result, Ok(JobOutcome::Answered(ref a)) if a.markdown == "answer to Why two?"),
+            matches!(result, Ok(JobOutcome::Answered(ref o))
+                if o.answer.markdown.starts_with("answer to Why two?\n\n## Draft comments")),
             "{result:?}"
         );
         assert_eq!(*e.runner.sessions.lock().unwrap(), vec!["s1".to_string()]);
@@ -511,8 +592,9 @@ mod tests {
             assert!(prompts[0].contains("- Knows Rust well"));
         }
         assert!(
-            matches!(&answer, Ok(JobOutcome::Answered(a))
-                if a.markdown.contains("- Knows Rust well") && a.markdown.ends_with("Why two?")),
+            matches!(&answer, Ok(JobOutcome::Answered(o))
+                if o.answer.markdown.contains("- Knows Rust well")
+                    && o.answer.markdown.contains("## Question\n\nWhy two?\n\n## Draft comments")),
             "{answer:?}"
         );
 
@@ -524,9 +606,85 @@ mod tests {
         let answer = e.jobs.run(&ask, &e.settings, &record);
         assert!(!e.runner.prompts.lock().unwrap()[1].contains("About the reviewer"));
         assert!(
-            matches!(&answer, Ok(JobOutcome::Answered(a)) if a.markdown == "answer to Why two?"),
+            matches!(&answer, Ok(JobOutcome::Answered(o))
+                if o.answer.markdown.starts_with("answer to Why two?\n\n## Draft")),
             "{answer:?}"
         );
+    }
+
+    #[test]
+    fn draft_comments_are_taken_out_of_the_answer_and_checked() {
+        let answer = "Done.\n\n```periscope-comments\n[\
+            {\"path\":\"a.txt\",\"line\":1,\"body\":\"Why two?\"},\
+            {\"path\":\"a.txt\",\"line\":1,\"side\":\"LEFT\",\"body\":\"Was one\"},\
+            {\"path\":\"a.txt\",\"line\":9,\"body\":\"Far\"}]\n```";
+        let mut e = env(FakeRunner {
+            answer: Some(answer.into()),
+            ..FakeRunner::default()
+        });
+        mock_pr(&mut e.server, &e.head, "open");
+        let record = PrRecord {
+            session_id: Some("s1".into()),
+            reviewed_head_sha: Some(e.head.clone()),
+            questions: vec![Question {
+                id: 1,
+                asked_at: "2026-12-08T00:00:00Z".into(),
+                text: "Comment on the change".into(),
+                head_sha: Some(e.head.clone()),
+                answer: None,
+                error: None,
+            }],
+            ..PrRecord::default()
+        };
+        let ask = ReviewJob {
+            id: 2,
+            key: key(),
+            kind: JobKind::Ask { question_id: 1 },
+        };
+        let Ok(JobOutcome::Answered(o)) = e.jobs.run(&ask, &e.settings, &record) else {
+            panic!("not answered");
+        };
+        assert_eq!(o.answer.markdown, "Done.");
+        assert_eq!(
+            o.comments,
+            vec![
+                DraftComment::on_lines(
+                    "a.txt".into(),
+                    (Side::Right, 1),
+                    (Side::Right, 1),
+                    "Why two?".into()
+                ),
+                DraftComment::on_lines(
+                    "a.txt".into(),
+                    (Side::Left, 1),
+                    (Side::Left, 1),
+                    "Was one".into()
+                ),
+            ]
+        );
+        assert_eq!(o.unplaced.len(), 1);
+        assert_eq!(o.unplaced[0].1, Unplaced::LineNotInDiff);
+        assert_eq!(o.comments_error, None);
+    }
+
+    #[test]
+    fn a_broken_comment_block_is_kept_in_the_answer() {
+        let answer = "Done.\n```periscope-comments\n{not json}\n```";
+        let mut e = env(FakeRunner {
+            answer: Some(answer.into()),
+            ..FakeRunner::default()
+        });
+        mock_pr(&mut e.server, &e.head, "open");
+        let o = e.jobs.take_comments(
+            &key(),
+            Answer {
+                markdown: answer.into(),
+                session_id: "s1".into(),
+            },
+        );
+        assert_eq!(o.answer.markdown, answer);
+        assert!(o.comments.is_empty());
+        assert!(o.comments_error.is_some());
     }
 
     #[test]
