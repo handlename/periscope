@@ -11,6 +11,7 @@ use periscope_core::pr::{Age, CiState, PrKey, PrSummary, ReviewerState, age};
 use periscope_core::settings::PrGrouping;
 use periscope_core::stack::order_by_stack;
 use rust_i18n::t;
+use std::borrow::Cow;
 use std::time::SystemTime;
 
 use crate::app_state::{AppState, ReviewDisplay};
@@ -540,6 +541,7 @@ impl PrListView {
             } else {
                 gpui::transparent_black()
             })
+            .group(ROW_GROUP)
             .when(selected, |d| d.bg(c(p.surface)))
             .hover(|d| d.bg(c(p.surface)))
             .cursor_pointer()
@@ -610,7 +612,9 @@ impl PrListView {
                     .child(pr.title.clone()),
             )
             .child(meta)
-            .when(!pr.reviewers.is_empty(), |el| el.child(reviewers(pr, p)))
+            .when(!pr.reviewers.is_empty(), |el| {
+                el.child(reviewers(pr, selected, p))
+            })
     }
 }
 
@@ -632,36 +636,74 @@ fn ci_mark(ci: CiState, key: &PrKey, p: &Palette) -> impl IntoElement + use<> {
         .child(Icon::new(mark).size_3())
 }
 
-fn reviewers(pr: &PrSummary, p: &'static Palette) -> impl IntoElement + use<> {
+/// The hover group of a PR row, so badges can follow its background.
+const ROW_GROUP: &str = "pr-row";
+
+/// GitHub's reviewer marks: a green check for an approval, a red diff for
+/// changes requested, a grey comment, an amber dot while a review is awaited.
+fn reviewer_mark(state: ReviewerState, p: &Palette) -> (IconName, u32, Cow<'static, str>) {
+    match state {
+        ReviewerState::Pending => (IconName::Dot, p.severity[1].0, t!("reviewer.pending")),
+        ReviewerState::Commented => (IconName::MessageSquare, p.muted, t!("reviewer.commented")),
+        ReviewerState::ChangesRequested => (
+            IconName::FileDiff,
+            p.severity[0].0,
+            t!("reviewer.changes_requested"),
+        ),
+        ReviewerState::Approved => (IconName::Check, p.ok, t!("reviewer.approved")),
+    }
+}
+
+const AVATAR: f32 = 20.;
+const BADGE: f32 = 12.;
+
+fn reviewers(pr: &PrSummary, selected: bool, p: &'static Palette) -> impl IntoElement + use<> {
     let stem = pr.key.file_stem();
+    // The badge's ring takes the row's background, so it reads as cut out.
+    let ring = if selected { p.surface } else { p.bg };
     h_flex()
         .debug_selector({
             let stem = stem.clone();
             move || format!("reviewers-{stem}")
         })
         .flex_wrap()
-        .gap_x_2()
-        .text_size(px(11.))
+        .gap_x_2p5()
+        .gap_y_1()
+        .pt_1()
         .children(pr.reviewers.iter().map(|r| {
-            let (mark, color, label) = match r.state {
-                ReviewerState::Pending => (IconName::Circle, p.muted, t!("reviewer.pending")),
-                ReviewerState::Commented => (IconName::Pencil, p.muted, t!("reviewer.commented")),
-                ReviewerState::ChangesRequested => (
-                    IconName::Diff,
-                    p.severity[0].0,
-                    t!("reviewer.changes_requested"),
-                ),
-                ReviewerState::Approved => (IconName::Check, p.ok, t!("reviewer.approved")),
-            };
+            let (mark, color, label) = reviewer_mark(r.state, p);
             let tip = format!("{}: {label}", r.login);
-            h_flex()
+            let badge = format!("reviewer-badge-{stem}-{}", r.login);
+            div()
                 .id(SharedString::from(format!("reviewer-{stem}-{}", r.login)))
-                .gap_0p5()
+                .relative()
+                .flex_none()
+                .size(px(AVATAR))
                 .tooltip(move |window, cx| {
                     gpui_component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                 })
-                .child(crate::ui::avatar::avatar(&r.login, r.team, 18., p))
-                .child(Icon::new(mark).size_3().text_color(c(color)))
+                .child(crate::ui::avatar::avatar(&r.login, r.team, AVATAR, p))
+                .child(
+                    div()
+                        .debug_selector(move || badge)
+                        .absolute()
+                        .right(px(-4.))
+                        .bottom(px(-3.))
+                        .size(px(BADGE + 3.))
+                        .rounded_full()
+                        .border(px(1.5))
+                        .border_color(c(ring))
+                        .group_hover(ROW_GROUP, |s| s.border_color(c(p.surface)))
+                        .bg(c(color))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            Icon::new(mark)
+                                .with_size(px(BADGE - 3.))
+                                .text_color(c(p.surface)),
+                        ),
+                )
         }))
 }
 

@@ -1185,7 +1185,10 @@ fn every_icon_the_ui_draws_is_served() {
         IconName::CircleDot,
         IconName::Check,
         IconName::Diff,
+        IconName::Dot,
+        IconName::FileDiff,
         IconName::LoaderCircle,
+        IconName::MessageSquare,
         IconName::Minus,
         IconName::Pencil,
         IconName::X,
@@ -1411,7 +1414,14 @@ fn reviewers_are_listed_with_their_state(cx: &mut TestAppContext) {
     ];
     let (_root, cx) = setup_with(cx, s);
     assert!(bounds(cx, format!("reviewers-{}", key(1).file_stem())).is_some());
-    assert!(bounds(cx, "avatar-alice".into()).is_some());
+    let avatar = bounds(cx, "avatar-alice".into()).unwrap();
+    let badge = bounds(cx, format!("reviewer-badge-{}-alice", key(1).file_stem())).unwrap();
+    assert!(
+        badge.right() > avatar.right() && badge.bottom() > avatar.bottom(),
+        "the state badge overlaps the avatar's bottom-right corner"
+    );
+    assert!(badge.origin.x < avatar.right() && badge.origin.y < avatar.bottom());
+    assert!(bounds(cx, format!("reviewer-badge-{}-core", key(1).file_stem())).is_some());
     assert!(
         bounds(cx, "avatar-core".into()).is_none(),
         "a team has no avatar to fetch"
