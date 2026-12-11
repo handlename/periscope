@@ -568,6 +568,74 @@ fn draft_shown_in_diff_and_submitted(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn file_comment_written_from_the_header_and_submitted(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let _detail = pr_detail_mock(&mut server);
+    let pending = server
+        .mock("POST", "/repos/acme/app/pulls/1/reviews")
+        .match_body(mockito::Matcher::Json(serde_json::json!({
+            "commit_id": format!("{:040}", 1),
+            "comments": []
+        })))
+        .with_body(r#"{ "id": 5, "node_id": "PRR_5" }"#)
+        .create();
+    let thread = server
+        .mock("POST", "/graphql")
+        .match_body(mockito::Matcher::PartialJson(serde_json::json!({
+            "variables": { "review": "PRR_5", "path": "src/lib.rs", "body": "Split this up" }
+        })))
+        .with_body(r#"{ "data": { "addPullRequestReviewThread": { "thread": { "id": "T" } } } }"#)
+        .create();
+    let submit = server
+        .mock("POST", "/repos/acme/app/pulls/1/reviews/5/events")
+        .match_body(mockito::Matcher::Json(
+            serde_json::json!({ "event": "COMMENT", "body": "" }),
+        ))
+        .with_body("{}")
+        .create();
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+
+    let button = bounds(cx, "diff-comment-file-src/lib.rs".into()).expect("header button");
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    let input = cx.update(|_, cx| {
+        let editor = pane.read(cx).editor.as_ref().expect("file editor");
+        assert!(editor.on_file);
+        editor.input.clone()
+    });
+    assert!(bounds(cx, "draft-editor".into()).is_some());
+    cx.update(|window, cx| input.update(cx, |s, cx| s.set_value("Split this up", window, cx)));
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.save_draft(cx)));
+    cx.run_until_parked();
+
+    let draft = cx.update(|_, cx| state.read(cx).drafts[&key(1)][0].clone());
+    assert!(draft.comment.on_file);
+    assert_eq!(draft.comment.path, "src/lib.rs");
+    assert!(bounds(cx, format!("draft-{}", draft.id)).is_some());
+
+    let _threads = thread_mocks(&mut server);
+    cx.update(|_, cx| {
+        state.update(cx, |s, cx| {
+            s.submit_review(key(1), ReviewEvent::Comment, String::new(), cx)
+        })
+    });
+    cx.run_until_parked();
+    pending.assert();
+    thread.assert();
+    submit.assert();
+    cx.update(|_, cx| {
+        let s = state.read(cx);
+        assert_eq!(s.submits.get(&key(1)), Some(&SubmitState::Sent));
+        assert!(s.drafts[&key(1)].is_empty());
+    });
+}
+
+#[gpui::test]
 fn refused_review_keeps_drafts(cx: &mut TestAppContext) {
     let mut server = mockito::Server::new();
     let _detail = pr_detail_mock(&mut server);

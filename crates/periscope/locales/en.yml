@@ -11,6 +11,7 @@ diagram:
   prev: Previous step
   next: Next step
 diff:
+  comment_on_file: Comment on this file
   filter_files: Filter files
   no_patch: no diff
   open_line: Open this line in the editor
@@ -194,6 +195,8 @@ settings:
   save: Save settings
   saved: Settings saved.
 draft:
+  label_file: "Draft · file"
+  file_placeholder: Write a comment on this file
   edit: Edit
   post: Add single comment
   save_tip: Keep it for the review you submit (⌘Enter)
@@ -228,6 +231,7 @@ review:
   failed: Submitting failed. The drafts are kept
   sent: Review submitted.
 threads:
+  on_file: file
   suggested_change: Suggested change
   send_tip: Send the reply now (⌘Enter)
   comments: "%{n} comments"

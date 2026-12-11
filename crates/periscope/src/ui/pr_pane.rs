@@ -96,11 +96,15 @@ pub struct DraftEditor {
     pub emoji: Option<Completion>,
     /// The draft being edited, which the comment replaces when saved.
     pub editing: Option<u64>,
+    /// Whether the comment is on the whole file of `range`'s path, shown
+    /// under its header, rather than on the lines.
+    pub on_file: bool,
     _subscription: Subscription,
 }
 
 const EDITOR_ID: &str = "draft-editor";
 const LINE_EDITOR_ID: &str = "diff-open-line";
+const FILE_COMMENT_ID: &str = "diff-comment-file";
 const INLINE_THREAD: &str = "inline-thread-";
 
 fn side_of(side: DiffSide) -> Side {
@@ -310,6 +314,22 @@ impl PrPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.start_editor(range, false, window, cx);
+    }
+
+    /// Starts a draft on the whole file at `path`, shown under its header.
+    pub fn open_file_editor(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let range = DiffLineRange::new(path.to_string(), DiffSide::Modified, 0, 0);
+        self.start_editor(&range, true, window, cx);
+    }
+
+    fn start_editor(
+        &mut self,
+        range: &DiffLineRange,
+        on_file: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(key) = self.state.read(cx).selected.clone() else {
             return;
         };
@@ -317,7 +337,11 @@ impl PrPane {
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .rows(3)
-                .placeholder(t!("draft.placeholder").to_string())
+                .placeholder(if on_file {
+                    t!("draft.file_placeholder").to_string()
+                } else {
+                    t!("draft.placeholder").to_string()
+                })
         });
         input.update(cx, |s, cx| s.focus(window, cx));
         // Cmd-Shift-Enter is bound to the single comment; the input keeps
@@ -341,6 +365,7 @@ impl PrPane {
             preview: false,
             emoji: None,
             editing: None,
+            on_file,
             _subscription: subscription,
         });
         cx.notify();
@@ -440,11 +465,15 @@ impl PrPane {
             return;
         };
         let comment = draft.comment.clone();
-        let range = range_of(&comment).unwrap_or_else(|| {
-            let at = position_of(&comment);
-            DiffLineRange::new(at.path().clone(), at.side(), at.line(), at.line())
-        });
-        self.open_editor(&range, window, cx);
+        if comment.on_file {
+            self.open_file_editor(&comment.path, window, cx);
+        } else {
+            let range = range_of(&comment).unwrap_or_else(|| {
+                let at = position_of(&comment);
+                DiffLineRange::new(at.path().clone(), at.side(), at.line(), at.line())
+            });
+            self.open_editor(&range, window, cx);
+        }
         if let Some(editor) = &mut self.editor {
             editor.editing = Some(id);
             editor
@@ -491,14 +520,23 @@ impl PrPane {
             return None;
         }
         let head = meta.head_sha.clone();
-        let DraftEditor { key, range, .. } = self.editor.take()?;
+        let DraftEditor {
+            key,
+            range,
+            on_file,
+            ..
+        } = self.editor.take()?;
         cx.notify();
-        let comment = DraftComment::on_lines(
-            range.path().to_string(),
-            (side_of(range.side()), range.start() as u32),
-            (side_of(range.end_side()), range.end() as u32),
-            body,
-        );
+        let comment = if on_file {
+            DraftComment::on_file(range.path().to_string(), body)
+        } else {
+            DraftComment::on_lines(
+                range.path().to_string(),
+                (side_of(range.side()), range.start() as u32),
+                (side_of(range.end_side()), range.end() as u32),
+                body,
+            )
+        };
         Some((key, comment, head))
     }
 
@@ -640,10 +678,12 @@ impl PrPane {
         let mut annotations: Vec<DiffAnnotation> = drafts
             .iter()
             .map(|d| {
-                DiffAnnotation::line(
-                    SharedString::from(format!("draft-{}", d.id)),
-                    position_of(&d.comment),
-                )
+                let id = SharedString::from(format!("draft-{}", d.id));
+                if d.comment.on_file {
+                    DiffAnnotation::file(id, d.comment.path.clone())
+                } else {
+                    DiffAnnotation::line(id, position_of(&d.comment))
+                }
             })
             .collect();
         let inline = match self.state.read(cx).threads.get(key) {
@@ -675,7 +715,11 @@ impl PrPane {
         let folds = self.thread_folds.clone();
         let editor = self.editor.as_ref().filter(|e| &e.key == key);
         if let Some(e) = editor {
-            annotations.push(DiffAnnotation::line(EDITOR_ID, e.position.clone()));
+            annotations.push(if e.on_file {
+                DiffAnnotation::file(EDITOR_ID, e.range.path().clone())
+            } else {
+                DiffAnnotation::line(EDITOR_ID, e.position.clone())
+            });
         }
         let decorations: Vec<DiffDecoration> = drafts
             .iter()
@@ -683,7 +727,9 @@ impl PrPane {
             .chain(
                 editor
                     .filter(|e| {
-                        e.range.start() != e.range.end() || e.range.side() != e.range.end_side()
+                        !e.on_file
+                            && (e.range.start() != e.range.end()
+                                || e.range.side() != e.range.end_side())
                     })
                     .map(|e| e.range.clone()),
             )
@@ -707,7 +753,7 @@ impl PrPane {
             }))
             .collect();
         let editor = editor.map(|e| {
-            let original = if e.range.side() == DiffSide::Modified {
+            let original = if !e.on_file && e.range.side() == DiffSide::Modified {
                 lines_of_new_file(
                     self.state.read(cx),
                     key,
@@ -777,7 +823,30 @@ impl PrPane {
         };
         let open_pane = pane.clone();
         let open_key = key.clone();
+        let file_pane = pane.clone();
         Diff::new(diff)
+            .render_header_suffix(move |file, _, _| {
+                let path = file.path().clone();
+                let id = SharedString::from(format!("{FILE_COMMENT_ID}-{path}"));
+                let pane = file_pane.clone();
+                div()
+                    .debug_selector({
+                        let id = id.clone();
+                        move || id.to_string()
+                    })
+                    .child(
+                        Button::new(id)
+                            .ghost()
+                            .xsmall()
+                            .icon(Icon::new(IconName::MessageSquarePlus))
+                            .tooltip(t!("diff.comment_on_file").to_string())
+                            .on_click(move |_, window, cx| {
+                                pane.update(cx, |this, cx| {
+                                    this.open_file_editor(&path, window, cx)
+                                });
+                            }),
+                    )
+            })
             .gutter_markers(open_markers)
             .render_gutter_marker(move |marker, _, _| {
                 let at = marker.position().clone();
@@ -1167,7 +1236,7 @@ fn draft_view(
     cx: &App,
 ) -> AnyElement {
     let id = d.id;
-    let original = if d.comment.side == Side::Right {
+    let original = if !d.comment.on_file && d.comment.side == Side::Right {
         lines_of_new_file(
             state.read(cx),
             key,
@@ -1205,6 +1274,7 @@ fn draft_view(
                         .text_size(px(11.))
                         .text_color(c(p.severity[1].0))
                         .child(match d.comment.start_line {
+                            _ if d.comment.on_file => t!("draft.label_file").to_string(),
                             Some(start) => {
                                 t!("draft.label_lines", start = start, end = d.comment.line)
                                     .to_string()

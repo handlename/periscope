@@ -383,7 +383,14 @@ pub fn inline_thread(
         .child(thread.root.author.clone())
         .child(t!("threads.comments", n = count).to_string())
         .when(thread.root.line.is_none(), |el| {
-            el.child(format!("({})", t!("threads.outdated")))
+            el.child(format!(
+                "({})",
+                if thread.root.on_file {
+                    t!("threads.on_file")
+                } else {
+                    t!("threads.outdated")
+                }
+            ))
         })
         .when(resolved, |el| {
             el.child(
@@ -689,6 +696,7 @@ pub fn location(c: &periscope_core::thread::ReviewComment) -> String {
     match (c.start_line, c.line) {
         (Some(start), Some(end)) if start != end => format!("{}:{start}-{end}", c.path),
         (_, Some(l)) => format!("{}:{l}", c.path),
+        (_, None) if c.on_file => format!("{} ({})", c.path, t!("threads.on_file")),
         (_, None) => format!("{} ({})", c.path, t!("threads.outdated")),
     }
 }
@@ -712,6 +720,7 @@ mod tests {
                 created_at: String::new(),
                 diff_hunk: String::new(),
                 line_count: 1,
+                on_file: false,
             },
             replies: Vec::new(),
         }
@@ -734,5 +743,10 @@ mod tests {
         c.start_line = Some(1);
         c.line = Some(4);
         assert_eq!(super::location(&c), "a.rs:1-4");
+        c.line = None;
+        c.start_line = None;
+        assert_eq!(super::location(&c), "a.rs (outdated)");
+        c.on_file = true;
+        assert_eq!(super::location(&c), "a.rs (file)");
     }
 }

@@ -18,6 +18,7 @@ gpui_kit_assets::icon_assets!(
         FaceGrinning,
         FaceSlightlyFrowning,
         Layers,
+        MessageSquarePlus,
         PartyPopper,
         Pencil,
         Rocket,

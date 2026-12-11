@@ -101,7 +101,11 @@ impl Render for ReviewForm {
                             .flex_none()
                             .font_family(cx.theme().mono_font_family.clone())
                             .text_color(c(p.muted))
-                            .child(format!("{}:{}", d.comment.path, d.comment.line)),
+                            .child(if d.comment.on_file {
+                                d.comment.path.clone()
+                            } else {
+                                format!("{}:{}", d.comment.path, d.comment.line)
+                            }),
                     )
                     .child(
                         div()
