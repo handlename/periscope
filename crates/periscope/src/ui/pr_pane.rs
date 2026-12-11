@@ -1475,7 +1475,7 @@ impl Render for PrPane {
                                 super::find::view(
                                     super::find::Pane::Pr,
                                     SharedString::from(id),
-                                    text,
+                                    periscope_core::line_breaks::hard_breaks(&text),
                                 )
                                 .image_source(crate::images::source)
                                 .selectable(true)
