@@ -24,6 +24,9 @@ pub struct ReviewComment {
     /// How many lines the comment is on: 1, or more for a range.
     #[serde(default = "one")]
     pub line_count: u32,
+    /// Whether the comment is on the whole file rather than on lines.
+    #[serde(default)]
+    pub on_file: bool,
 }
 
 fn one() -> u32 {
@@ -118,6 +121,7 @@ mod tests {
             created_at: format!("2026-12-08T00:00:{id:02}Z"),
             diff_hunk: String::new(),
             line_count: 1,
+            on_file: false,
         }
     }
 

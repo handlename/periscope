@@ -116,7 +116,7 @@ impl Render for ReviewForm {
                 let id = d.id;
                 let key = self.key.clone();
                 let app = self.state.clone();
-                let original = if d.comment.side == Side::Right {
+                let original = if !d.comment.on_file && d.comment.side == Side::Right {
                     pr_pane::lines_of_new_file(
                         state,
                         &self.key,
@@ -147,7 +147,11 @@ impl Render for ReviewForm {
                             .flex_none()
                             .font_family(cx.theme().mono_font_family.clone())
                             .text_color(c(p.muted))
-                            .child(format!("{}:{}", d.comment.path, d.comment.line)),
+                            .child(if d.comment.on_file {
+                                d.comment.path.clone()
+                            } else {
+                                format!("{}:{}", d.comment.path, d.comment.line)
+                            }),
                     )
                     .child(div().flex_1().min_w_0().text_color(c(p.fg)).child(body))
                     .child(
