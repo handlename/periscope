@@ -23,6 +23,15 @@ impl PrKey {
         format!("{}/{}", self.owner, self.repo)
     }
 
+    /// The PR's page on GitHub.
+    pub fn html_url(&self) -> String {
+        format!(
+            "https://github.com/{}/pull/{}",
+            self.repo_full_name(),
+            self.number
+        )
+    }
+
     /// The stem of the PR record file: `{owner}__{repo}__{number}`.
     pub fn file_stem(&self) -> String {
         format!("{}__{}__{}", self.owner, self.repo, self.number)
