@@ -1138,7 +1138,7 @@ fn comment_preview(
 }
 
 /// The lines from `start` to `end` of the new file `path` in the PR's diff.
-fn lines_of_new_file(
+pub(crate) fn lines_of_new_file(
     state: &AppState,
     key: &PrKey,
     path: &str,

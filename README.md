@@ -206,7 +206,7 @@ Drag the dividers between the panes to resize them. Double-clicking a divider pu
 
 The Diff tab's file list is a tree of folders, a folder holding only one folder shown joined with it (`src/ui`); clicking a folder folds or unfolds it, clicking a file scrolls to it. The box above it narrows the list to the paths containing its text, case ignored, keeping their folders; Esc clears it.
 
-A draft comment in the Diff tab is shown rendered, as GitHub will show it, and has **Edit**, which opens it again in the comment editor (Cancel leaves it as it was), and **Remove**. Drafts stay in periscope until the review is submitted. Once a review is sent, the review form's text is cleared for the next one and the review threads are reloaded to show its comments.
+A draft comment in the Diff tab is shown rendered, as GitHub will show it, and has **Edit**, which opens it again in the comment editor (Cancel leaves it as it was), and **Remove**. The review form lists the drafts rendered the same way, each with **Remove**. Drafts stay in periscope until the review is submitted. Once a review is sent, the review form's text is cleared for the next one and the review threads are reloaded to show its comments.
 
 A GitHub permalink to lines of a file (`https://github.com/OWNER/REPO/blob/REV/PATH#L10` or `#L10-L20`) in a PR description, a comment, a draft comment, its preview or the conversation shows those lines under it, up to 50, with the repository, path and revision, as GitHub does. periscope fetches the file through the GitHub API with your token; a file it cannot fetch leaves the link as it is.
 
