@@ -41,7 +41,13 @@ pub fn to_git_patch(files: &[FileChange]) -> String {
 
 /// Files are parsed one by one so a patch the parser rejects drops only that
 /// file. With `hide_whitespace` changes of whitespace alone are left out.
-pub fn new_state(files: &[FileChange], hide_whitespace: bool, cx: &mut App) -> Entity<DiffState> {
+/// The `generated` files start collapsed, as on GitHub.
+pub fn new_state(
+    files: &[FileChange],
+    generated: &HashSet<String>,
+    hide_whitespace: bool,
+    cx: &mut App,
+) -> Entity<DiffState> {
     let files: Vec<FileChange> = files
         .iter()
         .cloned()
@@ -57,7 +63,11 @@ pub fn new_state(files: &[FileChange], hide_whitespace: bool, cx: &mut App) -> E
         .filter_map(|f| DiffFile::parse(&to_git_patch(std::slice::from_ref(f))).ok())
         .flatten()
         .collect();
-    cx.new(|cx| DiffState::new(parsed, cx))
+    cx.new(|cx| {
+        let mut state = DiffState::new(parsed, cx);
+        state.set_files_collapsed(generated.iter().cloned().map(SharedString::from), true, cx);
+        state
+    })
 }
 
 /// A line of the file list: a folder, named by the folders it stands for
@@ -137,7 +147,8 @@ fn walk(node: &Node, prefix: &str, depth: usize, collapsed: &HashSet<String>, ou
 }
 
 /// The diff with the file tree on the right; clicking a file scrolls to it,
-/// clicking a folder folds it. `collapsed` holds the folded folders; `None`
+/// clicking a folder folds it. `generated` files are labelled as such.
+/// `collapsed` holds the folded folders; `None`
 /// hides the file tree. `filter` is the input narrowing it to the paths
 /// containing its text.
 #[allow(clippy::too_many_arguments)]
@@ -145,6 +156,7 @@ pub fn render(
     diff: Diff,
     state: &Entity<DiffState>,
     files: &[FileChange],
+    generated: &HashSet<String>,
     collapsed: Option<&HashSet<String>>,
     filter: &Entity<InputState>,
     filter_text: &str,
@@ -247,6 +259,13 @@ pub fn render(
                                             .text_color(c(p.severity[0].0))
                                             .child(format!("−{}", f.deletions)),
                                     )
+                                    .when(generated.contains(&f.filename), |d| {
+                                        d.child(
+                                            div()
+                                                .text_color(c(p.muted))
+                                                .child(t!("diff.generated").to_string()),
+                                        )
+                                    })
                                     .when(f.patch.is_none(), |d| {
                                         d.child(
                                             div()
