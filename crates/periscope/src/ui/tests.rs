@@ -1185,7 +1185,6 @@ fn every_icon_the_ui_draws_is_served() {
         IconName::CircleDot,
         IconName::Check,
         IconName::Diff,
-        IconName::Dot,
         IconName::FileDiff,
         IconName::LoaderCircle,
         IconName::MessageSquare,

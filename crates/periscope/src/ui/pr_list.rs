@@ -641,21 +641,27 @@ const ROW_GROUP: &str = "pr-row";
 
 /// GitHub's reviewer marks: a green check for an approval, a red diff for
 /// changes requested, a grey comment, an amber dot while a review is awaited.
-fn reviewer_mark(state: ReviewerState, p: &Palette) -> (IconName, u32, Cow<'static, str>) {
+/// No icon means a plain dot: Lucide's `dot` is too faint at badge size.
+fn reviewer_mark(state: ReviewerState, p: &Palette) -> (Option<IconName>, u32, Cow<'static, str>) {
     match state {
-        ReviewerState::Pending => (IconName::Dot, p.severity[1].0, t!("reviewer.pending")),
-        ReviewerState::Commented => (IconName::MessageSquare, p.muted, t!("reviewer.commented")),
+        ReviewerState::Pending => (None, p.severity[1].0, t!("reviewer.pending")),
+        ReviewerState::Commented => (
+            Some(IconName::MessageSquare),
+            p.muted,
+            t!("reviewer.commented"),
+        ),
         ReviewerState::ChangesRequested => (
-            IconName::FileDiff,
+            Some(IconName::FileDiff),
             p.severity[0].0,
             t!("reviewer.changes_requested"),
         ),
-        ReviewerState::Approved => (IconName::Check, p.ok, t!("reviewer.approved")),
+        ReviewerState::Approved => (Some(IconName::Check), p.ok, t!("reviewer.approved")),
     }
 }
 
 const AVATAR: f32 = 20.;
-const BADGE: f32 = 12.;
+/// The badge's width, its 1.5 px ring included.
+const BADGE: f32 = 13.;
 
 fn reviewers(pr: &PrSummary, selected: bool, p: &'static Palette) -> impl IntoElement + use<> {
     let stem = pr.key.file_stem();
@@ -687,9 +693,9 @@ fn reviewers(pr: &PrSummary, selected: bool, p: &'static Palette) -> impl IntoEl
                     div()
                         .debug_selector(move || badge)
                         .absolute()
-                        .right(px(-4.))
-                        .bottom(px(-3.))
-                        .size(px(BADGE + 3.))
+                        .right(px(-3.))
+                        .bottom(px(-2.))
+                        .size(px(BADGE))
                         .rounded_full()
                         .border(px(1.5))
                         .border_color(c(ring))
@@ -698,11 +704,17 @@ fn reviewers(pr: &PrSummary, selected: bool, p: &'static Palette) -> impl IntoEl
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(
-                            Icon::new(mark)
-                                .with_size(px(BADGE - 3.))
-                                .text_color(c(p.surface)),
-                        ),
+                        .child(match mark {
+                            Some(mark) => Icon::new(mark)
+                                .with_size(px(BADGE - 5.))
+                                .text_color(c(p.surface))
+                                .into_any_element(),
+                            None => div()
+                                .size(px(4.))
+                                .rounded_full()
+                                .bg(c(p.surface))
+                                .into_any_element(),
+                        }),
                 )
         }))
 }
