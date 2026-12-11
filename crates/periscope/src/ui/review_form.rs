@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use gpui::{
     AppContext, Context, DismissEvent, Entity, EventEmitter, FontWeight, InteractiveElement,
     IntoElement, ParentElement, Render, SharedString, Styled, Window, div, px,
@@ -5,12 +7,14 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Textarea, TextareaState};
 use gpui_component::{ActiveTheme, Disableable, Sizable, h_flex, v_flex};
+use periscope_core::diff::Side;
 use periscope_core::pr::PrKey;
 use rust_i18n::t;
 
 use crate::app_state::{AppState, SubmitState};
 use crate::github::ReviewEvent;
 use crate::theme::{c, palette};
+use crate::ui::{details, find, pr_pane, threads};
 
 /// The body and event of a review that carries the PR's drafts.
 pub struct ReviewForm {
@@ -20,6 +24,8 @@ pub struct ReviewForm {
     /// Whether a review of this form is being sent, so the body is cleared
     /// once it is sent.
     sending: bool,
+    /// The `<details>` sections in the drafts whose folding was flipped.
+    details: details::Toggled,
 }
 
 impl EventEmitter<DismissEvent> for ReviewForm {}
@@ -60,6 +66,7 @@ impl ReviewForm {
             key,
             body,
             sending: false,
+            details: details::Toggled::new(),
         }
     }
 
@@ -85,6 +92,21 @@ impl Render for ReviewForm {
         let submit = state.submits.get(&self.key).cloned();
         let sending = submit == Some(SubmitState::Sending);
         let disabled = sending || !state.has_pat;
+        let on_toggle: details::OnToggle = {
+            let form = cx.entity().downgrade();
+            Rc::new(move |id, cx| {
+                form.update(cx, |this, cx| {
+                    details::flip(&mut this.details, id);
+                    cx.notify();
+                })
+                .ok();
+            })
+        };
+        let folding = threads::Folding {
+            toggled: &self.details,
+            on_toggle: &on_toggle,
+            mono: cx.theme().mono_font_family.clone(),
+        };
         let draft_rows: Vec<_> = state
             .drafts
             .get(&self.key)
@@ -94,7 +116,31 @@ impl Render for ReviewForm {
                 let id = d.id;
                 let key = self.key.clone();
                 let app = self.state.clone();
+                let original = if d.comment.side == Side::Right {
+                    pr_pane::lines_of_new_file(
+                        state,
+                        &self.key,
+                        &d.comment.path,
+                        d.comment.start_line.unwrap_or(d.comment.line),
+                        d.comment.line,
+                    )
+                } else {
+                    Vec::new()
+                };
+                let body = threads::body_view(
+                    &format!("form-draft-body-{id}"),
+                    &d.comment.body,
+                    &original,
+                    &folding,
+                    &|id, text| {
+                        find::view(find::Pane::Pr, SharedString::from(id), text)
+                            .image_source(crate::images::source)
+                            .selectable(true)
+                    },
+                    p,
+                );
                 h_flex()
+                    .items_start()
                     .gap_2()
                     .child(
                         div()
@@ -103,13 +149,7 @@ impl Render for ReviewForm {
                             .text_color(c(p.muted))
                             .child(format!("{}:{}", d.comment.path, d.comment.line)),
                     )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(d.comment.body.clone()),
-                    )
+                    .child(div().flex_1().min_w_0().text_color(c(p.fg)).child(body))
                     .child(
                         Button::new(SharedString::from(format!("form-remove-draft-{id}")))
                             .ghost()

@@ -3125,3 +3125,33 @@ fn ctrl_p_and_ctrl_n_move_between_lines(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("ctrl-p");
     assert_eq!(cursor(cx), 0, "back on the first line");
 }
+
+#[gpui::test]
+fn the_review_form_shows_drafts_rendered(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let _file = server
+        .mock("GET", "/repos/acme/app/contents/src/x.go")
+        .match_query(mockito::Matcher::Any)
+        .with_body("package x\n\nfunc A() {}\n")
+        .create();
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    write_draft(
+        &root,
+        cx,
+        1,
+        "Like https://github.com/acme/app/blob/62ac2e6/src/x.go#L3",
+    );
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    cx.update(|window, cx| pane.update(cx, |p, cx| p.open_review_form(window, cx)));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let id = cx.update(|_, cx| state.read(cx).drafts[&key(1)][0].id);
+    assert!(
+        bounds(cx, format!("permalink-form-draft-body-{id}-0")).is_some(),
+        "the code under the draft in the review form"
+    );
+}
