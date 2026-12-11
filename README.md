@@ -216,6 +216,8 @@ The Diff tab shows each review thread under the line it is on, on the old or new
 
 The quote button at the right of a review point (or **Conversation: Quote the review point in the question** in the command palette, for the review point last clicked) adds it to the question to the agent with its severity, title, detail and location.
 
+Ask the agent in a question to comment on the diff (for example "leave the first two points as comments on their lines") and it adds draft comments to those lines. They show in the Diff tab like drafts you write, to edit, remove or send with the review you submit; nothing is posted until then. The answer lists the comments added and any it could not put on the diff, such as a line outside the PR's changes, with the comment's text.
+
 In the agent conversations, a code location in a question or an answer (`src/config.rs:42`, `src/config.rs:L40-L44`, `src/config.rs#L7`, bare or as inline code) is a link that opens the Diff tab at those lines, when the PR's diff has the file; a location of a file outside the diff stays plain text.
 
 Clicking a review point's location (`src/config.rs:42`, or a range such as `src/config.rs:40-44`) opens the Diff tab at those lines of the new version and marks them. A review point without a file and line has no link. A line outside the diff's context shows the top of its file instead.
