@@ -10,6 +10,7 @@ use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{ActiveTheme, Icon, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::diff::{DiffLine, LineKind};
+use periscope_core::line_breaks;
 use periscope_core::mermaid::{self, Part};
 use periscope_core::pr::PrKey;
 use periscope_core::suggestion;
@@ -225,7 +226,8 @@ fn comment_view(
 }
 
 /// `body` rendered, each ` ```suggestion ` block in it shown as the change
-/// it makes to the `original` lines, as GitHub shows a suggested change.
+/// it makes to the `original` lines, as GitHub shows a suggested change, and
+/// each single newline as a line break, as GitHub does in comments.
 pub fn body_view(
     id: &str,
     body: &str,
@@ -234,6 +236,7 @@ pub fn body_view(
     md: &dyn Fn(String, String) -> gpui_component::text::TextView,
     p: &Palette,
 ) -> AnyElement {
+    let md = &|id: String, text: String| md(id, line_breaks::hard_breaks(&text));
     let parts = mermaid::fenced(body, "suggestion");
     if !parts.iter().any(|part| matches!(part, Part::Fenced(_))) {
         return details::render(id, body, folding.toggled, folding.on_toggle, md, p);
