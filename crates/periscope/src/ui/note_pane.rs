@@ -373,7 +373,7 @@ impl NotePane {
                 .child(crate::ui::avatar::avatar(&pr.author, false, 16., p))
                 .child(div().font_family(mono.clone()).child(pr.author.clone()))
         });
-        if let Some(PrBody::Loaded { meta, files }) = state.bodies.get(key) {
+        if let Some(PrBody::Loaded { meta, files, .. }) = state.bodies.get(key) {
             facts.push((t!("facts.base").into(), meta.base_ref.clone()));
             let (add, del) = files
                 .iter()

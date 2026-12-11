@@ -643,9 +643,54 @@ reactors(first: 10) { totalCount nodes { ... on Actor { login } } } }";
     /// The text of the file a permalink points at, at its revision, from
     /// this client's API only; files over 1 MiB are refused.
     pub fn permalink_file(&self, link: &Permalink) -> Result<String, GitHubError> {
+        self.raw_file(&link.owner, &link.repo, &link.path, &link.rev)
+    }
+
+    /// The text of the PR repository's file at `path` at `rev`, or `None` when
+    /// there is no such file.
+    pub fn file_at(
+        &self,
+        key: &PrKey,
+        path: &str,
+        rev: &str,
+    ) -> Result<Option<String>, GitHubError> {
+        match self.raw_file(&key.owner, &key.repo, path, rev) {
+            Ok(text) => Ok(Some(text)),
+            Err(GitHubError::Status { status: 404, .. }) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Which of `files` the head's root `.gitattributes` marks
+    /// `linguist-generated`. Without that file none are.
+    pub fn generated_files(
+        &self,
+        key: &PrKey,
+        head_sha: &str,
+        files: &[FileChange],
+    ) -> Result<HashSet<String>, GitHubError> {
+        let Some(text) = self.file_at(key, ".gitattributes", head_sha)? else {
+            return Ok(HashSet::new());
+        };
+        let mut generated = periscope_core::gitattributes::Generated::default();
+        generated.add("", &text);
+        Ok(files
+            .iter()
+            .filter(|f| generated.is_generated(&f.filename))
+            .map(|f| f.filename.clone())
+            .collect())
+    }
+
+    fn raw_file(
+        &self,
+        owner: &str,
+        repo: &str,
+        path: &str,
+        rev: &str,
+    ) -> Result<String, GitHubError> {
         let url = format!(
-            "{}/repos/{}/{}/contents/{}?ref={}",
-            self.base_url, link.owner, link.repo, link.path, link.rev
+            "{}/repos/{owner}/{repo}/contents/{path}?ref={rev}",
+            self.base_url
         );
         let resp = self
             .agent
@@ -1474,6 +1519,40 @@ mod tests {
             client.pr_files(&key()),
             Err(GitHubError::Status { status: 404, ref message }) if message == "Not Found"
         ));
+    }
+
+    #[test]
+    fn generated_files_follow_the_heads_gitattributes() {
+        let mut server = Server::new();
+        server
+            .mock("GET", "/repos/acme/app/contents/.gitattributes?ref=sha1")
+            .match_header("accept", "application/vnd.github.raw+json")
+            .with_body("*.pb.go linguist-generated=true\n")
+            .create();
+        server
+            .mock("GET", "/repos/acme/app/contents/.gitattributes?ref=sha2")
+            .with_status(404)
+            .with_body(r#"{"message":"Not Found"}"#)
+            .create();
+        let file = |name: &str| FileChange {
+            filename: name.into(),
+            status: "modified".into(),
+            additions: 1,
+            deletions: 0,
+            patch: None,
+        };
+        let files = [file("api/user.pb.go"), file("api/user.go")];
+        let client = GitHubClient::new(server.url(), "t");
+        assert_eq!(
+            client.generated_files(&key(), "sha1", &files).unwrap(),
+            HashSet::from(["api/user.pb.go".to_string()])
+        );
+        assert!(
+            client
+                .generated_files(&key(), "sha2", &files)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

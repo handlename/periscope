@@ -116,6 +116,7 @@ fn state() -> AppState {
                     deletions: 1,
                     patch: Some("@@ -1 +1 @@\n-old\n+new".into()),
                 }],
+                generated: std::collections::HashSet::new(),
             },
         );
     }
@@ -2287,7 +2288,7 @@ fn the_open_pr_is_fetched_again(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let body = |cx: &mut VisualTestContext| {
         cx.update(|_, cx| match &state.read(cx).bodies[&key(1)] {
-            PrBody::Loaded { meta, files } => (meta.body.clone(), files.len()),
+            PrBody::Loaded { meta, files, .. } => (meta.body.clone(), files.len()),
             other => panic!("{other:?}"),
         })
     };
@@ -2776,6 +2777,36 @@ fn the_diff_files_are_a_folding_tree(cx: &mut TestAppContext) {
     cx.simulate_click(ui.center(), Modifiers::default());
     cx.run_until_parked();
     assert!(bounds(cx, "file-src/ui/a.rs".into()).is_some(), "unfolded");
+}
+
+#[gpui::test]
+fn generated_files_start_collapsed(cx: &mut TestAppContext) {
+    let mut s = state();
+    if let Some(PrBody::Loaded {
+        files, generated, ..
+    }) = s.bodies.get_mut(&key(1))
+    {
+        let mut f = files[0].clone();
+        f.filename = "src/gen.rs".into();
+        files.push(f);
+        generated.insert("src/gen.rs".into());
+    }
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    cx.update(|_, cx| pane.update(cx, |p, _| p.tab = PrTab::Diff));
+    cx.run_until_parked();
+    // The diff is built when the pane is drawn.
+    assert!(bounds(cx, "pr-diff".into()).is_some());
+    let diff = cx
+        .update(|_, cx| pane.read(cx).diffs_for_test(&key(1)))
+        .unwrap();
+    cx.update(|_, cx| {
+        let d = diff.read(cx);
+        assert!(d.is_file_collapsed("src/gen.rs"));
+        assert!(!d.is_file_collapsed("src/lib.rs"));
+    });
 }
 
 #[gpui::test]

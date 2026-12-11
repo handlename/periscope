@@ -14,6 +14,7 @@ diff:
   filter_files: ファイルを絞り込む
   open_line: この行をエディタで開く
   no_patch: 差分なし
+  generated: 自動生成
 find:
   placeholder: このペインを検索
   none: 見つかりません

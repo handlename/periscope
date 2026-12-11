@@ -1458,7 +1458,11 @@ impl Render for PrPane {
                 .text_color(c(p.severity[0].0))
                 .child(format!("{}: {reason}", t!("pr.load_failed")))
                 .into_any_element(),
-            Some(PrBody::Loaded { meta, files }) => match self.tab {
+            Some(PrBody::Loaded {
+                meta,
+                files,
+                generated,
+            }) => match self.tab {
                 PrTab::Comments => unreachable!("handled above"),
                 PrTab::Description => div()
                     .id("pr-description")
@@ -1510,7 +1514,7 @@ impl Render for PrPane {
                     let diff = self
                         .diffs
                         .entry(key.clone())
-                        .or_insert_with(|| diff_view::new_state(&files, hide, cx))
+                        .or_insert_with(|| diff_view::new_state(&files, &generated, hide, cx))
                         .clone();
                     match refreshes {
                         Some(n) => self.diff_refreshes.insert(key.clone(), n),
@@ -1552,6 +1556,7 @@ impl Render for PrPane {
                             self.diff_element(&diff, &key, cx),
                             &diff,
                             &files,
+                            &generated,
                             self.show_files.then_some(&self.collapsed_dirs),
                             &self.files_filter,
                             &self.files_filter.read(cx).value(),

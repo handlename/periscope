@@ -13,6 +13,7 @@ diagram:
 diff:
   filter_files: Filter files
   no_patch: no diff
+  generated: generated
   open_line: Open this line in the editor
 find:
   placeholder: Find in this pane

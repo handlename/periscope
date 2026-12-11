@@ -9,6 +9,7 @@ pub mod diff;
 pub mod emoji;
 pub mod find;
 pub mod git_remote;
+pub mod gitattributes;
 pub mod knowledge;
 pub mod line_breaks;
 pub mod mermaid;

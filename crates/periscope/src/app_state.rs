@@ -37,6 +37,9 @@ pub enum PrBody {
     Loaded {
         meta: Box<PrMeta>,
         files: Vec<FileChange>,
+        /// The files `.gitattributes` marks `linguist-generated`, which the
+        /// diff starts collapsed.
+        generated: HashSet<String>,
     },
     Failed(String),
 }
@@ -1253,12 +1256,17 @@ pub fn launch_editor(
 fn fetch_body(github: &GitHubClient, key: &PrKey) -> Result<(PrBody, Vec<PrSummary>), GitHubError> {
     let detail = github.pr_detail(key)?;
     let files = github.pr_files(key)?;
+    // Only decoration: without it every file starts expanded.
+    let generated = github
+        .generated_files(key, &detail.meta.head_sha, &files)
+        .unwrap_or_default();
     // A stack is extra; a failure to read it leaves the PR shown.
     let stack = github.pr_stack(key).unwrap_or_default();
     Ok((
         PrBody::Loaded {
             meta: Box::new(detail.meta),
             files,
+            generated,
         },
         stack,
     ))
