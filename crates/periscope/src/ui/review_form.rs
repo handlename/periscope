@@ -116,7 +116,7 @@ impl Render for ReviewForm {
                 let id = d.id;
                 let key = self.key.clone();
                 let app = self.state.clone();
-                let original = if d.comment.side == Side::Right {
+                let original = if !d.comment.on_file && d.comment.side == Side::Right {
                     pr_pane::lines_of_new_file(
                         state,
                         &self.key,
