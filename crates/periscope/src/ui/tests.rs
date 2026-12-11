@@ -1838,6 +1838,12 @@ fn a_selection_is_quoted_into_the_question(cx: &mut TestAppContext) {
     cx.dispatch_action(AddSelectionToConversation);
     cx.run_until_parked();
     assert_eq!(value(cx), "`src/lib.rs:1`:\n\n```\nnew\n```\n\n");
+    let cursor = |cx: &mut VisualTestContext| cx.update(|_, cx| question.read(cx).cursor());
+    assert_eq!(
+        cursor(cx),
+        value(cx).len(),
+        "typing goes on after the quote"
+    );
     assert!(
         cx.update(|_, cx| state.read(cx).settings.agent_pane),
         "pane opened"
@@ -1858,6 +1864,7 @@ fn a_selection_is_quoted_into_the_question(cx: &mut TestAppContext) {
         v.starts_with("`src/lib.rs:1`:\n\n```\nnew\n```\n\nFrom the review note:\n\n> "),
         "{v}"
     );
+    assert_eq!(cursor(cx), v.len());
 }
 
 #[gpui::test]
@@ -2551,6 +2558,48 @@ fn a_draft_can_be_edited(cx: &mut TestAppContext) {
     assert_eq!(drafts.len(), 1);
     assert_eq!((drafts[0].id, drafts[0].comment.line), (id, 1));
     assert_eq!(body(cx), "Why not reuse?");
+}
+
+#[gpui::test]
+fn asking_scrolls_the_conversation_to_the_end(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let (state, agents) = cx.update(|_, cx| {
+        let r = root.read(cx);
+        (r.state.clone(), r.agents.clone())
+    });
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let (input, question) = cx.update(|_, cx| {
+        let q = agents.read(cx).question.clone();
+        (q.read(cx).input.clone(), q)
+    });
+    let ask = |cx: &mut VisualTestContext, text: &str| {
+        cx.update(|window, cx| {
+            input.update(cx, |s, cx| s.set_value(text, window, cx));
+            question.update(cx, |q, cx| q.ask(window, cx));
+        });
+        cx.run_until_parked();
+    };
+    let long = "Why?\n".repeat(8);
+    for _ in 0..12 {
+        ask(cx, &long);
+    }
+    let last_shown = |cx: &mut VisualTestContext| {
+        let id = cx.update(|_, cx| state.read(cx).records[&key(1)].questions.last().unwrap().id);
+        let messages = bounds(cx, "agent-messages".into()).unwrap();
+        bounds(cx, format!("question-{}-{id}", key(1).file_stem())).is_some_and(|q| {
+            q.bottom() <= messages.bottom() + px(1.) && q.bottom() > messages.top()
+        })
+    };
+
+    // Scrolled back to the top, the latest question is out of sight.
+    crate::ui::find::scroll_handle(crate::ui::find::Pane::Agent).set_offset(point(px(0.), px(0.)));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(!last_shown(cx));
+
+    ask(cx, "And this?");
+    assert!(last_shown(cx), "the question just asked is in view");
 }
 
 #[gpui::test]

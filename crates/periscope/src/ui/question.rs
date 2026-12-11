@@ -18,6 +18,7 @@ use rust_i18n::t;
 
 use crate::app_state::{AppState, PrBody, ReviewDisplay};
 use crate::theme::{Palette, c, palette};
+use crate::ui::find;
 
 /// Whose session a log is: the review's, or a question's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -159,6 +160,8 @@ impl QuestionBox {
         }
         self.state.update(cx, |s, cx| s.ask(key, text, cx));
         self.input.update(cx, |s, cx| s.set_value("", window, cx));
+        // The question just asked is shown at once, at the end.
+        find::scroll_handle(find::Pane::Agent).scroll_to_bottom();
     }
 }
 
