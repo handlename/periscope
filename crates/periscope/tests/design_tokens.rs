@@ -27,6 +27,7 @@ const BASELINE: &[(&str, usize)] = &[
     ("note_pane.rs", 15),
     ("palette.rs", 2),
     ("pr_list.rs", 18),
+    ("pr_pane.rs", 8),
     ("question.rs", 6),
     ("review_form.rs", 1),
     ("root.rs", 5),
@@ -87,13 +88,14 @@ fn violations(line: &str) -> Vec<String> {
             found.push(format!("`.{helper}`: use theme::radius"));
         }
     }
-    if let Some(i) = code.find(".opacity(")
-        && code[i + ".opacity(".len()..]
-            .chars()
-            .next()
-            .is_some_and(|ch| ch.is_ascii_digit())
-    {
-        found.push("raw opacity: use theme::alpha".into());
+    for (i, _) in code.match_indices(".opacity(") {
+        let arg = &code[i + ".opacity(".len()..];
+        let arg = &arg[..arg.find(')').unwrap_or(arg.len())];
+        // Fully hidden or fully shown is not a style choice.
+        let hide_or_show = ["0.", "0.0", "1.", "1.0"].contains(&arg);
+        if arg.starts_with(|ch: char| ch.is_ascii_digit()) && !hide_or_show {
+            found.push("raw opacity: use theme::alpha".into());
+        }
     }
     for (method, step) in spacing_calls(code) {
         if !SPACING_STEPS.contains(&step.as_str()) {
@@ -154,8 +156,11 @@ fn ui_code_uses_design_tokens() {
             continue;
         }
         let source = fs::read_to_string(&path).expect("read source");
-        // Unit tests at the bottom of a file may use raw values.
-        let source = source.split("#[cfg(test)]").next().unwrap_or("");
+        // The unit test module at the bottom of a file may use raw values.
+        let source = source
+            .split("\n#[cfg(test)]\nmod tests {")
+            .next()
+            .unwrap_or("");
         let mut found = Vec::new();
         for (n, line) in source.lines().enumerate() {
             for v in violations(line) {
@@ -200,5 +205,6 @@ fn the_checks_catch_raw_values() {
     assert!(violations(".text_size(text::XS).rounded(radius::SM)").is_empty());
     assert!(violations(".opacity(alpha::DISABLED).rounded_full().w(px(72.))").is_empty());
     assert!(violations("// .text_size(px(11.))").is_empty());
+    assert!(violations(".opacity(0.).group_hover(\"row\", |s| s.opacity(1.))").is_empty());
     assert!(violations(".text_size(px(size * 0.5)) // design-token: allow derived").is_empty());
 }
