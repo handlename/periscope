@@ -143,6 +143,7 @@ pr:
   load_failed: Loading the PR failed
   no_description: No description provided.
 root:
+  command_placeholder: "Search PRs or run a command…"
   hide_agents: Hide agent pane
   show_agents: Show agent pane
   settings: Settings
@@ -300,6 +301,10 @@ palette:
   placeholder: "Type a command, or # to find a PR"
   pr_placeholder: "Find a PR by number, title or repository"
 status:
+  hint_next_pr: "next PR"
+  hint_review: "review"
+  hint_diff: "diff"
+  hint_editor: "editor"
   five_hour: 5h
   seven_day: 7d
   paused_five_hour: "Automatic reviews paused: 5-hour usage %{percent}% ≥ %{limit}%. Manual reviews still run."

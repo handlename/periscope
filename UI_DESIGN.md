@@ -96,11 +96,16 @@ Every font size comes from the type scale in `theme::text`. No other size appear
 - The right pane can be collapsed (the artifact's "wide" view). Collapsed, the layout becomes two panes (260px / 1fr). It is toggled from a toolbar button and from the View menu; the shortcut is fixed in M3
 - There is no layout switch for narrow windows (a spec Non-Goal). The minimum window width is 900px so the three panes do not collapse
 
+### Title bar and status bar
+
+- Title bar: "periscope" and the selected PR's key and title on the left; a command field in the middle (an outline button 360px wide with a search icon, "Search PRs or run a command…" and the ⌘K key) that opens the command palette; the settings button on the right
+- Status bar (28px, `bg`, mono `text::XS`, `muted`): the agent pane toggle, refresh and poll time, and usage on the left; key hints (`kit::key_hint`: next PR, review, diff, editor, taken from the active keymap so user rebinding shows) and the PR pane toggle on the right. Key hints are hidden in Settings
+
 ### Left pane: PR list
 
 - A search field at the top (sticky). It filters by title, `owner/repo#n`, and author
 - Group headings come from the note's `group` ("Other" when absent): 11px, uppercase, `muted`
-- Each row: `owner/repo#n` (mono, `muted`), severity count badges (must / should), title (clamped to two lines), review status, job state
+- Each row has two parts. First line: the unread dot and stack icon when they apply, the title (`text::MD`, clamped to two lines), and the age (mono, `muted`) on the right. Second line (`text::XS`, `muted`, wrapping): `owner/repo#n` (mono), CI mark, stack toggle, severity counts (`kit::count_tag`, must / should), draft badge, review status or job state, the Review / Re-review button, and the reviewers' avatars with their state badges
 - Selected row: `surface` background, a `line` outline, and the `MD` radius, inset 6px from the pane's edges. Hovered rows get the same fill and outline. There is no colored bar on the edge
 - Job state: waiting `○`, running `…` (`accent`), failed `✗` (must), done `✓` (`ok`). A failure shows its reason in a tooltip
 - "Clone path not set" is shown as a `muted` label
@@ -231,6 +236,8 @@ Sizes that are layout, not style (pane widths, the 72px severity column, the dia
 | `panel(p)` | A top-level panel in a pane |
 | `block(p)` | A bordered block inside a panel: code excerpt, card, preview |
 | `meta_row(p)` | A row of secondary facts |
+| `count_tag(p, severity, n)` | A compact severity count such as `M2` in dense rows (PR list), where a full badge would crowd the title |
+| `key_hint(p, kbd, label)` | A keyboard shortcut and what it does, in the status bar |
 | `error_line(p, message)` | A one-line failure in the must color |
 | `scrim()` | The backdrop color behind a modal overlay |
 | `hint(p, message)` | An empty state or footer note |

@@ -5,6 +5,7 @@ use gpui::{
     Subscription, Window, actions, canvas, div, px, relative,
 };
 use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::kbd::Kbd;
 use gpui_component::resizable::{ResizableState, h_resizable, resizable_panel};
 use gpui_component::status_bar::StatusBar;
 use gpui_component::{
@@ -17,6 +18,7 @@ use crate::theme::{c, palette};
 use crate::theme::{radius, text};
 use crate::ui::agent_pane::AgentPane;
 use crate::ui::find::{self, FindOp, Findable};
+use crate::ui::kit;
 use crate::ui::note_pane::{NotePane, QuotePoint, RevealPoint};
 use crate::ui::palette::CommandPalette;
 use crate::ui::pr_list::{PrListView, grouped, local_time};
@@ -154,6 +156,8 @@ pub fn set_menus(cx: &mut gpui::App) {
 /// The default width of each pane, left to right; double-clicking a divider
 /// restores the pane beside it that is not the note pane.
 pub const PANE_WIDTHS: [f32; 4] = [260., 340., 520., 600.];
+/// The width of the command field in the title bar.
+const COMMAND_FIELD_WIDTH: f32 = 360.;
 const NOTE_PANE: usize = 2;
 /// How far from a divider a double click still counts as on it: the width of
 /// the band that drags it.
@@ -489,46 +493,55 @@ impl Render for RootView {
                     }),
             )
             .child(
-                h_flex()
-                    .pr_2()
-                    .gap_1()
-                    .child(
-                        Button::new("open-palette")
-                            .ghost()
-                            .xsmall()
-                            .icon(IconName::Search)
-                            .tooltip_with_action(
-                                t!("menu.palette").to_string(),
-                                &ToggleCommandPalette,
-                                None,
-                            )
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.toggle_palette(window, cx)),
-                            ),
+                Button::new("open-palette")
+                    .outline()
+                    .small()
+                    .w(px(COMMAND_FIELD_WIDTH))
+                    .icon(IconName::Search)
+                    .tooltip_with_action(
+                        t!("menu.palette").to_string(),
+                        &ToggleCommandPalette,
+                        None,
                     )
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_palette(window, cx)))
                     .child(
-                        Button::new("open-settings")
-                            .ghost()
-                            .xsmall()
-                            .icon(IconName::Settings)
-                            .selected(in_settings)
-                            .tooltip_with_action(
-                                if in_settings {
-                                    t!("root.close_settings").to_string()
-                                } else {
-                                    t!("root.settings").to_string()
-                                },
-                                &OpenSettings,
-                                None,
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .justify_between()
+                            .text_color(c(p.muted))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .child(t!("root.command_placeholder").to_string()),
                             )
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                if this.settings.is_some() {
-                                    this.close_settings(window, cx);
-                                } else {
-                                    this.open_settings(window, cx);
-                                }
-                            })),
+                            .children(Kbd::binding_for_action(&ToggleCommandPalette, None, window)),
                     ),
+            )
+            .child(
+                h_flex().pr_2().gap_1().child(
+                    Button::new("open-settings")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::Settings)
+                        .selected(in_settings)
+                        .tooltip_with_action(
+                            if in_settings {
+                                t!("root.close_settings").to_string()
+                            } else {
+                                t!("root.settings").to_string()
+                            },
+                            &OpenSettings,
+                            None,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if this.settings.is_some() {
+                                this.close_settings(window, cx);
+                            } else {
+                                this.open_settings(window, cx);
+                            }
+                        })),
+                ),
             );
         let poll_status = if state.polling {
             t!("list.refreshing").to_string()
@@ -561,12 +574,28 @@ impl Render for RootView {
                 limit = limit
             ),
         });
+        let hints = [
+            (
+                &SelectNextPr as &dyn gpui::Action,
+                t!("status.hint_next_pr"),
+            ),
+            (&Rereview, t!("status.hint_review")),
+            (&ShowDiff, t!("status.hint_diff")),
+            (&OpenInEditor, t!("status.hint_editor")),
+        ]
+        .into_iter()
+        .filter_map(|(action, label)| {
+            Kbd::binding_for_action(action, None, window)
+                .map(|kbd| kit::key_hint(p, kbd, label.to_string()))
+        })
+        .collect::<Vec<_>>();
         let status_bar = StatusBar::new()
             .h(px(28.))
             .px_1()
             .border_t_1()
             .border_color(c(p.line))
-            .bg(c(p.surface))
+            .bg(c(p.bg))
+            .font_family(cx.theme().mono_font_family.clone())
             .text_size(text::XS)
             .text_color(c(p.muted))
             .left(
@@ -620,6 +649,15 @@ impl Render for RootView {
                         .debug_selector(|| "usage".into())
                         .font_family(cx.theme().mono_font_family.clone())
                         .child(usage),
+                )
+            })
+            .when(!in_settings && !hints.is_empty(), |bar| {
+                bar.right(
+                    h_flex()
+                        .debug_selector(|| "key-hints".into())
+                        .gap_3()
+                        .pr_2()
+                        .children(hints),
                 )
             })
             .right(

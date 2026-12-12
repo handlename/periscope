@@ -61,6 +61,25 @@ pub fn badge(p: &Palette, tone: Tone, label: impl IntoElement) -> Div {
     el
 }
 
+/// A compact count of review points of one severity, such as `M2`: the
+/// severity's initial and the count in its color, `XS` semibold, no fill.
+/// For dense rows (the PR list) where a full [`badge`] would crowd the title.
+pub fn count_tag(p: &Palette, severity: Severity, n: usize) -> Div {
+    let (fg, _) = severity_colors(p, severity);
+    let initial = match severity {
+        Severity::Must => "M",
+        Severity::Should => "S",
+        Severity::Question => "Q",
+        Severity::Nit => "N",
+    };
+    div()
+        .flex_none()
+        .text_size(text::XS)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(fg)
+        .child(format!("{initial}{n}"))
+}
+
 /// The heading above a group of content inside a pane: `SM`, semibold,
 /// uppercase, `muted`. The caller sets the space around it (usually
 /// `.mt_4().mb_2()`).
@@ -127,6 +146,17 @@ pub fn hint(p: &Palette, message: impl Into<String>) -> Div {
         .text_size(text::SM)
         .text_color(c(p.muted))
         .child(message.into())
+}
+
+/// A keyboard shortcut next to what it does, for the status bar:
+/// the key in gpui-component's `Kbd` and an `XS`, `muted` label 4px after it.
+pub fn key_hint(p: &Palette, kbd: gpui_component::kbd::Kbd, label: impl Into<String>) -> Div {
+    h_flex()
+        .gap_1()
+        .text_size(text::XS)
+        .text_color(c(p.muted))
+        .child(kbd)
+        .child(label.into())
 }
 
 /// The backdrop color behind a modal overlay: black at `alpha::SCRIM` in both
