@@ -115,7 +115,6 @@ note:
   key_comment: comment
   key_ask: ask Claude
   key_open: open in diff
-  quote_point: Quote this review point in the question
   open_in_diff: Show these lines in the diff
   not_in_diff: "not in the diff"
   not_in_diff_tip: "The diff does not show these lines: the file or the lines are unchanged in this PR."
