@@ -85,6 +85,10 @@ pub const COMMANDS: &[(&str, &str)] = &[
         "periscope.conversation.quoteReviewPoint",
         "periscope::QuoteReviewPoint",
     ),
+    (
+        "periscope.conversation.focusInput",
+        "periscope::FocusQuestion",
+    ),
     ("periscope.pane.findNext", "periscope::FindNext"),
     ("periscope.pane.findPrevious", "periscope::FindPrevious"),
     (
@@ -163,6 +167,8 @@ pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
         "periscope.draft.addSingleComment",
     ),
     (None, "cmd->", "periscope.conversation.addSelection"),
+    // Zed's key for moving to the agent panel.
+    (None, "cmd-?", "periscope.conversation.focusInput"),
     (None, "cmd-g", "periscope.pane.findNext"),
     (None, "shift-cmd-g", "periscope.pane.findPrevious"),
     (Some("Panes"), "up", "periscope.pane.selectPrevious"),

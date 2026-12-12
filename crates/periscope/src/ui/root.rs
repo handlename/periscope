@@ -48,6 +48,7 @@ actions!(
         AddSingleComment,
         AddSelectionToConversation,
         QuoteReviewPoint,
+        FocusQuestion,
         CommentOnPoint,
         OpenPoint,
         FocusListPane,
@@ -143,6 +144,7 @@ pub fn set_menus(cx: &mut gpui::App) {
             item("menu.focus_agents", Box::new(FocusAgentPane)),
             item("menu.focus_note", Box::new(FocusNotePane)),
             item("menu.focus_pr", Box::new(FocusPrPane)),
+            item("menu.focus_question", Box::new(FocusQuestion)),
             MenuItem::separator(),
             item("menu.prev_step", Box::new(PrevStep)),
             item("menu.next_step", Box::new(NextStep)),
@@ -430,6 +432,21 @@ impl RootView {
         if let Some(quoted) = note.point_quote(note.last_point.unwrap_or(0), cx) {
             self.insert_quote(&quoted, window, cx);
         }
+    }
+
+    /// Moves the keyboard to the question to the agent, after what is
+    /// already typed, opening the agent conversations pane.
+    pub fn focus_question(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.state.read(cx).settings.agent_pane {
+            self.toggle_agent_pane(cx);
+        }
+        let input = self.agents.read(cx).question.read(cx).input.clone();
+        input.update(cx, |s, cx| {
+            let end = s.value().len();
+            s.set_selected_range(end..end, cx);
+            s.focus(window, cx);
+        });
+        cx.notify();
     }
 
     /// Adds `quoted` to the question to the agent, opening the agent
@@ -932,6 +949,9 @@ impl Render for RootView {
             .on_action(cx.listener(|this, _: &FocusAgentPane, window, cx| {
                 this.focus_pane(PaneFocus::Agent, window, cx)
             }))
+            .on_action(
+                cx.listener(|this, _: &FocusQuestion, window, cx| this.focus_question(window, cx)),
+            )
             .on_action(cx.listener(|this, _: &FocusNotePane, window, cx| {
                 this.focus_pane(PaneFocus::Note, window, cx)
             }))

@@ -69,6 +69,7 @@ list:
 menu:
   focus_list: PR 一覧
   focus_agents: エージェントとの対話
+  focus_question: エージェントへの質問
   focus_note: ノート
   focus_pr: PR ペイン
   services: サービス
@@ -290,6 +291,7 @@ cmd:
   close_settings: "periscope: 設定を閉じる"
   focus_list: "ペイン: PR 一覧にフォーカス"
   focus_agents: "ペイン: エージェントとの対話にフォーカス"
+  focus_question: "対話: 質問の入力欄にフォーカス"
   focus_note: "ペイン: ノートにフォーカス"
   focus_pr: "ペイン: PR ペインにフォーカス"
   select_next: "ペイン: 次を選択（PR または指摘）"
