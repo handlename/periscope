@@ -144,8 +144,8 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.pane.selectNext` | Next PR, or next review point in the note | `down`, `j` | `Panes` (`j`: `Panes && !Input && !Settings`) |
 | `periscope.note.commentOnPoint` | Start a draft review comment from the focused review point | `c` | `Panes && !Input && !Settings` |
 | `periscope.note.openPoint` | Open the focused review point in the diff (from the PR list: move to the note) | `o`, `enter` | `Panes && !Input && !Settings` |
-| `periscope.list.selectPrevious` | Previous PR |  |  |
-| `periscope.list.selectNext` | Next PR |  |  |
+| `periscope.list.selectPrevious` | Previous PR, from any pane (a text field keeps the key for the start of its text) | `cmd-up` |  |
+| `periscope.list.selectNext` | Next PR, from any pane (a text field keeps the key for the end of its text) | `cmd-down` |  |
 | `periscope.list.groupByTopic` | Group the PR list by topic |  |  |
 | `periscope.list.groupByRepository` | Group the PR list by repository |  |  |
 | `periscope.list.groupByCreatedOldest` | Group the PR list by creation date, oldest first |  |  |
