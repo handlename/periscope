@@ -115,6 +115,7 @@ note:
   key_comment: comment
   key_ask: ask Claude
   key_open: open in diff
+  key_editor: open in editor
   open_in_diff: Show these lines in the diff
   not_in_diff: "not in the diff"
   not_in_diff_tip: "The diff does not show these lines: the file or the lines are unchanged in this PR."
@@ -299,6 +300,7 @@ cmd:
   select_previous: "Pane: Select previous (PR or review point)"
   comment_on_point: "Note: Draft a review comment from the focused point"
   open_point: "Note: Open the focused point in the diff"
+  open_point_editor: "Note: Open the focused point in the editor"
   quote_review_point: "Conversation: Quote the review point in the question"
   group_by_topic: "PR list: Group by topic"
   group_by_repository: "PR list: Group by repository"

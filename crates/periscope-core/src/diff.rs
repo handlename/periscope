@@ -217,9 +217,71 @@ pub fn new_line_for(patch: &str, old: u32) -> u32 {
     1
 }
 
+/// The line of the new file to put at the top of a unified diff view `rows`
+/// rows tall so that new lines `start..=end` of `patch` sit in its middle.
+/// Every line of a hunk is a row, and the fold between two hunks is one; a
+/// removed line or a fold has no new line to scroll to, so the top is the
+/// first new line below the row reached. `start` itself when the patch does
+/// not show it, or when the range does not fit the view.
+pub fn centered_top(patch: &str, start: u32, end: u32, rows: usize) -> u32 {
+    // The rows as a unified diff shows them: a new line or none.
+    let mut flat: Vec<Option<u32>> = Vec::new();
+    for (ix, hunk) in parse_patch(patch).into_iter().enumerate() {
+        if ix > 0 {
+            flat.push(None);
+        }
+        flat.extend(hunk.lines.iter().map(|l| l.new_line));
+    }
+    let Some(first) = flat.iter().position(|l| *l == Some(start)) else {
+        return start;
+    };
+    let last = flat
+        .iter()
+        .position(|l| *l == Some(end.max(start)))
+        .unwrap_or(first);
+    let shown = last.saturating_sub(first) + 1;
+    let above = rows.saturating_sub(shown) / 2;
+    flat[first.saturating_sub(above)..first]
+        .iter()
+        .find_map(|l| *l)
+        .unwrap_or(start)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn centered_top_puts_the_range_in_the_middle() {
+        // New lines 1..=12 in one hunk, with a removed line before 7.
+        let mut patch = String::from("@@ -1,12 +1,12 @@\n");
+        for n in 1..=12 {
+            if n == 7 {
+                patch.push_str("-old\n");
+            }
+            patch.push_str(&format!(" line {n}\n"));
+        }
+        // 9 rows, 1 for the range: 4 rows above line 8 are 7, the removed
+        // line, 6 and 5.
+        assert_eq!(centered_top(&patch, 8, 8, 9), 5);
+        // A removed line at the top goes to the new line below it.
+        assert_eq!(centered_top(&patch, 8, 8, 5), 7);
+        // Near the top there is nothing more above.
+        assert_eq!(centered_top(&patch, 2, 2, 20), 1);
+        // A range taller than the view starts at the top.
+        assert_eq!(centered_top(&patch, 2, 11, 5), 2);
+        // Lines the patch does not show.
+        assert_eq!(centered_top(&patch, 40, 42, 9), 40);
+    }
+
+    #[test]
+    fn centered_top_counts_the_fold_between_hunks() {
+        let patch = "@@ -1,2 +1,2 @@\n a\n b\n@@ -20,2 +20,2 @@\n c\n d\n";
+        // Above line 21: line 20, the fold, line 2.
+        assert_eq!(centered_top(patch, 21, 21, 7), 2);
+        // Above line 20: the fold, then line 2.
+        assert_eq!(centered_top(patch, 20, 20, 3), 20);
+    }
 
     const PATCH: &str = "@@ -10,4 +10,5 @@ fn load() {\n     let a = 1;\n-    let b = 2;\n+    let b = 3;\n+    let c = 4;\n     a + b\n }\n\\ No newline at end of file";
 

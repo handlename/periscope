@@ -133,6 +133,7 @@ Every font size comes from the type scale in `theme::text`. No other size appear
 - Sticky header: title, state, an "open on GitHub" link, and tabs (Description / Diff). The selected tab has a 2px `accent` underline
 - Description: Markdown (gpui-component `TextView`)
 - Diff: one collapsible block per file, with a 230px file list fixed on the right (can be hidden). Hunk headers use the `accent_soft` background
+- Review points in the diff: each point the diff shows has a marker in the gutter lane at its first shown line, always visible: its severity's icon (must `CircleAlert`, should `TriangleAlert`, question `CircleQuestionMark`, nit `Info`) in the severity color. Clicking it focuses the point in the note and marks its lines. The lines of the point last opened are marked with `accent` at `alpha::SELECTED`, and opening a point scrolls its lines to the middle of the view
 - Hovering a line shows a "+" button to add a draft comment. Draft comments have a dashed border in the should color
 - Threads appear below their line. The review submission form opens from a button to the right of the tabs
 

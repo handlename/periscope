@@ -168,6 +168,32 @@ impl NotePane {
         cx.notify();
     }
 
+    /// Focuses the review point at `ix` among all of the note's, showing its
+    /// severity if the filter hid it, and scrolls it into view.
+    pub fn focus_point(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let points = {
+            let state = self.state.read(cx);
+            state
+                .selected
+                .as_ref()
+                .and_then(|k| state.records.get(k))
+                .and_then(|r| r.note.as_ref())
+                .map(|n| n.review_points.clone())
+                .unwrap_or_default()
+        };
+        let Some(point) = points.get(ix) else {
+            return;
+        };
+        self.shown.insert(point.severity);
+        let shown = points[..ix]
+            .iter()
+            .filter(|r| self.shown.contains(&r.severity))
+            .count();
+        self.last_point = Some(shown);
+        self.scroll_to_focus = true;
+        cx.notify();
+    }
+
     fn focused_point(&self, cx: &App) -> Option<ReviewPoint> {
         self.shown_points(cx).into_iter().nth(self.last_point?)
     }
@@ -800,14 +826,15 @@ impl NotePane {
 /// What can be done with the focused review point, shown inside it: each
 /// with its key, and each runs when clicked. A point whose lines the diff
 /// does not show offers no comment, which GitHub would refuse, and one whose
-/// file is not in the diff has nothing to open there either.
+/// file is not in the diff has nothing to open there either. Every point
+/// opens in the editor, which reads the PR's worktree.
 fn point_keys(
     p: &'static Palette,
     in_diff: Option<InDiff>,
     window: &Window,
     cx: &App,
 ) -> impl IntoElement {
-    use crate::ui::root::{CommentOnPoint, OpenPoint, QuoteReviewPoint};
+    use crate::ui::root::{CommentOnPoint, OpenPoint, OpenPointInEditor, QuoteReviewPoint};
     let item = |id: &'static str, action: Box<dyn gpui::Action>, label: String| {
         let kbd = crate::ui::root::panes_binding(action.as_ref(), window, cx);
         h_flex()
@@ -849,6 +876,11 @@ fn point_keys(
                 t!("note.key_open").to_string(),
             ))
         })
+        .child(item(
+            "point-editor",
+            Box::new(OpenPointInEditor),
+            t!("note.key_editor").to_string(),
+        ))
 }
 
 /// `focus` is set when the keyboard is on the point: the cell that records

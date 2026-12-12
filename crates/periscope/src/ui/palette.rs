@@ -79,6 +79,10 @@ pub fn commands() -> Vec<(String, Box<dyn Action>)> {
         (t!("cmd.select_previous").into(), Box::new(SelectPrevious)),
         (t!("cmd.comment_on_point").into(), Box::new(CommentOnPoint)),
         (t!("cmd.open_point").into(), Box::new(OpenPoint)),
+        (
+            t!("cmd.open_point_editor").into(),
+            Box::new(OpenPointInEditor),
+        ),
         (t!("cmd.review").into(), Box::new(Rereview)),
         (t!("cmd.refresh").into(), Box::new(RefreshList)),
         (t!("cmd.refresh_pr").into(), Box::new(RefreshPr)),
