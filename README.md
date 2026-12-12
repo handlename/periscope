@@ -1,4 +1,6 @@
-# PeRiscope
+<img alt="periscope app icon" src="doc/images/icon.png" width="96">
+
+# Periscope
 
 A macOS app for reviewing GitHub pull requests with [Claude Code](https://docs.claude.com/en/docs/claude-code) at your side.
 

@@ -1,4 +1,6 @@
-# PeRiscope
+<img alt="periscope アプリアイコン" src="doc/images/icon.png" width="96">
+
+# Periscope
 
 [Claude Code](https://docs.claude.com/ja/docs/claude-code) と一緒に GitHub の Pull Request をレビューするための macOS アプリです。
 
