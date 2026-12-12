@@ -6,7 +6,7 @@ use periscope_core::note::parse_note;
 use periscope_core::pr::{CiState, PrKey, PrSummary, Reviewer, ReviewerState};
 use periscope_core::prompt::{FileChange, PrMeta};
 use periscope_core::record::PrRecord;
-use periscope_core::settings::{Appearance, RepoSetting, Settings};
+use periscope_core::settings::{Appearance, Locale, RepoSetting, Settings};
 
 use crate::app_state::{AppState, PrBody};
 use crate::env::Tools;
@@ -17,7 +17,10 @@ const NOTE: &str = include_str!(concat!(
     "/../periscope-core/fixtures/review_note.json"
 ));
 
-pub fn state(dark: bool) -> AppState {
+/// The fixture state. `locale` is the UI language (`en` or `ja`, default `ja`).
+/// Every repository and person in it is made up, so screenshots of it can be
+/// published.
+pub fn state(dark: bool, locale: Option<&str>) -> AppState {
     let dir = std::env::temp_dir().join(format!("periscope-preview-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut settings = Settings::default();
@@ -26,23 +29,38 @@ pub fn state(dark: bool) -> AppState {
     } else {
         Appearance::Light
     };
-    settings.locale = periscope_core::settings::Locale::Ja;
-    settings.repos = vec![RepoSetting {
-        repo: "natureglobal/nature-server".into(),
-        clone_path: dir.clone(),
-    }];
+    settings.locale = match locale {
+        Some("en") => Locale::En,
+        _ => Locale::Ja,
+    };
+    settings.repos = ["example/api", "example/web"]
+        .into_iter()
+        .map(|repo| RepoSetting {
+            repo: repo.into(),
+            clone_path: dir.clone(),
+        })
+        .collect();
     let rv = |l: &str, s: ReviewerState| Reviewer {
         login: l.into(),
         state: s,
         team: false,
     };
-    // number, group, title, CI, reviewers, draft
-    type Row<'a> = (u64, &'a str, &'a str, Option<CiState>, Vec<Reviewer>, bool);
+    // repo, number, group, title, CI, reviewers, draft
+    type Row<'a> = (
+        &'a str,
+        u64,
+        &'a str,
+        &'a str,
+        Option<CiState>,
+        Vec<Reviewer>,
+        bool,
+    );
     let rows: Vec<Row> = vec![
         (
-            376,
+            "api",
+            42,
             "Performance",
-            "chore(deps): update dependency ruby to v4",
+            "Cache the parsed config between requests",
             Some(CiState::Passed),
             vec![
                 rv("alice", ReviewerState::Approved),
@@ -51,17 +69,19 @@ pub fn state(dark: bool) -> AppState {
             false,
         ),
         (
-            834,
+            "web",
+            128,
             "Performance",
-            "Update dependency ruby to v4",
+            "Lazy-load the settings page",
             Some(CiState::Failed),
             vec![rv("carol", ReviewerState::ChangesRequested)],
             false,
         ),
         (
-            298,
+            "api",
+            45,
             "Reliability",
-            "feat: nature-server が確かめた時刻で uncertaintyInMilliseconds を決める",
+            "Retry webhook deliveries with backoff",
             Some(CiState::Passed),
             vec![
                 rv("dave", ReviewerState::Commented),
@@ -71,15 +91,17 @@ pub fn state(dark: bool) -> AppState {
             false,
         ),
         (
-            456,
+            "web",
+            131,
             "Reliability",
-            "[irdb] Add aqua/aqa-re1a",
+            "Keep the draft when the upload fails",
             Some(CiState::Running),
             vec![rv("gina", ReviewerState::Pending)],
             false,
         ),
         (
-            44,
+            "api",
+            51,
             "Other",
             "Rename the handler module",
             None,
@@ -89,8 +111,8 @@ pub fn state(dark: bool) -> AppState {
     ];
     let mut records = HashMap::new();
     let mut prs = Vec::new();
-    for (n, group, title, ci, reviewers, draft) in rows {
-        let key = PrKey::new("natureglobal", "nature-server", n);
+    for (repo, n, group, title, ci, reviewers, draft) in rows {
+        let key = PrKey::new("example", repo, n);
         if !draft {
             let mut note = parse_note(&serde_json::from_str(NOTE).unwrap()).unwrap();
             note.group = group.into();

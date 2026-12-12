@@ -269,6 +269,19 @@ impl RootView {
         let agents = cx.new(|cx| AgentPane::new(state.clone(), window, cx));
         let note = cx.new(|cx| NotePane::new(state.clone(), window, cx));
         let pr_pane = cx.new(|cx| PrPane::new(state.clone(), window, cx));
+        // PERISCOPE_PREVIEW_TAB=diff|comments opens that tab of the PR pane in
+        // the fixture preview (debug builds only), for screenshots.
+        #[cfg(debug_assertions)]
+        if std::env::var_os("PERISCOPE_PREVIEW").is_some() {
+            let tab = match std::env::var("PERISCOPE_PREVIEW_TAB").as_deref() {
+                Ok("diff") => Some(PrTab::Diff),
+                Ok("comments") => Some(PrTab::Comments),
+                _ => None,
+            };
+            if let Some(tab) = tab {
+                pr_pane.update(cx, |p, _| p.tab = tab);
+            }
+        }
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         cx.set_global(PanesFocus(focus.clone()));
