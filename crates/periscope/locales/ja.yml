@@ -116,6 +116,8 @@ note:
   key_ask: Claude に質問
   key_open: 差分で開く
   open_in_diff: 差分でこの行を表示
+  not_in_diff: "差分外"
+  not_in_diff_tip: "この行は差分に含まれていません(この PR で変更のないファイルまたは行です)。"
   call_tree: 呼び出しツリー
   no_selection: 一覧から PR を選んでください。
   none: この PR のノートはまだありません。

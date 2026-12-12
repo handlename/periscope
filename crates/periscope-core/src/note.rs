@@ -295,6 +295,24 @@ pub struct PointTarget {
     pub end: u32,
 }
 
+impl PointTarget {
+    /// Whether the PR's diff shows any of the lines: the file is among the
+    /// PR's `files` and one of its hunks covers a line of the range.
+    pub fn in_diff(&self, files: &[crate::prompt::FileChange]) -> bool {
+        let Some(patch) = files
+            .iter()
+            .find(|f| f.filename == self.path)
+            .and_then(|f| f.patch.as_deref())
+        else {
+            return false;
+        };
+        let (start, end) = (self.start.min(self.end), self.start.max(self.end));
+        crate::diff::parse_patch(patch)
+            .iter()
+            .any(|h| h.new_start <= end && start < h.new_start + h.new_len)
+    }
+}
+
 /// Reads `path:line`, and the forms agents also write: `path:10-20`,
 /// `path:L10-L20` and `path#L10`.
 pub fn parse_location(location: &str) -> Option<PointTarget> {
@@ -358,6 +376,28 @@ pub(crate) mod tests {
 
     fn sample() -> Value {
         serde_json::from_str(SAMPLE).unwrap()
+    }
+
+    #[test]
+    fn a_target_is_in_the_diff_when_a_hunk_covers_one_of_its_lines() {
+        let files = [crate::prompt::FileChange {
+            filename: "src/a.rs".into(),
+            status: "modified".into(),
+            additions: 1,
+            deletions: 1,
+            patch: Some("@@ -10,3 +10,3 @@\n a\n-b\n+B\n c".into()),
+        }];
+        let target = |path: &str, start, end| PointTarget {
+            path: path.into(),
+            start,
+            end,
+        };
+        assert!(target("src/a.rs", 11, 11).in_diff(&files));
+        assert!(target("src/a.rs", 5, 10).in_diff(&files));
+        assert!(target("src/a.rs", 12, 20).in_diff(&files));
+        assert!(!target("src/a.rs", 13, 20).in_diff(&files));
+        assert!(!target("src/a.rs", 1, 9).in_diff(&files));
+        assert!(!target("src/b.rs", 11, 11).in_diff(&files));
     }
 
     #[test]
