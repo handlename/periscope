@@ -846,6 +846,9 @@ impl AppState {
             .store
             .save_settings(&settings)
             .map_err(|e| e.to_string());
+        if settings.appearance != self.settings.appearance {
+            crate::theme::set_appearance(settings.appearance, cx);
+        }
         let repoll = settings.query != self.settings.query
             || settings.poll_interval_secs() != self.settings.poll_interval_secs();
         self.settings = settings;

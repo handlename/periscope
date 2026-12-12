@@ -11,8 +11,8 @@ use gpui_component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{ActiveTheme, IconName, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::settings::{
-    Locale, MODEL_CHOICES, RepoSetting, Settings, github_repo_from_git_config, parse_model,
-    parse_usage_limit,
+    Appearance, Locale, MODEL_CHOICES, RepoSetting, Settings, github_repo_from_git_config,
+    parse_model, parse_usage_limit,
 };
 use rust_i18n::t;
 
@@ -42,6 +42,7 @@ pub struct SettingsView {
     repos: Vec<RepoRow>,
     next_row: u64,
     locale: Locale,
+    appearance: Appearance,
     hide_whitespace: bool,
     knowledge_profile: bool,
     knowledge: Entity<TextareaState>,
@@ -143,6 +144,7 @@ impl SettingsView {
             repos: Vec::new(),
             next_row: 0,
             locale: settings.locale,
+            appearance: settings.appearance,
             hide_whitespace: settings.hide_whitespace,
             knowledge_profile: settings.knowledge_profile,
             knowledge,
@@ -248,6 +250,7 @@ impl SettingsView {
             })
             .collect();
         settings.locale = self.locale;
+        settings.appearance = self.appearance;
         settings.hide_whitespace = self.hide_whitespace;
         settings.knowledge_profile = self.knowledge_profile;
 
@@ -429,6 +432,22 @@ impl Render for SettingsView {
                     cx.notify();
                 }))
         };
+        let appearance_button = |appearance: Appearance| {
+            let (id, label) = match appearance {
+                Appearance::System => ("appearance-system", t!("settings.appearance_system")),
+                Appearance::Light => ("appearance-light", t!("settings.appearance_light")),
+                Appearance::Dark => ("appearance-dark", t!("settings.appearance_dark")),
+            };
+            Button::new(id)
+                .small()
+                .outline()
+                .selected(self.appearance == appearance)
+                .label(label.to_string())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.appearance = appearance;
+                    cx.notify();
+                }))
+        };
         v_flex()
             .id("settings-view")
             .debug_selector(|| "settings-view".into())
@@ -588,6 +607,22 @@ impl Render for SettingsView {
                                     .label(t!("settings.add_repo").to_string())
                                     .on_click(cx.listener(|this, _, _, cx| this.pick_repo(cx))),
                             ),
+                    ))
+                    .child(field(
+                        t!("settings.appearance").into(),
+                        v_flex()
+                            .gap_1()
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .child(appearance_button(Appearance::System))
+                                    .child(appearance_button(Appearance::Light))
+                                    .child(appearance_button(Appearance::Dark)),
+                            )
+                            .child(crate::ui::kit::hint(
+                                p,
+                                t!("settings.appearance_hint").to_string(),
+                            )),
                     ))
                     .child(field(
                         t!("settings.language").into(),

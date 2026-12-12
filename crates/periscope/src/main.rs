@@ -45,6 +45,7 @@ fn main() {
             #[cfg(target_os = "macos")]
             periscope::dock_icon::set();
             rust_i18n::set_locale(settings.locale.code());
+            theme::choose(settings.appearance, cx);
             let keymap_errors = match &keymap {
                 Ok(text) => ui::root::bind_keys(text.as_deref(), cx),
                 Err(e) => {

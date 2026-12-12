@@ -4,10 +4,11 @@
 
 use std::sync::Arc;
 
-use gpui::{App, Hsla, Pixels, Rgba, SharedString, Window, px, rgb};
+use gpui::{App, Global, Hsla, Pixels, Rgba, SharedString, Window, WindowAppearance, px, rgb};
 use gpui_component::highlighter::{HighlightTheme, SyntaxColors};
-use gpui_component::{ActiveTheme, Theme};
+use gpui_component::{ActiveTheme, Theme, ThemeMode};
 use periscope_core::note::Severity;
+use periscope_core::settings::Appearance;
 
 pub struct Palette {
     pub bg: u32,
@@ -25,19 +26,19 @@ pub struct Palette {
 }
 
 pub const LIGHT: Palette = Palette {
-    bg: 0xf6f7f9,
+    bg: 0xfbfbfc,
     surface: 0xffffff,
-    fg: 0x1b2230,
-    muted: 0x5d6779,
-    line: 0xdde1e8,
-    accent: 0x2f5fd0,
-    accent_soft: 0xe6edfb,
+    fg: 0x18181b,
+    muted: 0x5b5b63,
+    line: 0xe4e4e7,
+    accent: 0x4f56e8,
+    accent_soft: 0xeef0ff,
     ok: 0x1d7a46,
     severity: [
         (0xc62f2f, 0xfbe9e9),
-        (0xb86e00, 0xfcf1dd),
+        (0xa35f00, 0xfcf1dd),
         (0x6b4fc7, 0xefebfb),
-        (0x5d6779, 0xeceef2),
+        (0x5b5b63, 0xefeff2),
     ],
     syntax: [
         0xa8327a, 0x1f7a3f, 0xb05a00, 0x6e7781, 0x5a3fc0, 0x0b6e99, 0x7a5c00,
@@ -45,19 +46,19 @@ pub const LIGHT: Palette = Palette {
 };
 
 pub const DARK: Palette = Palette {
-    bg: 0x12151b,
-    surface: 0x1a1f28,
-    fg: 0xe3e7ee,
-    muted: 0x9aa4b5,
-    line: 0x2c3340,
-    accent: 0x7ea2ff,
-    accent_soft: 0x222d45,
+    bg: 0x0e0e10,
+    surface: 0x1c1c21,
+    fg: 0xe6e6e9,
+    muted: 0x8a8a93,
+    line: 0x26262b,
+    accent: 0x7c83ff,
+    accent_soft: 0x1a1b33,
     ok: 0x5fd394,
     severity: [
-        (0xff7b7b, 0x3a1e22),
-        (0xf0b45a, 0x3a2e1a),
-        (0xb5a2ff, 0x2a2442),
-        (0x9aa4b5, 0x252b36),
+        (0xff7b7b, 0x33191c),
+        (0xf0b45a, 0x332816),
+        (0xb5a2ff, 0x241f3d),
+        (0x8a8a93, 0x1f1f24),
     ],
     syntax: [
         0xff8ac4, 0x8fd99a, 0xf5b26b, 0x8b95a7, 0xb9a4ff, 0x6fc6ec, 0xe3c36b,
@@ -113,6 +114,38 @@ pub mod alpha {
     pub const SETTLED: f32 = 0.75;
 }
 
+/// The appearance chosen in Settings, kept as a global so that
+/// [`apply`] can honor it whenever macOS changes its own appearance.
+#[derive(Clone, Copy, Default)]
+struct Chosen(Appearance);
+
+impl Global for Chosen {}
+
+/// Records the appearance from Settings for the next [`apply`], without
+/// recoloring anything yet. Called once at startup.
+pub fn choose(appearance: Appearance, cx: &mut App) {
+    cx.set_global(Chosen(appearance));
+}
+
+/// Switches to `appearance` (from Settings) and recolors the UI.
+pub fn set_appearance(appearance: Appearance, cx: &mut App) {
+    choose(appearance, cx);
+    let system = cx.window_appearance();
+    apply_mode(mode_for(appearance, system), cx);
+    cx.refresh_windows();
+}
+
+fn mode_for(appearance: Appearance, system: WindowAppearance) -> ThemeMode {
+    match appearance {
+        Appearance::Light => ThemeMode::Light,
+        Appearance::Dark => ThemeMode::Dark,
+        Appearance::System => match system {
+            WindowAppearance::Dark | WindowAppearance::VibrantDark => ThemeMode::Dark,
+            WindowAppearance::Light | WindowAppearance::VibrantLight => ThemeMode::Light,
+        },
+    }
+}
+
 /// The palette for the current appearance.
 pub fn palette(cx: &App) -> &'static Palette {
     if cx.theme().is_dark() { &DARK } else { &LIGHT }
@@ -132,13 +165,19 @@ pub fn severity_colors(p: &Palette, s: Severity) -> (Hsla, Hsla) {
     (c(fg), c(soft))
 }
 
-const SANS: &[&str] = &["IBM Plex Sans JP", ".SystemUIFont"];
+const SANS: &[&str] = &["Inter", ".SystemUIFont"];
 const MONO: &[&str] = &["JetBrains Mono", "Menlo"];
 
-/// Follows the OS appearance and maps the tokens onto the gpui-component theme.
-/// Called at startup and whenever the window appearance changes.
+/// Takes the appearance chosen in Settings (macOS's own for System) and maps
+/// the tokens onto the gpui-component theme. Called at startup and whenever
+/// the window appearance changes.
 pub fn apply(window: &mut Window, cx: &mut App) {
-    Theme::sync_system_appearance(Some(window), cx);
+    let chosen = cx.try_global::<Chosen>().copied().unwrap_or_default().0;
+    apply_mode(mode_for(chosen, window.appearance()), cx);
+}
+
+fn apply_mode(mode: ThemeMode, cx: &mut App) {
+    Theme::change(mode, None, cx);
     let installed = cx.text_system().all_font_names();
     let pick = |choices: &[&str]| -> SharedString {
         choices

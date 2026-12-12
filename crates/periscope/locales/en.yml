@@ -150,6 +150,11 @@ root:
   hide_pr: Hide PR pane
   show_pr: Show PR pane
 settings:
+  appearance: "Theme"
+  appearance_system: "System"
+  appearance_light: "Light"
+  appearance_dark: "Dark"
+  appearance_hint: "System follows the macOS appearance and switches with it."
   diff: Diff
   knowledge: Knowledge profile
   knowledge_enabled: Learn what I know from my questions

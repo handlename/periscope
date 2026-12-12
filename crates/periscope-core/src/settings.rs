@@ -45,6 +45,8 @@ pub struct Settings {
     /// Whether questions update the knowledge profile and reviews and
     /// answers are given it.
     pub knowledge_profile: bool,
+    /// Light or dark colors, or whichever macOS uses.
+    pub appearance: Appearance,
 }
 
 impl Default for Settings {
@@ -65,6 +67,7 @@ impl Default for Settings {
             pr_grouping: PrGrouping::Topic,
             hide_whitespace: false,
             knowledge_profile: true,
+            appearance: Appearance::System,
         }
     }
 }
@@ -235,6 +238,17 @@ pub enum Locale {
     Ja,
 }
 
+/// The color scheme of the UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Appearance {
+    /// Follows the macOS appearance and switches with it.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
 impl Locale {
     pub fn code(self) -> &'static str {
         match self {
@@ -339,6 +353,7 @@ mod tests {
                 clone_path: "/src/app".into(),
             }],
             locale: Locale::Ja,
+            appearance: Appearance::Dark,
             ..Settings::default()
         };
         s.set_poll_interval_secs(120);
@@ -353,6 +368,13 @@ mod tests {
         let mut s = Settings::default();
         s.set_poll_interval_secs(0);
         assert_eq!(s.poll_interval_secs(), MIN_POLL_INTERVAL_SECS);
+    }
+
+    #[test]
+    fn appearance_is_lowercase_in_json() {
+        let s: Settings = serde_json::from_str(r#"{"appearance": "light"}"#).unwrap();
+        assert_eq!(s.appearance, Appearance::Light);
+        assert_eq!(Settings::default().appearance, Appearance::System);
     }
 
     #[test]
