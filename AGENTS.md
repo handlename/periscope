@@ -26,3 +26,11 @@ Guidance for coding agents working in this repository. Terms follow [GLOSSARY.md
 ## Documentation
 
 All documentation in the repository is written in English.
+
+## Pull requests and releases
+
+Releases are cut by [tagpr](https://github.com/Songmu/tagpr), which reads the labels of the merged pull requests to pick the next version.
+
+- Label every pull request that changes behavior (a feature, a fix, a removal) `minor`.
+- Do not use `major` while the version is 0.x. Periscope is alpha, so changes that break compatibility are expected and still go out as `minor`.
+- A pull request that only touches documentation, tests, or tooling needs no label (a patch release).
