@@ -44,6 +44,25 @@ pub struct RevealPoint(pub PointTarget);
 
 impl gpui::EventEmitter<RevealPoint> for NotePane {}
 
+/// How much of a review point the PR's diff shows: its file, and its lines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InDiff {
+    pub file: bool,
+    pub lines: bool,
+}
+
+/// Where `target` stands in the selected PR's diff; `None` while the PR's
+/// files are loading.
+fn diff_presence(state: &AppState, key: &PrKey, target: &PointTarget) -> Option<InDiff> {
+    match state.bodies.get(key)? {
+        PrBody::Loaded { files, .. } => Some(InDiff {
+            file: files.iter().any(|f| f.filename == target.path),
+            lines: target.in_diff(files),
+        }),
+        _ => None,
+    }
+}
+
 pub struct NotePane {
     state: Entity<AppState>,
     /// Severities whose review points are shown.
@@ -156,6 +175,13 @@ impl NotePane {
     /// The lines of the focused point, when it names them.
     pub fn focused_target(&self, cx: &App) -> Option<PointTarget> {
         self.focused_point(cx)?.target()
+    }
+
+    /// Where the focused point stands in the diff, once the PR's files are in.
+    pub fn focused_in_diff(&self, cx: &App) -> Option<InDiff> {
+        let target = self.focused_target(cx)?;
+        let state = self.state.read(cx);
+        diff_presence(state, state.selected.as_ref()?, &target)
     }
 
     /// The focused point as the start of a review comment: its title in bold,
@@ -407,19 +433,15 @@ impl NotePane {
                         .child(self.points_heading(note, p, cx))
                         .children(self.visible_points(note).into_iter().enumerate().map(
                             |(i, r)| {
+                                let in_diff =
+                                    r.target().and_then(|t| diff_presence(state, &key, &t));
                                 let focus =
                                     (self.pane_focused && self.last_point == Some(i)).then(|| {
                                         (
                                             self.focus_bounds.clone(),
-                                            point_keys(p, window, cx).into_any_element(),
+                                            point_keys(p, in_diff, window, cx).into_any_element(),
                                         )
                                     });
-                                let in_diff = match state.bodies.get(&key) {
-                                    Some(PrBody::Loaded { files, .. }) => {
-                                        r.target().map(|t| t.in_diff(files))
-                                    }
-                                    _ => None,
-                                };
                                 point_view(r, i, in_diff, focus, p, &mono, cx)
                             },
                         ));
@@ -776,8 +798,15 @@ impl NotePane {
 }
 
 /// What can be done with the focused review point, shown inside it: each
-/// with its key, and each runs when clicked.
-fn point_keys(p: &'static Palette, window: &Window, cx: &App) -> impl IntoElement {
+/// with its key, and each runs when clicked. A point whose lines the diff
+/// does not show offers no comment, which GitHub would refuse, and one whose
+/// file is not in the diff has nothing to open there either.
+fn point_keys(
+    p: &'static Palette,
+    in_diff: Option<InDiff>,
+    window: &Window,
+    cx: &App,
+) -> impl IntoElement {
     use crate::ui::root::{CommentOnPoint, OpenPoint, QuoteReviewPoint};
     let item = |id: &'static str, action: Box<dyn gpui::Action>, label: String| {
         let kbd = crate::ui::root::panes_binding(action.as_ref(), window, cx);
@@ -801,21 +830,25 @@ fn point_keys(p: &'static Palette, window: &Window, cx: &App) -> impl IntoElemen
         .flex_wrap()
         .gap_x_2()
         .gap_y_1()
-        .child(item(
-            "point-comment",
-            Box::new(CommentOnPoint),
-            t!("note.key_comment").to_string(),
-        ))
+        .when(in_diff.is_none_or(|d| d.lines), |el| {
+            el.child(item(
+                "point-comment",
+                Box::new(CommentOnPoint),
+                t!("note.key_comment").to_string(),
+            ))
+        })
         .child(item(
             "point-ask",
             Box::new(QuoteReviewPoint),
             t!("note.key_ask").to_string(),
         ))
-        .child(item(
-            "point-open",
-            Box::new(OpenPoint),
-            t!("note.key_open").to_string(),
-        ))
+        .when(in_diff.is_none_or(|d| d.file), |el| {
+            el.child(item(
+                "point-open",
+                Box::new(OpenPoint),
+                t!("note.key_open").to_string(),
+            ))
+        })
 }
 
 /// `focus` is set when the keyboard is on the point: the cell that records
@@ -824,7 +857,7 @@ fn point_keys(p: &'static Palette, window: &Window, cx: &App) -> impl IntoElemen
 fn point_view(
     r: &ReviewPoint,
     ix: usize,
-    in_diff: Option<bool>,
+    in_diff: Option<InDiff>,
     focus: Option<(FocusBounds, AnyElement)>,
     p: &Palette,
     mono: &SharedString,
@@ -856,7 +889,7 @@ fn point_view(
     let location = h_flex()
         .gap_1()
         .child(location)
-        .when(in_diff == Some(false), |el| {
+        .when(in_diff.is_some_and(|d| !d.lines), |el| {
             el.child(
                 h_flex()
                     .id(SharedString::from(format!("point-not-in-diff-{ix}")))

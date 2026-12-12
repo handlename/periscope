@@ -54,6 +54,20 @@ fn test_dir() -> std::path::PathBuf {
     tempfile::tempdir().unwrap().keep()
 }
 
+/// `s` with src/config.rs in PR 1's diff, lines 28 to 48 (the review
+/// points of the sample note at 30, 42 and 44), so that they can be
+/// commented on.
+fn with_config_in_diff(mut s: AppState) -> AppState {
+    if let Some(PrBody::Loaded { files, .. }) = s.bodies.get_mut(&key(1)) {
+        let mut f = files[0].clone();
+        f.filename = "src/config.rs".into();
+        let lines: String = (28..=48).map(|n| format!(" line {n}\n")).collect();
+        f.patch = Some(format!("@@ -28,21 +28,21 @@\n{lines}"));
+        files.push(f);
+    }
+    s
+}
+
 fn state() -> AppState {
     let mut records = HashMap::new();
     let mut prs = Vec::new();
@@ -1279,7 +1293,7 @@ fn a_pr_row_stays_two_lines_and_offers_re_review_when_selected(cx: &mut TestAppC
 #[gpui::test]
 fn the_keyboard_moves_between_panes_and_review_points(cx: &mut TestAppContext) {
     use crate::ui::root::PaneFocus;
-    let (root, cx) = setup(cx);
+    let (root, cx) = setup_with(cx, with_config_in_diff(state()));
     let state = cx.update(|_, cx| root.read(cx).state.clone());
     cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
     cx.run_until_parked();
@@ -3724,7 +3738,7 @@ fn up_and_down_select_prs_only_in_the_pr_list(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_focused_review_point_runs_its_actions_when_clicked(cx: &mut TestAppContext) {
-    let (root, cx) = setup(cx);
+    let (root, cx) = setup_with(cx, with_config_in_diff(state()));
     let state = cx.update(|_, cx| root.read(cx).state.clone());
     cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
     cx.run_until_parked();
@@ -3785,4 +3799,47 @@ fn review_points_outside_the_diff_are_marked(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(bounds(cx, "point-not-in-diff-0".into()).is_none());
     assert!(bounds(cx, "point-not-in-diff-1".into()).is_some());
+}
+
+#[gpui::test]
+fn a_review_point_outside_the_diff_offers_no_comment(cx: &mut TestAppContext) {
+    use crate::ui::root::PaneFocus;
+    // src/config.rs is in the diff at lines 40 to 43 only; the other files
+    // of the note are not in it at all.
+    let mut s = state();
+    if let Some(PrBody::Loaded { files, .. }) = s.bodies.get_mut(&key(1)) {
+        let mut f = files[0].clone();
+        f.filename = "src/config.rs".into();
+        f.patch = Some("@@ -40,3 +40,4 @@\n a\n+b\n c\n d".into());
+        files.push(f);
+    }
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let shown = |cx: &mut VisualTestContext| {
+        ["point-comment", "point-ask", "point-open"].map(|id| bounds(cx, id.into()).is_some())
+    };
+    let editor = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| root.read(cx).pr_pane.read(cx).editor.is_some())
+    };
+
+    // The first point (src/config.rs:42) is in the diff: all three.
+    cx.simulate_keystrokes("cmd-3");
+    assert_eq!(cx.update(|_, cx| root.read(cx).pane_focus), PaneFocus::Note);
+    assert_eq!(shown(cx), [true, true, true]);
+
+    // The second (src/config.rs:30) is in a file of the diff, not its lines:
+    // no comment, from the button or from C.
+    cx.simulate_keystrokes("j");
+    assert_eq!(shown(cx), [false, true, true]);
+    cx.simulate_keystrokes("c");
+    assert!(!editor(cx));
+
+    // tests/config.rs is not in the diff: nothing to open either.
+    cx.simulate_keystrokes("j j");
+    assert_eq!(shown(cx), [false, true, false]);
+    cx.simulate_keystrokes("o");
+    let highlight = cx.update(|_, cx| root.read(cx).pr_pane.read(cx).highlight.clone());
+    assert!(highlight.is_none());
 }

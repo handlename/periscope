@@ -383,7 +383,12 @@ impl RootView {
         match self.pane_focus {
             PaneFocus::List => self.focus_pane(PaneFocus::Note, window, cx),
             PaneFocus::Note => {
-                if let Some(target) = self.note.read(cx).focused_target(cx) {
+                let note = self.note.read(cx);
+                // A file the diff does not show has no place to open.
+                if note.focused_in_diff(cx).is_some_and(|d| !d.file) {
+                    return;
+                }
+                if let Some(target) = note.focused_target(cx) {
                     self.right_open = true;
                     self.pr_pane.update(cx, |p, cx| p.reveal(&target, cx));
                     cx.notify();
@@ -400,6 +405,10 @@ impl RootView {
             return;
         }
         let note = self.note.read(cx);
+        // GitHub refuses a review comment on lines outside the diff.
+        if note.focused_in_diff(cx).is_some_and(|d| !d.lines) {
+            return;
+        }
         let (Some(target), Some(body)) = (note.focused_target(cx), note.focused_comment(cx)) else {
             return;
         };
