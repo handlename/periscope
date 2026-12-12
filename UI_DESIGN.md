@@ -71,6 +71,7 @@ Every font size comes from the type scale in `theme::text`. No other size appear
 | `text::SM` | 12px | Metadata, buttons, section headings (uppercase, semibold, `muted`), code and diffs, locations |
 | `text::MD` | 13px | PR title in the list, diagram node labels, dialog headings |
 | `text::BASE` | 14px | Body (line height 1.65) |
+| `text::LG` | 15px | PR title in the right pane's sticky header |
 | `text::TITLE` | 19px | PR title at the top of the note, page titles |
 
 ## 3. Layout
@@ -108,7 +109,7 @@ Every font size comes from the type scale in `theme::text`. No other size appear
 - A panel (`surface`, `line` border, 8px radius, 24px padding)
 - Facts: author, base, head (short SHA), file count and +/-, CI, review_state, effort, laid out in a row (`muted`, values in `fg`)
 - Focus: highlighted with an `accent_soft` background
-- Review points: a severity badge on the left (72px wide, 4px radius, soft background with colored text); on the right the title (bold), location (mono 11.5px, `muted`), detail, and code excerpt. Per-severity filters (checkboxes) at the top
+- Review points: a severity badge on the left (72px wide, 4px radius, soft background with colored text); on the right the title (bold), location (mono `text::SM`, `muted`), detail, and code excerpt. Per-severity filters (checkboxes) at the top
 - Code excerpt: a bordered block with the path as its header. The target line has `accent` rules above and below
 - On failure: the panel shows the reason and a re-review button
 - A footer note: "Notes written by Claude Code from the diff. Use the points as starting places and decide on them yourself."
@@ -134,7 +135,7 @@ Nodes are absolutely positioned elements; edges are drawn with canvas `PathBuild
 | `gate` | Should soft background, should border |
 | `data` | Nit soft background |
 
-Node labels are 13px bold; `sub` is 11px `muted`. Edges are 1.6px `line` with an arrowhead; labels are 10.5px `muted`. `dashed` edges are dashed.
+Node labels are `text::MD` bold; `sub` is `text::XS` `muted`. Edges are 1.6px `line` with an arrowhead; labels are `text::XS` `muted`. `dashed` edges are dashed.
 
 Interaction:
 
@@ -209,7 +210,7 @@ The rules in this section apply to every change under `crates/periscope/src/ui/`
 | Kind | Where | Values |
 |---|---|---|
 | Color | `theme::palette(cx)` → `Palette` fields, `theme::c`, `theme::severity_colors` | Section 1 |
-| Type | `theme::text` | `XS` 11, `SM` 12, `MD` 13, `BASE` 14, `TITLE` 19 (section 2) |
+| Type | `theme::text` | `XS` 11, `SM` 12, `MD` 13, `BASE` 14, `LG` 15, `TITLE` 19 (section 2) |
 | Spacing | gpui's spacing methods (`gap_*`, `p*_*`, `m*_*`), steps of 4px | `0p5` 2px, `1` 4px, `1p5` 6px, `2` 8px, `3` 12px, `4` 16px, `6` 24px |
 | Radius | `theme::radius` | `SM` 4px (badges, chips, inline buttons), `MD` 6px (code excerpts, cards, diagram nodes), `LG` 8px (panels, overlays); `rounded_full()` for avatars and dots |
 | Opacity | `theme::alpha` | `TINT` 0.12, `SELECTED` 0.20, `SCRIM` 0.30, `DIMMED` 0.38, `SOFT_BORDER` 0.45, `DISABLED` 0.55, `SETTLED` 0.75 |
@@ -223,12 +224,13 @@ Sizes that are layout, not style (pane widths, the 72px severity column, the dia
 | Function | Use it for |
 |---|---|
 | `badge(p, Tone, label)` | A state or count: severity, "draft", "resolved". `Tone::Severity(s)`, `Ok`, `Accent`, `Neutral` |
-| `section_heading(p, title)` | The heading above a group inside a pane (Focus, Review points, Threads) |
+| `section_heading(p, title)` | The heading above a group inside a pane (Focus, Review points, Threads, Questions); the caller sets the space around it |
 | `group_heading(p, title)` | The heading of a list group (PR list groups) |
 | `panel(p)` | A top-level panel in a pane |
 | `block(p)` | A bordered block inside a panel: code excerpt, card, preview |
 | `meta_row(p)` | A row of secondary facts |
 | `error_line(p, message)` | A one-line failure in the must color |
+| `scrim()` | The backdrop color behind a modal overlay |
 | `hint(p, message)` | An empty state or footer note |
 
 Actions are gpui-component `Button`s (section 6), inputs are gpui-component inputs, and Markdown goes through `ui::markdown`. Each kit function returns a styled element, so callers can still add an id, a `debug_selector`, or handlers.
@@ -240,5 +242,5 @@ Actions are gpui-component `Button`s (section 6), inputs are gpui-component inpu
 3. Before styling a `div` by hand, look for a kit function. If the same styled element appears in two places, add it to `ui::kit` and use it in both.
 4. A new token or component is a design-system change: add it to `theme.rs` or `ui::kit`, document it in this file in the same change, and say why in the PR.
 5. A value that is derived rather than chosen (a font size computed from an avatar's size) may stay raw with a `// design-token: allow <reason>` comment on its line.
-6. `tests/design_tokens.rs` has a baseline of files that still hold violations from before the design system. The counts only go down: when a change fixes one, lower the count (and remove the entry at zero).
+6. `tests/design_tokens.rs` keeps a baseline of files allowed to hold violations. It is empty: keep it that way instead of adding entries.
 

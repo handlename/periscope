@@ -3,9 +3,8 @@ use std::time::Duration;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Task,
-    Window, div, px,
+    AnyElement, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement,
+    Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Task, Window, div, px,
 };
 use gpui_component::input::{InputEvent, TextareaState};
 use gpui_component::scroll::ScrollableElement;
@@ -18,6 +17,7 @@ use rust_i18n::t;
 
 use crate::app_state::{AppState, PrBody, ReviewDisplay};
 use crate::theme::{Palette, c, palette};
+use crate::theme::{alpha, radius, text};
 use crate::ui::find;
 
 /// Whose session a log is: the review's, or a question's.
@@ -215,11 +215,11 @@ impl QuestionBox {
                 move || s
             })
             .w_full()
-            .rounded(px(6.))
+            .rounded(radius::MD)
             .border_1()
             .border_color(c(p.line))
             .bg(c(p.surface))
-            .text_size(px(12.))
+            .text_size(text::SM)
             .child(
                 h_flex()
                     .id(SharedString::from(format!("{selector}-last")))
@@ -313,7 +313,7 @@ impl Render for QuestionBox {
                         .pb_1()
                         .border_b_1()
                         .border_color(c(p.line))
-                        .text_size(px(11.5))
+                        .text_size(text::SM)
                         .text_color(c(p.muted))
                         .child(t!("question.since", head = &h[..h.len().min(7)]).to_string())
                         .into_any_element(),
@@ -327,14 +327,8 @@ impl Render for QuestionBox {
             .then(|| self.log_view(owner, p, cx));
             items.push(question_view(&key, q, status, log, &in_diff, p).into_any_element());
         }
-        root.child(
-            div()
-                .text_size(px(11.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(c(p.muted))
-                .child(t!("question.title").to_string().to_uppercase()),
-        )
-        .children(items)
+        root.child(super::kit::section_heading(p, t!("question.title")))
+            .children(items)
     }
 }
 
@@ -396,8 +390,8 @@ fn question_view(
             div()
                 .bg(c(p.surface))
                 .border_1()
-                .border_color(c(p.accent).opacity(0.45))
-                .rounded(px(6.))
+                .border_color(c(p.accent).opacity(alpha::SOFT_BORDER))
+                .rounded(radius::MD)
                 .px_3()
                 .py_2()
                 .child(md("text", &q.text)),

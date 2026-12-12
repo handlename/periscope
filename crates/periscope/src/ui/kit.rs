@@ -10,7 +10,7 @@ use gpui::{Div, FontWeight, IntoElement, ParentElement, Styled, div};
 use gpui_component::{h_flex, v_flex};
 use periscope_core::note::Severity;
 
-use crate::theme::{Palette, c, radius, severity_colors, text};
+use crate::theme::{Palette, alpha, c, radius, severity_colors, text};
 
 /// The colors a badge is drawn in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,11 +62,10 @@ pub fn badge(p: &Palette, tone: Tone, label: impl IntoElement) -> Div {
 }
 
 /// The heading above a group of content inside a pane: `SM`, semibold,
-/// uppercase, `muted`. Space above separates it from the previous group.
+/// uppercase, `muted`. The caller sets the space around it (usually
+/// `.mt_4().mb_2()`).
 pub fn section_heading(p: &Palette, title: impl Into<String>) -> Div {
     div()
-        .mt_4()
-        .mb_2()
         .text_size(text::SM)
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(c(p.muted))
@@ -74,7 +73,7 @@ pub fn section_heading(p: &Palette, title: impl Into<String>) -> Div {
 }
 
 /// The heading of a list group (PR list groups, file groups): `XS`,
-/// semibold, uppercase, `muted`.
+/// semibold, uppercase, `muted`. The caller sets the space around it.
 pub fn group_heading(p: &Palette, title: impl Into<String>) -> Div {
     div()
         .text_size(text::XS)
@@ -128,4 +127,10 @@ pub fn hint(p: &Palette, message: impl Into<String>) -> Div {
         .text_size(text::SM)
         .text_color(c(p.muted))
         .child(message.into())
+}
+
+/// The backdrop color behind a modal overlay: black at `alpha::SCRIM` in both
+/// appearances.
+pub fn scrim() -> gpui::Hsla {
+    gpui::black().opacity(alpha::SCRIM)
 }

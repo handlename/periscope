@@ -32,6 +32,7 @@ use crate::app_state::{AppState, Draft, PrBody, ReplyTarget, ThreadsBody};
 use crate::github::DraftComment;
 use crate::icons::IconName;
 use crate::theme::{Palette, c, palette};
+use crate::theme::{radius, text};
 use crate::ui::find::{self, FindBar, FindOp, Findable};
 use crate::ui::review_form::ReviewForm;
 use crate::ui::threads::{self, JumpToThread, ThreadsView};
@@ -563,7 +564,7 @@ impl PrPane {
                 .gap_2()
                 .pl(px(4. + 14. * depth as f32))
                 .pr_1()
-                .rounded(px(4.))
+                .rounded(radius::SM)
                 .text_color(c(if current {
                     p.fg
                 } else if listed {
@@ -628,7 +629,7 @@ impl PrPane {
                 .debug_selector(|| "pr-stack".into())
                 .py_1()
                 .gap_0p5()
-                .text_size(px(12.))
+                .text_size(text::SM)
                 .child(
                     h_flex()
                         .id("pr-stack-toggle")
@@ -1019,12 +1020,12 @@ fn annotation_box(p: &Palette) -> gpui::Div {
         .mx_2()
         .my_1()
         .p_2()
-        .rounded(px(6.))
+        .rounded(radius::MD)
         .border_1()
         .border_dashed()
         .border_color(c(p.severity[1].0))
         .bg(c(p.surface))
-        .text_size(px(12.5))
+        .text_size(text::MD)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1043,7 +1044,7 @@ fn emoji_choices(completion: &Completion, pane: &Entity<PrPane>, p: &Palette) ->
         .id("emoji-choices")
         .debug_selector(|| "emoji-choices".into())
         .py_1()
-        .rounded(px(4.))
+        .rounded(radius::SM)
         .border_1()
         .border_color(c(p.line))
         .bg(c(p.bg))
@@ -1291,7 +1292,7 @@ fn draft_view(
                 .justify_between()
                 .child(
                     div()
-                        .text_size(px(11.))
+                        .text_size(text::XS)
                         .text_color(c(p.severity[1].0))
                         .child(match d.comment.start_line {
                             _ if d.comment.on_file => t!("draft.label_file").to_string(),
@@ -1412,7 +1413,7 @@ impl Render for PrPane {
                         let id = format!("pr-title-{}", key.file_stem());
                         move || id
                     })
-                    .text_size(px(15.))
+                    .text_size(text::LG)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(c(p.fg))
                     .child(pr.title.clone()),
@@ -1420,7 +1421,7 @@ impl Render for PrPane {
             .child(
                 h_flex()
                     .gap_3()
-                    .text_size(px(12.))
+                    .text_size(text::SM)
                     .text_color(c(p.muted))
                     .child(div().font_family(mono.clone()).child(key.to_string()))
                     .child(

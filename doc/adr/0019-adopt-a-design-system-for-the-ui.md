@@ -16,11 +16,11 @@ The user chose to normalize existing values onto a small scale, accepting small 
 
 ## Decision
 
-- `theme.rs` holds every token: the palette, a five-step type scale (`text`), radii (`radius`), and opacities (`alpha`). Spacing uses gpui's 4px steps, limited to 2, 4, 6, 8, 12, 16, and 24px.
+- `theme.rs` holds every token: the palette, a six-step type scale (`text`), radii (`radius`), and opacities (`alpha`). Spacing uses gpui's 4px steps, limited to 2, 4, 6, 8, 12, 16, and 24px.
 - `ui::kit` holds the shared components (badge, section and group headings, panel, block, meta row, error line, hint). Actions stay gpui-component `Button`s.
 - UI_DESIGN.md section 8 documents the tokens, components, and rules. AGENTS.md (read by CLAUDE.md) points agents to it.
 - `crates/periscope/tests/design_tokens.rs` fails `cargo test` when a file under `src/ui/` writes a raw color, font size, radius, or opacity, or uses an off-scale spacing step. Files with violations from before the design system are listed in a baseline whose counts may only go down.
-- The existing UI moves onto the tokens and kit in follow-up changes, which empty the baseline.
+- The existing UI moves onto the tokens and kit in a follow-up change, which empties the baseline.
 
 ## Consequences
 

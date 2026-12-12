@@ -18,6 +18,7 @@ use rust_i18n::t;
 
 use crate::app_state::AppState;
 use crate::keychain;
+use crate::theme::text;
 use crate::theme::{c, palette};
 
 struct RepoRow {
@@ -346,7 +347,7 @@ fn field(label: SharedString, control: impl IntoElement) -> impl IntoElement {
         .gap_1()
         .child(
             div()
-                .text_size(px(12.))
+                .text_size(text::SM)
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(label),
         )
@@ -439,11 +440,11 @@ impl Render for SettingsView {
                     .max_w(px(760.))
                     .p_6()
                     .gap_4()
-                    .text_size(px(13.))
+                    .text_size(text::MD)
                     .text_color(c(p.fg))
                     .child(
                         div()
-                            .text_size(px(19.))
+                            .text_size(text::TITLE)
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(t!("settings.title").to_string()),
                     )
@@ -599,7 +600,7 @@ impl Render for SettingsView {
                         t!("settings.tools").into(),
                         v_flex()
                             .gap_1()
-                            .text_size(px(12.))
+                            .text_size(text::SM)
                             .child(tool_line("claude", tools.claude.clone()))
                             .child(tool_line("git", tools.git.clone())),
                     ))

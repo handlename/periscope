@@ -2,10 +2,9 @@
 //! `src/ui/` take colors, font sizes, radii, and opacities from `theme.rs` and
 //! use only the spacing steps of the scale.
 //!
-//! `BASELINE` lists files that still have violations from before the design
-//! system, with their counts. The count may only go down: a change that adds a
-//! violation fails, and a change that removes one must lower the count here
-//! (to zero, which removes the entry).
+//! `BASELINE` lists files allowed to hold violations, with their counts. The
+//! count may only go down: a change that adds a violation fails, and a change
+//! that removes one must lower the count here. It is empty now; keep it so.
 //!
 //! A value that is derived rather than chosen (say, a font size computed from
 //! an avatar's size) may stay raw with a `// design-token: allow <reason>`
@@ -15,25 +14,7 @@ use std::fs;
 use std::path::Path;
 
 /// Files and their remaining violation counts. Shrink this; never grow it.
-const BASELINE: &[(&str, usize)] = &[
-    ("agent_pane.rs", 2),
-    ("avatar.rs", 1),
-    ("call_tree.rs", 9),
-    ("details.rs", 1),
-    ("diagram.rs", 6),
-    ("diff_view.rs", 1),
-    ("find.rs", 2),
-    ("mermaid.rs", 5),
-    ("note_pane.rs", 15),
-    ("palette.rs", 2),
-    ("pr_list.rs", 18),
-    ("pr_pane.rs", 8),
-    ("question.rs", 6),
-    ("review_form.rs", 1),
-    ("root.rs", 5),
-    ("settings_view.rs", 4),
-    ("threads.rs", 17),
-];
+const BASELINE: &[(&str, usize)] = &[];
 
 /// Files allowed to hold raw values: the kit itself and test code.
 const EXEMPT: &[&str] = &["kit.rs", "tests.rs"];

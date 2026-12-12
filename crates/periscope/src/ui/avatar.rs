@@ -28,7 +28,7 @@ fn initials(login: &str, size: f32, p: &Palette) -> AnyElement {
         .flex()
         .items_center()
         .justify_center()
-        .text_size(px(size * 0.5))
+        .text_size(px(size * 0.5)) // design-token: allow half the avatar size
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(c(p.muted))
         .child(

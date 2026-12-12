@@ -3,8 +3,8 @@
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    Render, ScrollHandle, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+    AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
+    ScrollHandle, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::Textarea;
@@ -13,6 +13,7 @@ use gpui_component::{Sizable, h_flex, v_flex};
 use rust_i18n::t;
 
 use crate::app_state::AppState;
+use crate::theme::text;
 use crate::theme::{Palette, c, palette};
 use crate::ui::find::{self, FindBar, FindOp, Findable};
 use crate::ui::question::QuestionBox;
@@ -69,14 +70,10 @@ impl AgentPane {
             .size_full()
             .bg(c(p.bg))
             .child(
-                div()
+                super::kit::section_heading(p, t!("agent.title"))
                     .px_4()
                     .pt_4()
-                    .pb_2()
-                    .text_size(px(12.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(c(p.muted))
-                    .child(t!("agent.title").to_string().to_uppercase()),
+                    .pb_2(),
             );
         let Some(key) = state.selected.clone() else {
             return body.child(
@@ -131,7 +128,7 @@ impl AgentPane {
             .child(
                 h_flex()
                     .justify_between()
-                    .text_size(px(11.5))
+                    .text_size(text::SM)
                     .text_color(c(p.muted))
                     .child(t!("question.hint").to_string())
                     .child(

@@ -12,6 +12,7 @@ use gpui::{
 use periscope_core::note::{Node, NodeKind, Scene, Step};
 
 use crate::theme::{Palette, c};
+use crate::theme::{alpha, radius, text};
 
 const NODE_W: f32 = 140.;
 const NODE_H: f32 = 52.;
@@ -116,7 +117,7 @@ pub fn render(
         } else if flow {
             (c(p.accent), 2.2, true)
         } else if focus {
-            (c(p.line).opacity(0.35), 1.6, e.dashed)
+            (c(p.line).opacity(alpha::DIMMED), 1.6, e.dashed)
         } else {
             (c(p.line), 1.6, e.dashed)
         };
@@ -141,7 +142,7 @@ pub fn render(
                     .top(px(label_at.1 - 20.))
                     .w(px(120.))
                     .text_center()
-                    .text_size(px(10.5))
+                    .text_size(text::XS)
                     .text_color(c(p.muted))
                     .child(e.label.clone()),
             );
@@ -172,7 +173,7 @@ pub fn render(
             .justify_center()
             .items_center()
             .text_center()
-            .rounded(px(6.))
+            .rounded(radius::MD)
             .border(px(1.5))
             .border_color(c(p.line))
             .bg(c(p.surface));
@@ -189,7 +190,7 @@ pub fn render(
         } else if on {
             el = el.border(px(2.5)).border_color(c(p.accent));
         } else if focus {
-            el = el.opacity(0.38);
+            el = el.opacity(alpha::DIMMED);
         }
         let changed = current.is_some_and(|s| s.set.contains_key(&n.id));
         let id = n.id.clone();
@@ -209,14 +210,14 @@ pub fn render(
             )
             .child(
                 div()
-                    .text_size(px(13.))
+                    .text_size(text::MD)
                     .font_weight(FontWeight::BOLD)
                     .text_color(c(p.fg))
                     .child(breakable(&n.label)),
             )
             .children(sub_text(scene, n, step).map(|s| {
                 div()
-                    .text_size(px(11.))
+                    .text_size(text::XS)
                     .font_family(mono.clone())
                     .text_color(if changed { c(p.accent) } else { c(p.muted) })
                     .child(breakable(s))

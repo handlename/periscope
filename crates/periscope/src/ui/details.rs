@@ -99,7 +99,7 @@ fn render_blocks(
                                         let id = id.clone();
                                         move || format!("details-body-{id}")
                                     })
-                                    .pl_5()
+                                    .pl_6()
                                     .gap_2()
                                     .children(render_blocks(&id, body, toggled, on_toggle, md, p)),
                             )

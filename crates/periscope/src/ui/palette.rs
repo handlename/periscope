@@ -15,6 +15,7 @@ use rust_i18n::t;
 use crate::app_state::AppState;
 use crate::keymap::command_id;
 use crate::theme::{c, palette};
+use crate::theme::{radius, text};
 use crate::ui::root::*;
 
 /// How well `query` matches `text` as a subsequence, ignoring case and the
@@ -221,7 +222,7 @@ impl Render for CommandPalette {
                                             .min_w_0()
                                             .truncate()
                                             .font_family(mono.clone())
-                                            .text_xs()
+                                            .text_size(text::XS)
                                             .text_color(muted)
                                             .child(id),
                                     )
@@ -241,7 +242,7 @@ impl Render for CommandPalette {
             .bg(c(p.bg))
             .border_1()
             .border_color(c(p.line))
-            .rounded_lg()
+            .rounded(radius::LG)
             .shadow_lg()
             .overflow_hidden()
             .child(palette_view)

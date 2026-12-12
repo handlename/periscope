@@ -18,10 +18,15 @@ use rust_i18n::t;
 use crate::app_state::{AppState, PrBody, ReviewDisplay};
 use crate::icons::IconName;
 use crate::theme::{Palette, c, palette, severity_colors};
+use crate::theme::{radius, text};
 use crate::ui::find::{self, FindBar, FindOp, Findable};
+use crate::ui::kit::{self, Tone};
 use crate::ui::pr_list::severity_label;
 use crate::ui::root::OpenSettings;
 use crate::ui::{call_tree, diagram};
+
+/// The width of the severity badge column beside review points.
+const SEVERITY_COLUMN: f32 = 72.;
 
 const SEVERITIES: [Severity; 4] = [
     Severity::Must,
@@ -162,13 +167,7 @@ impl NotePane {
 }
 
 fn section(title: SharedString, p: &Palette) -> impl IntoElement {
-    div()
-        .mt_5()
-        .mb_2()
-        .text_size(px(12.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(c(p.muted))
-        .child(title.to_uppercase())
+    kit::section_heading(p, title).mt_4().mb_2()
 }
 
 impl Findable for NotePane {
@@ -214,23 +213,18 @@ impl NotePane {
         let note = record.and_then(|r| r.note.as_ref());
         let display = state.review_display(&key);
 
-        let mut panel = v_flex()
+        let mut panel = kit::panel(p)
             .id(SharedString::from(format!("note-{}", key.file_stem())))
             .debug_selector({
                 let id = format!("note-{}", key.file_stem());
                 move || id
             })
-            .bg(c(p.surface))
-            .border_1()
-            .border_color(c(p.line))
-            .rounded(px(8.))
-            .p_6()
-            .text_size(px(14.))
+            .text_size(text::BASE)
             .line_height(gpui::relative(1.65))
             .text_color(c(p.fg))
             .child(
                 div()
-                    .text_size(px(19.))
+                    .text_size(text::TITLE)
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(pr.title.clone()),
             )
@@ -277,7 +271,7 @@ impl NotePane {
                     .child(
                         div()
                             .bg(c(p.accent_soft))
-                            .rounded(px(6.))
+                            .rounded(radius::MD)
                             .p_3()
                             .child(md("note-focus", &note.focus)),
                     )
@@ -332,7 +326,7 @@ impl NotePane {
                                 .children(o.location.clone().map(|l| {
                                     div()
                                         .font_family(mono.clone())
-                                        .text_size(px(11.5))
+                                        .text_size(text::SM)
                                         .text_color(c(p.muted))
                                         .child(l)
                                 }))
@@ -344,7 +338,7 @@ impl NotePane {
         body.child(panel).child(
             div()
                 .mt_3()
-                .text_size(px(12.))
+                .text_size(text::SM)
                 .text_color(c(p.muted))
                 .child(t!("note.footer").to_string()),
         )
@@ -404,7 +398,7 @@ impl NotePane {
             .gap_x_4()
             .gap_y_1()
             .mt_2()
-            .text_size(px(12.))
+            .text_size(text::SM)
             .children(author)
             .children(facts.into_iter().map(|(label, value)| {
                 h_flex()
@@ -471,7 +465,7 @@ impl NotePane {
             .mt_3()
             .p_3()
             .gap_2()
-            .rounded(px(6.))
+            .rounded(radius::MD)
             .bg(c(p.severity[0].1))
             .text_color(c(p.severity[0].0))
             .child(format!("{}: {reason}", t!("job.failed")))
@@ -610,7 +604,7 @@ fn point_view(
 ) -> impl IntoElement {
     let location = div()
         .font_family(mono.clone())
-        .text_size(px(11.5))
+        .text_size(text::SM)
         .text_color(c(p.muted))
         .child(r.location.clone());
     let location = match r.target() {
@@ -629,7 +623,6 @@ fn point_view(
             .into_any_element(),
         None => location.into_any_element(),
     };
-    let (fg, soft) = severity_colors(p, r.severity);
     let quote_button = div()
         .debug_selector(move || format!("quote-point-{ix}"))
         .child(
@@ -658,15 +651,9 @@ fn point_view(
         .border_t_1()
         .border_color(c(p.line))
         .child(
-            div()
-                .w(px(72.))
-                .flex_none()
-                .text_center()
-                .rounded(px(4.))
-                .bg(soft)
-                .text_color(fg)
-                .text_size(px(11.))
-                .child(severity_label(r.severity)),
+            kit::badge(p, Tone::Severity(r.severity), severity_label(r.severity))
+                .w(px(SEVERITY_COLUMN))
+                .text_center(),
         )
         .child(
             v_flex()
@@ -685,14 +672,10 @@ fn md(id: impl Into<SharedString>, text: &str) -> AnyElement {
 }
 
 fn excerpt(code: &CodeExcerpt, p: &Palette, mono: &SharedString) -> impl IntoElement {
-    v_flex()
+    kit::block(p)
         .mt_2()
-        .border_1()
-        .border_color(c(p.line))
-        .rounded(px(6.))
-        .overflow_hidden()
         .font_family(mono.clone())
-        .text_size(px(12.))
+        .text_size(text::SM)
         .child(
             div()
                 .px_2()

@@ -1,6 +1,6 @@
 use gpui::{
-    App, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
-    SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+    App, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::menu::DropdownMenu;
@@ -16,7 +16,9 @@ use std::time::SystemTime;
 
 use crate::app_state::{AppState, ReviewDisplay};
 use crate::icons::IconName;
-use crate::theme::{Palette, c, palette, severity_colors};
+use crate::theme::{Palette, c, palette};
+use crate::theme::{radius, text};
+use crate::ui::kit::{self, Tone};
 use crate::ui::root::{
     GroupByCreatedNewest, GroupByCreatedOldest, GroupByRepository, GroupByTopic, OpenSettings,
 };
@@ -189,7 +191,7 @@ fn grouping_menu(by: PrGrouping, p: &Palette) -> impl IntoElement + use<> {
         .px_3()
         .pt_2()
         .gap_1()
-        .text_size(px(11.))
+        .text_size(text::XS)
         .text_color(c(p.muted))
         .child(t!("list.group_by").to_string())
         .child(
@@ -222,7 +224,7 @@ fn stack_toggle(
         .id(SharedString::from(id.clone()))
         .debug_selector(move || id)
         .px_1()
-        .rounded(px(4.))
+        .rounded(radius::SM)
         .text_color(c(p.accent))
         .hover(|d| d.bg(c(p.bg)))
         .child(
@@ -265,7 +267,7 @@ impl Render for PrListView {
                 div()
                     .px_3()
                     .py_2()
-                    .text_xs()
+                    .text_size(text::XS)
                     .text_color(c(p.muted))
                     .child(t!("list.no_pat").to_string()),
             );
@@ -276,7 +278,7 @@ impl Render for PrListView {
                     .py_2()
                     .gap_1()
                     .items_start()
-                    .text_xs()
+                    .text_size(text::XS)
                     .text_color(c(p.muted))
                     .child(t!("list.no_query").to_string())
                     .child(
@@ -294,7 +296,7 @@ impl Render for PrListView {
                 div()
                     .px_3()
                     .py_2()
-                    .text_xs()
+                    .text_size(text::XS)
                     .text_color(c(p.muted))
                     .child(t!("list.no_hits").to_string()),
             );
@@ -305,7 +307,7 @@ impl Render for PrListView {
                     .debug_selector(|| "list-truncated".into())
                     .px_3()
                     .py_2()
-                    .text_xs()
+                    .text_size(text::XS)
                     .text_color(c(p.muted))
                     .child(
                         t!("list.truncated", shown = state.prs.len(), total = total).to_string(),
@@ -317,7 +319,7 @@ impl Render for PrListView {
                 div()
                     .px_3()
                     .py_2()
-                    .text_xs()
+                    .text_size(text::XS)
                     .text_color(c(p.severity[0].0))
                     .child(format!("{}: {err}", t!("list.poll_error"))),
             );
@@ -327,7 +329,7 @@ impl Render for PrListView {
                 div()
                     .px_3()
                     .py_2()
-                    .text_xs()
+                    .text_size(text::XS)
                     .text_color(c(p.severity[0].0))
                     .child(err.clone()),
             );
@@ -337,7 +339,7 @@ impl Render for PrListView {
                 div()
                     .px_3()
                     .py_2()
-                    .text_xs()
+                    .text_size(text::XS)
                     .text_color(c(p.severity[0].0))
                     .child(format!(
                         "{}: {}",
@@ -351,23 +353,14 @@ impl Render for PrListView {
                 div()
                     .px_3()
                     .py_2()
-                    .text_xs()
+                    .text_size(text::XS)
                     .text_color(c(p.severity[0].0))
                     .child(format!("{}: {err}", t!("list.save_error"))),
             );
         }
         for (group, prs) in grouped(state) {
             let name = group.unwrap_or_else(|| t!("list.other_group").to_string());
-            list = list.child(
-                div()
-                    .px_3()
-                    .pt_3()
-                    .pb_1()
-                    .text_size(px(11.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(c(p.muted))
-                    .child(name.to_uppercase()),
-            );
+            list = list.child(super::kit::group_heading(p, name).px_3().pt_3().pb_1());
             for item in prs {
                 list = list.child(self.row(item, cx));
             }
@@ -397,16 +390,11 @@ impl PrListView {
         for s in [Severity::Must, Severity::Should] {
             let n = count(s);
             if n > 0 {
-                let (fg, soft) = severity_colors(p, s);
-                badges = badges.child(
-                    div()
-                        .px_1()
-                        .rounded(px(4.))
-                        .bg(soft)
-                        .text_color(fg)
-                        .text_size(px(11.))
-                        .child(format!("{} {n}", severity_label(s))),
-                );
+                badges = badges.child(kit::badge(
+                    p,
+                    Tone::Severity(s),
+                    format!("{} {n}", severity_label(s)),
+                ));
             }
         }
         let status: Option<(IconName, SharedString, u32, Option<String>)> =
@@ -459,7 +447,7 @@ impl PrListView {
         let mut meta = h_flex()
             .flex_wrap()
             .gap_x_2()
-            .text_size(px(11.))
+            .text_size(text::XS)
             .text_color(c(p.muted));
         if let Some(a) = age(&pr.updated_at, now_secs()) {
             let stem = key.file_stem();
@@ -483,13 +471,8 @@ impl PrListView {
         if pr.is_draft {
             let stem = key.file_stem();
             meta = meta.child(
-                div()
-                    .debug_selector(move || format!("draft-{stem}"))
-                    .px_1()
-                    .rounded(px(4.))
-                    .border_1()
-                    .border_color(c(p.line))
-                    .child(t!("list.draft").to_string()),
+                kit::badge(p, Tone::Neutral, t!("list.draft").to_string())
+                    .debug_selector(move || format!("draft-{stem}")),
             );
         }
         if let Some((icon, label, color, reason)) = status {
@@ -558,7 +541,7 @@ impl PrListView {
                         h_flex()
                             .gap_2()
                             .font_family(cx.theme().mono_font_family.clone())
-                            .text_size(px(11.))
+                            .text_size(text::XS)
                             .text_color(c(p.muted))
                             .when(state.is_unread(pr), |el| {
                                 let id = format!("unread-{}", key.file_stem());
@@ -606,7 +589,7 @@ impl PrListView {
             )
             .child(
                 div()
-                    .text_size(px(13.))
+                    .text_size(text::MD)
                     .line_clamp(2)
                     .text_color(c(if pr.is_draft { p.muted } else { p.fg }))
                     .child(pr.title.clone()),
@@ -673,7 +656,7 @@ fn reviewers(pr: &PrSummary, selected: bool, p: &'static Palette) -> impl IntoEl
             move || format!("reviewers-{stem}")
         })
         .flex_wrap()
-        .gap_x_2p5()
+        .gap_x_3()
         .gap_y_1()
         .pt_1()
         .children(pr.reviewers.iter().map(|r| {
