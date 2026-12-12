@@ -406,3 +406,6 @@ keys:
   unreadable: "keymap.json を読めないため、ここでの編集は止めています: %{reason}"
   saved: "keymap.json に保存しました。"
   no_match: "一致するコマンドはありません。"
+  copy_name: "コマンド名をコピー"
+  copy_id: "コマンド ID をコピー"
+  copy_keys: "キーをコピー"
