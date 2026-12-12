@@ -24,7 +24,7 @@ use crate::ui::palette::CommandPalette;
 use crate::ui::pr_list::{PrListView, grouped, local_time};
 use crate::ui::pr_pane::{PrPane, PrTab};
 use crate::ui::settings_view::SettingsView;
-use gpui_component::diff::DiffSide;
+use gpui_component::diff::{DiffLineRange, DiffSide};
 use periscope_core::quote::{Source, quote};
 use periscope_core::settings::PrGrouping;
 use periscope_core::usage::Tripped;
@@ -48,6 +48,14 @@ actions!(
         AddSingleComment,
         AddSelectionToConversation,
         QuoteReviewPoint,
+        CommentOnPoint,
+        OpenPoint,
+        FocusListPane,
+        FocusAgentPane,
+        FocusNotePane,
+        FocusPrPane,
+        SelectNext,
+        SelectPrevious,
         FindNext,
         FindPrevious,
         SelectPrevPr,
@@ -131,6 +139,11 @@ pub fn set_menus(cx: &mut gpui::App) {
             item("menu.prev_pr", Box::new(SelectPrevPr)),
             item("menu.next_pr", Box::new(SelectNextPr)),
             MenuItem::separator(),
+            item("menu.focus_list", Box::new(FocusListPane)),
+            item("menu.focus_agents", Box::new(FocusAgentPane)),
+            item("menu.focus_note", Box::new(FocusNotePane)),
+            item("menu.focus_pr", Box::new(FocusPrPane)),
+            MenuItem::separator(),
             item("menu.prev_step", Box::new(PrevStep)),
             item("menu.next_step", Box::new(NextStep)),
         ]),
@@ -203,13 +216,33 @@ impl gpui::Global for PanesFocus {}
 
 /// Gives the focus back to the panes, as when an input that had it is
 /// closed: with no focus, actions reach no view.
+/// The key bound to `action` where the panes have the keyboard, so a hint
+/// shows it whichever field has focus now.
+pub fn panes_binding(action: &dyn gpui::Action, window: &Window, cx: &gpui::App) -> Option<Kbd> {
+    match cx.try_global::<PanesFocus>() {
+        Some(PanesFocus(focus)) => Kbd::binding_for_action_in(action, focus, window),
+        None => Kbd::binding_for_action(action, None, window),
+    }
+}
+
 pub fn focus_panes(window: &mut Window, cx: &mut gpui::App) {
     if let Some(PanesFocus(focus)) = cx.try_global::<PanesFocus>() {
         window.focus(&focus.clone(), cx);
     }
 }
 
+/// The pane the keyboard works in: ⌘1–⌘4 pick it, and a click in a pane
+/// moves it there. Up / down (J / K) move within it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaneFocus {
+    List,
+    Agent,
+    Note,
+    Pr,
+}
+
 pub struct RootView {
+    pub pane_focus: PaneFocus,
     pub state: Entity<AppState>,
     pub pr_list: Entity<PrListView>,
     pub agents: Entity<AgentPane>,
@@ -257,6 +290,7 @@ impl RootView {
             panes: cx.new(|_| ResizableState::default()),
             palette: None,
             find_pane: find::Pane::Note,
+            pane_focus: PaneFocus::List,
             focus,
             _subscriptions: subscriptions,
             _palette_subscription: None,
@@ -295,6 +329,99 @@ impl RootView {
         if let Some(quoted) = quoted {
             self.insert_quote(&quoted, window, cx);
         }
+    }
+
+    /// Moves the keyboard to `pane`: it is shown if hidden, and its label
+    /// is marked. The note's focus starts on its first point.
+    pub fn focus_pane(&mut self, pane: PaneFocus, window: &mut Window, cx: &mut Context<Self>) {
+        match pane {
+            PaneFocus::Agent if !self.state.read(cx).settings.agent_pane => {
+                self.toggle_agent_pane(cx)
+            }
+            PaneFocus::Pr => self.right_open = true,
+            _ => {}
+        }
+        self.mark_pane(pane, cx);
+        if pane == PaneFocus::Note {
+            self.note.update(cx, |n, cx| n.step_point(0, cx));
+        }
+        focus_panes(window, cx);
+    }
+
+    /// Records `pane` as the one the keyboard works in, as a click does.
+    fn mark_pane(&mut self, pane: PaneFocus, cx: &mut Context<Self>) {
+        if self.pane_focus == pane {
+            return;
+        }
+        self.pane_focus = pane;
+        match pane {
+            PaneFocus::Agent => self.find_pane = find::Pane::Agent,
+            PaneFocus::Note => self.find_pane = find::Pane::Note,
+            PaneFocus::Pr => self.find_pane = find::Pane::Pr,
+            PaneFocus::List => {}
+        }
+        self.note.update(cx, |n, cx| {
+            n.pane_focused = pane == PaneFocus::Note;
+            cx.notify();
+        });
+        cx.notify();
+    }
+
+    /// Up / down: the next review point in the note, the next PR elsewhere.
+    pub fn select_next(&mut self, delta: isize, cx: &mut Context<Self>) {
+        if self.pane_focus == PaneFocus::Note {
+            self.note.update(cx, |n, cx| n.step_point(delta, cx));
+        } else {
+            self.select_relative(delta, cx);
+        }
+    }
+
+    /// Opens the focused review point's lines in the diff; from the PR list,
+    /// moves the keyboard to the note.
+    pub fn open_point(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.pane_focus {
+            PaneFocus::List => self.focus_pane(PaneFocus::Note, window, cx),
+            PaneFocus::Note => {
+                if let Some(target) = self.note.read(cx).focused_target(cx) {
+                    self.right_open = true;
+                    self.pr_pane.update(cx, |p, cx| p.reveal(&target, cx));
+                    cx.notify();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Starts a draft review comment on the focused review point's lines,
+    /// written in with the point's title and detail.
+    pub fn comment_on_point(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pane_focus != PaneFocus::Note {
+            return;
+        }
+        let note = self.note.read(cx);
+        let (Some(target), Some(body)) = (note.focused_target(cx), note.focused_comment(cx)) else {
+            return;
+        };
+        self.right_open = true;
+        self.pr_pane.update(cx, |p, cx| {
+            p.reveal(&target, cx);
+            p.open_editor(
+                &DiffLineRange::new(
+                    target.path.clone(),
+                    DiffSide::Modified,
+                    target.start as usize,
+                    target.end as usize,
+                ),
+                window,
+                cx,
+            );
+            if let Some(editor) = &p.editor {
+                editor
+                    .input
+                    .update(cx, |s, cx| s.set_value(body, window, cx));
+            }
+        });
+        cx.notify();
     }
 
     /// Quotes the review point last clicked, or else the first shown.
@@ -581,18 +708,14 @@ impl Render for RootView {
             ),
         });
         let hints = [
-            (
-                &SelectNextPr as &dyn gpui::Action,
-                t!("status.hint_next_pr"),
-            ),
+            (&SelectNext as &dyn gpui::Action, t!("status.hint_next_pr")),
             (&Rereview, t!("status.hint_review")),
             (&ShowDiff, t!("status.hint_diff")),
             (&OpenInEditor, t!("status.hint_editor")),
         ]
         .into_iter()
         .filter_map(|(action, label)| {
-            Kbd::binding_for_action(action, None, window)
-                .map(|kbd| kit::key_hint(p, kbd, label.to_string()))
+            panes_binding(action, window, cx).map(|kbd| kit::key_hint(p, kbd, label.to_string()))
         })
         .collect::<Vec<_>>();
         let status_bar = StatusBar::new()
@@ -687,71 +810,103 @@ impl Render for RootView {
                         cx.notify();
                     })),
             );
-        let body =
-            div()
-                .relative()
-                .size_full()
-                .child(
-                    h_resizable("panes")
-                        .with_state(&self.panes)
-                        .child(
-                            resizable_panel()
-                                .size(px(PANE_WIDTHS[0]))
-                                .size_range(px(240.)..px(480.))
-                                .child(
-                                    div()
-                                        .debug_selector(|| "pane-list".into())
-                                        .size_full()
-                                        .border_r_1()
-                                        .border_color(c(p.line))
-                                        .child(self.pr_list.clone()),
-                                ),
-                        )
-                        .child(
-                            resizable_panel()
-                                .visible(agents_open)
-                                .size(px(PANE_WIDTHS[1]))
-                                .child(
-                                    div()
-                                        .debug_selector(|| "pane-agents".into())
-                                        .capture_any_mouse_down(cx.listener(|this, _, _, _| {
-                                            this.find_pane = find::Pane::Agent
-                                        }))
-                                        .size_full()
-                                        .border_r_1()
-                                        .border_color(c(p.line))
-                                        .child(self.agents.clone()),
-                                ),
-                        )
-                        .child(
-                            resizable_panel().size(px(PANE_WIDTHS[2])).child(
+        let body = div()
+            .relative()
+            .size_full()
+            .child(
+                h_resizable("panes")
+                    .with_state(&self.panes)
+                    .child(
+                        resizable_panel()
+                            .size(px(PANE_WIDTHS[0]))
+                            .size_range(px(240.)..px(480.))
+                            .child(
                                 div()
-                                    .debug_selector(|| "pane-note".into())
-                                    .capture_any_mouse_down(cx.listener(|this, _, _, _| {
-                                        this.find_pane = find::Pane::Note
+                                    .debug_selector(|| "pane-list".into())
+                                    .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
+                                        this.mark_pane(PaneFocus::List, cx)
                                     }))
                                     .size_full()
-                                    .child(self.note.clone()),
+                                    .border_r_1()
+                                    .border_color(c(p.line))
+                                    .flex()
+                                    .flex_col()
+                                    .child(kit::pane_label(
+                                        p,
+                                        t!("pane.list"),
+                                        self.pane_focus == PaneFocus::List,
+                                    ))
+                                    .child(div().flex_1().min_h_0().child(self.pr_list.clone())),
                             ),
-                        )
-                        .child(
-                            resizable_panel()
-                                .visible(self.right_open)
-                                .size(px(PANE_WIDTHS[3]))
-                                .child(
-                                    div()
-                                        .debug_selector(|| "pane-pr".into())
-                                        .capture_any_mouse_down(cx.listener(|this, _, _, _| {
-                                            this.find_pane = find::Pane::Pr
-                                        }))
-                                        .size_full()
-                                        .border_l_1()
-                                        .border_color(c(p.line))
-                                        .child(self.pr_pane.clone()),
-                                ),
+                    )
+                    .child(
+                        resizable_panel()
+                            .visible(agents_open)
+                            .size(px(PANE_WIDTHS[1]))
+                            .child(
+                                div()
+                                    .debug_selector(|| "pane-agents".into())
+                                    .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
+                                        this.mark_pane(PaneFocus::Agent, cx)
+                                    }))
+                                    .size_full()
+                                    .border_r_1()
+                                    .border_color(c(p.line))
+                                    .flex()
+                                    .flex_col()
+                                    .child(kit::pane_label(
+                                        p,
+                                        t!("pane.agents"),
+                                        self.pane_focus == PaneFocus::Agent,
+                                    ))
+                                    .child(div().flex_1().min_h_0().child(self.agents.clone())),
+                            ),
+                    )
+                    .child(
+                        resizable_panel().size(px(PANE_WIDTHS[2])).child(
+                            div()
+                                .debug_selector(|| "pane-note".into())
+                                .capture_any_mouse_down(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.mark_pane(PaneFocus::Note, cx)
+                                    }),
+                                )
+                                .size_full()
+                                .flex()
+                                .flex_col()
+                                .child(kit::pane_label(
+                                    p,
+                                    t!("pane.note"),
+                                    self.pane_focus == PaneFocus::Note,
+                                ))
+                                .child(div().flex_1().min_h_0().child(self.note.clone())),
                         ),
-                )
-                .child(divider_reset(self.panes.clone()));
+                    )
+                    .child(
+                        resizable_panel()
+                            .visible(self.right_open)
+                            .size(px(PANE_WIDTHS[3]))
+                            .child(
+                                div()
+                                    .debug_selector(|| "pane-pr".into())
+                                    .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
+                                        this.mark_pane(PaneFocus::Pr, cx)
+                                    }))
+                                    .size_full()
+                                    .border_l_1()
+                                    .border_color(c(p.line))
+                                    .flex()
+                                    .flex_col()
+                                    .child(kit::pane_label(
+                                        p,
+                                        t!("pane.pr"),
+                                        self.pane_focus == PaneFocus::Pr,
+                                    ))
+                                    .child(div().flex_1().min_h_0().child(self.pr_pane.clone())),
+                            ),
+                    ),
+            )
+            .child(divider_reset(self.panes.clone()));
         v_flex()
             .key_context("Panes")
             .track_focus(&self.focus)
@@ -769,6 +924,26 @@ impl Render for RootView {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ToggleAgentPane, _, cx| this.toggle_agent_pane(cx)))
+            .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.select_next(-1, cx)))
+            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.select_next(1, cx)))
+            .on_action(cx.listener(|this, _: &FocusListPane, window, cx| {
+                this.focus_pane(PaneFocus::List, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &FocusAgentPane, window, cx| {
+                this.focus_pane(PaneFocus::Agent, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &FocusNotePane, window, cx| {
+                this.focus_pane(PaneFocus::Note, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &FocusPrPane, window, cx| {
+                this.focus_pane(PaneFocus::Pr, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &OpenPoint, window, cx| this.open_point(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &CommentOnPoint, window, cx| {
+                    this.comment_on_point(window, cx)
+                }),
+            )
             .on_action(cx.listener(|this, _: &SelectPrevPr, _, cx| this.select_relative(-1, cx)))
             .on_action(cx.listener(|this, _: &SelectNextPr, _, cx| this.select_relative(1, cx)))
             .on_action(cx.listener(|this, _: &RefreshList, _, cx| {

@@ -1256,6 +1256,72 @@ fn a_pr_row_stays_two_lines_and_offers_re_review_when_selected(cx: &mut TestAppC
 }
 
 #[gpui::test]
+fn the_keyboard_moves_between_panes_and_review_points(cx: &mut TestAppContext) {
+    use crate::ui::root::PaneFocus;
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let pane = |cx: &mut VisualTestContext| cx.update(|_, cx| root.read(cx).pane_focus);
+    let point =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| root.read(cx).note.read(cx).last_point);
+
+    // ⌘3 moves to the note, on its first point, which shows its keys.
+    cx.simulate_keystrokes("cmd-3");
+    assert_eq!(pane(cx), PaneFocus::Note);
+    assert_eq!(point(cx), Some(0));
+    assert!(bounds(cx, "point-keys".into()).is_some());
+
+    // J and ↓ move down the points; K back up. Past the last, it stays.
+    cx.simulate_keystrokes("j down");
+    assert_eq!(point(cx), Some(2));
+    cx.simulate_keystrokes("k");
+    assert_eq!(point(cx), Some(1));
+    cx.simulate_keystrokes("j j j");
+    assert_eq!(point(cx), Some(3));
+    cx.simulate_keystrokes("k k");
+
+    // O opens the point's lines in the diff.
+    cx.simulate_keystrokes("o");
+    let highlight = cx.update(|_, cx| root.read(cx).pr_pane.read(cx).highlight.clone());
+    let (_, range) = highlight.expect("the point's lines are marked");
+    assert_eq!(
+        (range.path().as_str(), range.start()),
+        ("src/config.rs", 30)
+    );
+
+    // ⌘1 goes back to the list, where ↑ selects the PR above (the Docs
+    // group comes first) and the note shows no focused point.
+    cx.simulate_keystrokes("cmd-1");
+    assert_eq!(pane(cx), PaneFocus::List);
+    assert!(bounds(cx, "point-keys".into()).is_none());
+    cx.simulate_keystrokes("up");
+    let selected = cx.update(|_, cx| state.read(cx).selected.clone());
+    assert_eq!(selected, Some(key(2)));
+    cx.simulate_keystrokes("down cmd-3 j");
+    assert_eq!(point(cx), Some(1));
+
+    // C starts a draft comment there, written in with the point.
+    cx.simulate_keystrokes("c");
+    let draft = cx.update(|_, cx| {
+        let pr = root.read(cx).pr_pane.read(cx);
+        pr.editor
+            .as_ref()
+            .map(|e| e.input.read(cx).value().to_string())
+    });
+    assert!(
+        draft
+            .as_deref()
+            .is_some_and(|d| d.starts_with("**Lock is held during disk I/O**")),
+        "{draft:?}"
+    );
+
+    // Letters go to the text field being typed in, not to the panes.
+    cx.simulate_keystrokes("j");
+    assert_eq!(point(cx), Some(1));
+}
+
+#[gpui::test]
 fn note_pane_starts_a_first_review(cx: &mut TestAppContext) {
     let mut s = with_unreviewed(state(), 3);
     s.settings.repos = vec![periscope_core::settings::RepoSetting {
@@ -2472,6 +2538,8 @@ fn review_threads_show_under_their_lines_in_the_diff(cx: &mut TestAppContext) {
         .with_body("[]")
         .create();
     let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    // Tall enough that the last thread is in view under the pane labels.
+    cx.simulate_resize(size(px(1400.), px(1000.)));
     let state = cx.update(|_, cx| root.read(cx).state.clone());
     cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
     cx.dispatch_action(ShowDiff);

@@ -96,6 +96,12 @@ Every font size comes from the type scale in `theme::text`. No other size appear
 - The right pane can be collapsed (the artifact's "wide" view). Collapsed, the layout becomes two panes (340px / 1fr). It is toggled from a toolbar button and from the View menu; the shortcut is fixed in M3
 - There is no layout switch for narrow windows (a spec Non-Goal). The minimum window width is 900px so the three panes do not collapse
 
+### Keyboard focus
+
+- Each pane has its name at its top (`kit::pane_label`: mono `XS` uppercase). The pane the keyboard works in (⌘1–⌘4, or the last one clicked) has it in `fg` with a 2px `accent` underline, like a selected tab; the others are `muted`
+- In the note, the focused review point is a filled `surface` with an `accent` outline at `alpha::SOFT_BORDER` and the `MD` radius, and shows its keys (`kit::key_hint`: comment, ask Claude, open in diff) under its detail. Moving with the keyboard scrolls it into view. Points have no hairlines between them
+- There is no colored bar on an edge for focus or selection
+
 ### Title bar and status bar
 
 - Title bar: "periscope" and the selected PR's key and title on the left; a command field centered in the bar (an outline button 360px wide with a search icon, "Search PRs or run a command…" and the ⌘K key) that opens the command palette; the settings button on the right
@@ -242,6 +248,7 @@ Sizes that are layout, not style (pane widths, the 72px severity column, the dia
 | `badge(p, Tone, label)` | A state or count: severity, "draft", "resolved". `Tone::Severity(s)`, `Ok`, `Accent`, `Neutral` |
 | `section_heading(p, title)` | The heading above a group inside a pane (Focus, Review points, Threads, Questions): mono, uppercase, `XS`; the caller sets the space around it |
 | `group_heading(p, title)` | The heading of a list group (PR list groups) |
+| `pane_label(p, label, focused)` | A pane's name at its top; underlined in `accent` on the pane the keyboard works in |
 | `panel(p)` | A top-level group in a pane: flat, no fill or border |
 | `severity_tag(p, severity)` | A review point's severity as a colored uppercase word, no fill |
 | `block(p)` | A bordered block inside a panel: code excerpt, card, preview |
