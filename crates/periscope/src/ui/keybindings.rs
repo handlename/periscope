@@ -15,6 +15,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::kbd::Kbd;
+use gpui_component::menu::{ContextMenuExt, PopupMenu, PopupMenuItem};
 use gpui_component::{Disableable, Selectable, Sizable, h_flex, v_flex};
 use rust_i18n::t;
 
@@ -124,6 +125,31 @@ pub fn command_label(id: &str) -> String {
 /// `stroke` as gpui reads it, for showing with `Kbd`.
 fn keystroke(stroke: &str) -> Option<Keystroke> {
     Keystroke::parse_with_os(stroke, OperatingSystem::Mac).ok()
+}
+
+/// What a row's context menu copies, as (menu label, text): the command's
+/// name, its ID, and its keys in keymap.json's spelling when it has any.
+fn copy_texts(row: &Row) -> Vec<(String, String)> {
+    let mut texts = vec![
+        (t!("keys.copy_name").to_string(), row.label.clone()),
+        (t!("keys.copy_id").to_string(), row.command.clone()),
+    ];
+    if let Some(b) = &row.binding {
+        texts.push((t!("keys.copy_keys").to_string(), normalize_keys(&b.keys)));
+    }
+    texts
+}
+
+/// A row's right-click menu, after Zed's keymap editor: one item per text
+/// the row can copy.
+fn copy_menu(menu: PopupMenu, row: &Row) -> PopupMenu {
+    copy_texts(row)
+        .into_iter()
+        .fold(menu, |menu, (label, text)| {
+            menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()))
+            }))
+        })
 }
 
 fn keys_chips(keys: &str) -> gpui::Div {
@@ -586,6 +612,7 @@ impl KeybindingsView {
             _ => div(),
         };
         let selector = format!("keys-row-{id}");
+        let menu_row = row.clone();
         h_flex()
             .id(SharedString::from(selector.clone()))
             .debug_selector(move || selector.clone())
@@ -642,6 +669,7 @@ impl KeybindingsView {
             .child(div().w(px(KEYS_WIDTH)).flex_none().child(keys))
             .child(div().w(px(SOURCE_WIDTH)).flex_none().child(source))
             .child(actions)
+            .context_menu(move |menu, _, _| copy_menu(menu, &menu_row))
     }
 
     /// The panel under a row being edited: the recorder, the context, what

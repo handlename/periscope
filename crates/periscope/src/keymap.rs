@@ -171,6 +171,10 @@ pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
     (None, "cmd-?", "periscope.conversation.focusInput"),
     (None, "cmd-g", "periscope.pane.findNext"),
     (None, "shift-cmd-g", "periscope.pane.findPrevious"),
+    // The PR list's previous / next from any pane. A text field keeps them
+    // for the start / end of its text.
+    (None, "cmd-up", "periscope.list.selectPrevious"),
+    (None, "cmd-down", "periscope.list.selectNext"),
     (Some("Panes"), "up", "periscope.pane.selectPrevious"),
     (Some("Panes"), "down", "periscope.pane.selectNext"),
     // Letter keys only where nothing is being typed.

@@ -3651,6 +3651,56 @@ fn the_question_input_grows_with_its_text(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_shortcut_row_copies_its_name_id_and_keys_from_its_menu(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let view = open_keybindings(&root, cx);
+    cx.update(|window, cx| view.update(cx, |v, cx| v.filter_for_test("review.start", window, cx)));
+    cx.run_until_parked();
+    let row = "keys-row-periscope.review.start@@cmd-r";
+    for (downs, expected) in [
+        (1, "PR: Review (first or again)"),
+        (2, "periscope.review.start"),
+        (3, "cmd-r"),
+    ] {
+        let at = bounds(cx, row.into()).expect("the row").center();
+        cx.simulate_mouse_down(at, gpui::MouseButton::Right, Modifiers::default());
+        cx.simulate_mouse_up(at, gpui::MouseButton::Right, Modifiers::default());
+        cx.run_until_parked();
+        // The menu opens with nothing selected: the first `down` selects its
+        // first item.
+        for _ in 0..downs {
+            cx.simulate_keystrokes("down");
+        }
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        let copied = cx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
+        assert_eq!(copied.as_deref(), Some(expected));
+    }
+}
+
+#[gpui::test]
+fn cmd_up_and_down_select_prs_from_any_pane(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let selected = |cx: &mut VisualTestContext| cx.update(|_, cx| state.read(cx).selected.clone());
+    let point =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| root.read(cx).note.read(cx).last_point);
+
+    // From the note, ⌘↑ selects the PR above without moving the point.
+    cx.simulate_keystrokes("cmd-3");
+    let at = point(cx);
+    cx.simulate_keystrokes("cmd-up");
+    assert_eq!(selected(cx), Some(key(2)));
+    // From the PR pane, ⌘↓ goes back down.
+    cx.simulate_keystrokes("cmd-4 cmd-down");
+    assert_eq!(selected(cx), Some(key(1)));
+    cx.simulate_keystrokes("cmd-3");
+    assert_eq!(point(cx), at);
+}
+
+#[gpui::test]
 fn up_and_down_select_prs_only_in_the_pr_list(cx: &mut TestAppContext) {
     use crate::ui::root::PaneFocus;
     let (root, cx) = setup(cx);
