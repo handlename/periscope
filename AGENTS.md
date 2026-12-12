@@ -20,12 +20,12 @@ Guidance for coding agents working in this repository. Terms follow [GLOSSARY.md
 - Build with the shared components in `crates/periscope/src/ui/kit.rs` (badges, headings, panels, blocks, meta rows, error lines) and gpui-component `Button`s. Add a component to the kit when the same styled element appears twice.
 - A new token or component is documented in UI_DESIGN.md in the same change.
 - `crates/periscope/tests/design_tokens.rs` enforces these rules in `cargo test`.
-- To look at the UI without GitHub, run a debug build with `PERISCOPE_PREVIEW=light` or `PERISCOPE_PREVIEW=dark`: it shows fixture PRs (`src/preview.rs`) and does not poll. On Linux, add `--features gpui_platform/x11` and run it under `xvfb-run` to take screenshots.
+- To look at the UI without GitHub, run a debug build with `PERISCOPE_PREVIEW=light` or `PERISCOPE_PREVIEW=dark`: it shows fixture PRs (`src/preview.rs`) and does not poll. `PERISCOPE_PREVIEW_LOCALE=en|ja` and `PERISCOPE_PREVIEW_TAB=diff|comments` pick its language and PR tab. The fixtures are published in README screenshots, so keep every repository, person and text in them made up. On Linux, add `--features gpui_platform/x11` and run it under `xvfb-run` to take screenshots.
 - User-facing strings go through `t!(...)` with keys in `crates/periscope/locales/{en,ja}.yml` (UI_DESIGN.md section 7).
 
 ## Documentation
 
-All documentation in the repository is written in English.
+All documentation in the repository is written in English. The one exception is README.ja.md, the Japanese translation of README.md: when README.md changes, change README.ja.md the same way.
 
 ## Pull requests and releases
 

@@ -174,6 +174,7 @@ A fenced ` ```mermaid ` block in a note, a PR description, a comment, an answer 
 | C | In the note: start a draft review comment on the focused point's lines, written in with the point |
 | ? | In the note: quote the focused point into the question to the agent |
 | O / Enter | In the note: open the focused point's lines in the diff. From the PR list, Enter moves to the note |
+| E | In the note: open the focused point's file at its first line in the editor |
 | ← / → | Previous / next diagram step |
 | ⌘R | Review the selected PR (first or again) |
 | ⌘O | Open the selected PR's worktree in the editor |
@@ -235,6 +236,14 @@ mise run bundle-dev  # dist/Periscope Dev.app, a debug build for trying changes 
 GitHub Actions runs `ci-core` on Linux for pull requests, and the full `ci` on macOS only for pushes to `main` (or when started by hand), because macOS runners cost far more. Run `mise run ci` locally before pushing changes to `crates/periscope`. The release build runs on macOS only when tagpr tags a release.
 
 `PERISCOPE_GITHUB_TOKEN` overrides the Keychain token, for running a development build without touching the Keychain.
+
+### Previewing the UI
+
+A debug build started with `PERISCOPE_PREVIEW=light` or `PERISCOPE_PREVIEW=dark` shows made-up PRs from `crates/periscope/src/preview.rs` instead of polling GitHub. `PERISCOPE_PREVIEW_LOCALE=en` or `ja` picks the UI language (Japanese by default), and `PERISCOPE_PREVIEW_TAB=diff` or `comments` opens that tab of the PR pane. The screenshots in this README are taken this way.
+
+```sh
+PERISCOPE_PREVIEW=dark PERISCOPE_PREVIEW_LOCALE=en PERISCOPE_PREVIEW_TAB=diff cargo run -p periscope
+```
 
 ### Development MCP server
 
