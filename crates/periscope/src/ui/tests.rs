@@ -432,6 +432,27 @@ fn tab_switch_description_diff(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_severity_in_the_heading_toggles_its_points(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let heading = bounds(cx, "points-heading".into()).expect("heading");
+    let should = bounds(cx, "filter-should".into()).expect("should filter");
+    assert!(
+        (should.center().y - heading.center().y).abs() < px(12.),
+        "the filter sits in the heading's line"
+    );
+    cx.simulate_click(should.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(bounds(cx, "point-should".into()).is_none());
+    let should = bounds(cx, "filter-should".into()).unwrap();
+    cx.simulate_click(should.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(bounds(cx, "point-should".into()).is_some());
+}
+
+#[gpui::test]
 fn severity_filter(cx: &mut TestAppContext) {
     let (root, cx) = setup(cx);
     let (state, note) = cx.update(|_, cx| {

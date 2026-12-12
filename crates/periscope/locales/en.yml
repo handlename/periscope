@@ -109,6 +109,8 @@ menu:
 code:
   copy: Copy code
 note:
+  filter_hide: Hide these points
+  filter_show: Show these points
   key_comment: comment
   key_ask: ask Claude
   key_open: open in diff
