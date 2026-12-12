@@ -18,6 +18,7 @@ gpui_kit_assets::icon_assets!(
         FaceGrinning,
         FaceSlightlyFrowning,
         FileDiff,
+        Keyboard,
         Layers,
         MessageSquare,
         MessageSquarePlus,
@@ -25,6 +26,7 @@ gpui_kit_assets::icon_assets!(
         Pencil,
         Rocket,
         TextQuote,
+        Trash,
         X,
     ]
 );

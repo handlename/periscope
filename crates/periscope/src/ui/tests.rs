@@ -1443,6 +1443,12 @@ fn every_icon_the_ui_draws_is_served() {
         IconName::MessageSquare,
         IconName::Minus,
         IconName::Pencil,
+        IconName::Keyboard,
+        IconName::Trash,
+        IconName::Plus,
+        IconName::Undo2,
+        IconName::TriangleAlert,
+        IconName::CircleAlert,
         IconName::X,
     ];
     for icon in reactions.into_iter().chain(marks) {
@@ -3439,4 +3445,127 @@ fn a_theme_choice_applies_without_a_save_button(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let store = cx.update(|_, cx| state.read(cx).store.clone());
     assert_eq!(store.load_settings().unwrap().appearance, Appearance::Dark);
+}
+
+/// Opens Settings on the keyboard shortcuts page.
+fn open_keybindings(
+    root: &Entity<RootView>,
+    cx: &mut VisualTestContext,
+) -> Entity<crate::ui::keybindings::KeybindingsView> {
+    cx.simulate_resize(size(px(1400.), px(2000.)));
+    cx.update(|window, cx| root.update(cx, |r, cx| r.open_settings(window, cx)));
+    let category = bounds(cx, "settings-cat-keys".into()).expect("shortcuts category");
+    cx.simulate_click(category.center(), Modifiers::default());
+    cx.run_until_parked();
+    let settings = cx.update(|_, cx| root.read(cx).settings.clone().unwrap());
+    cx.update(|_, cx| settings.read(cx).keybindings_for_test())
+}
+
+fn bound(cx: &mut VisualTestContext, action: &str, keys: &str) -> bool {
+    cx.update(|_, cx| {
+        cx.key_bindings().borrow().bindings().any(|b| {
+            b.action().name() == action
+                && b.keystrokes()
+                    .iter()
+                    .map(|k| k.unparse(gpui::OperatingSystem::Mac))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    == keys
+        })
+    })
+}
+
+#[gpui::test]
+fn the_shortcuts_page_lists_every_command(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    open_keybindings(&root, cx);
+    assert!(bounds(cx, "keys-table".into()).is_some());
+    assert!(bounds(cx, "keys-row-periscope.review.start@@cmd-r".into()).is_some());
+    assert!(
+        bounds(cx, "keys-row-periscope.pr.openOnGitHub".into()).is_some(),
+        "a command with no keys still has a row"
+    );
+    assert!(bounds(cx, "keys-row-periscope.pane.selectNext@Panes@down".into()).is_some());
+}
+
+#[gpui::test]
+fn recorded_keys_are_saved_and_bound_at_once(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let view = open_keybindings(&root, cx);
+    assert!(bound(cx, "periscope::Rereview", "cmd-r"));
+    cx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.filter_for_test("review.start", window, cx);
+            v.edit_for_test("periscope.review.start", window, cx)
+        })
+    });
+    cx.run_until_parked();
+    assert!(bounds(cx, "keys-recorder".into()).is_some());
+    cx.simulate_keystrokes("ctrl-y");
+    let save = bounds(cx, "keys-save".into()).expect("Save");
+    cx.simulate_click(save.center(), Modifiers::default());
+    cx.run_until_parked();
+
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    let text = cx.update(|_, cx| state.read(cx).store.load_keymap().unwrap().unwrap());
+    assert!(
+        text.contains("\"ctrl-y\": \"periscope.review.start\""),
+        "{text}"
+    );
+    assert!(bound(cx, "periscope::Rereview", "ctrl-y"));
+    assert!(
+        !bound(cx, "periscope::Rereview", "cmd-r"),
+        "the old keys are gone"
+    );
+    assert!(
+        bounds(cx, "settings-floating".into()).is_some(),
+        "recording took the keys, so Settings stays open"
+    );
+
+    cx.update(|window, cx| {
+        view.update(cx, |v, cx| {
+            v.reset_for_test("periscope.review.start", window, cx)
+        })
+    });
+    assert!(bound(cx, "periscope::Rereview", "cmd-r"));
+    assert!(!bound(cx, "periscope::Rereview", "ctrl-y"));
+}
+
+#[gpui::test]
+fn keys_shared_by_two_commands_are_flagged(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| {
+        state
+            .read(cx)
+            .store
+            .save_keymap(
+                r#"[{ "context": "Panes", "bindings": { "cmd-r": "periscope.list.refresh" } }]"#,
+            )
+            .unwrap()
+    });
+    open_keybindings(&root, cx);
+    let conflicts = bounds(cx, "keys-show-conflicts".into()).expect("Conflicts filter");
+    cx.simulate_click(conflicts.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(bounds(cx, "keys-row-periscope.review.start@@cmd-r".into()).is_some());
+    assert!(bounds(cx, "keys-row-periscope.list.refresh@Panes@cmd-r".into()).is_some());
+    assert!(
+        bounds(cx, "keys-row-periscope.pane.selectNext@Panes@down".into()).is_none(),
+        "rows without a conflict are hidden"
+    );
+}
+
+#[gpui::test]
+fn settings_search_finds_the_shortcuts_page(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    cx.simulate_resize(size(px(1400.), px(2000.)));
+    cx.update(|window, cx| root.update(cx, |r, cx| r.open_settings(window, cx)));
+    let view = cx.update(|_, cx| root.read(cx).settings.clone().unwrap());
+    cx.update(|window, cx| view.update(cx, |v, cx| v.search_for_test("shortcut", window, cx)));
+    cx.run_until_parked();
+    let open = bounds(cx, "settings-keys-open".into()).expect("a link to the page");
+    cx.simulate_click(open.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(bounds(cx, "keys-table".into()).is_some());
 }

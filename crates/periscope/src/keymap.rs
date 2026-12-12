@@ -188,6 +188,15 @@ pub struct Binding {
     pub context: Option<String>,
     pub keys: String,
     pub action: String,
+    /// Whether keymap.json added it, rather than the defaults.
+    pub user: bool,
+}
+
+impl Binding {
+    /// The command ID it runs, whether it names one or an action.
+    pub fn command(&self) -> &str {
+        command_id(action_name(&self.action)).unwrap_or(&self.action)
+    }
 }
 
 #[derive(Deserialize)]
@@ -197,39 +206,240 @@ struct Section {
     bindings: BTreeMap<String, Option<String>>,
 }
 
-/// The defaults with `user` (the text of keymap.json) applied, and what in
-/// it could not be read.
-pub fn merge(user: Option<&str>) -> (Vec<Binding>, Vec<String>) {
-    let mut bindings: Vec<Binding> = DEFAULTS
+/// One entry of keymap.json: `keys` in `context` run `action`, or with no
+/// action, lose the default bound there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserEntry {
+    pub context: Option<String>,
+    pub keys: String,
+    pub action: Option<String>,
+}
+
+/// The entries of keymap.json in file order, as the keybinding editor
+/// changes them. Written back as one section per context.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UserKeymap {
+    pub entries: Vec<UserEntry>,
+}
+
+/// A context as written, or `None` for an empty one.
+pub fn normalize_context(context: Option<&str>) -> Option<String> {
+    context
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .map(str::to_string)
+}
+
+/// `keys` with each keystroke in gpui's spelling (`cmd-shift-r`, not
+/// `shift-cmd-r`) and single spaces between strokes, so that two spellings of
+/// the same keys compare equal. A stroke gpui cannot read is kept as typed.
+pub fn normalize_keys(keys: &str) -> String {
+    use gpui::{Keystroke, OperatingSystem};
+    keys.split_whitespace()
+        .map(
+            |stroke| match Keystroke::parse_with_os(stroke, OperatingSystem::Mac) {
+                Ok(k) => k.unparse(OperatingSystem::Mac),
+                Err(_) => stroke.to_string(),
+            },
+        )
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn same_place(a: (&Option<String>, &str), b: (&Option<String>, &str)) -> bool {
+    a.0 == b.0 && normalize_keys(a.1) == normalize_keys(b.1)
+}
+
+fn defaults() -> Vec<Binding> {
+    DEFAULTS
         .iter()
         .map(|(context, keys, action)| Binding {
             context: context.map(str::to_string),
             keys: keys.to_string(),
             action: action.to_string(),
+            user: false,
         })
-        .collect();
-    let Some(user) = user else {
-        return (bindings, Vec::new());
-    };
-    let sections: Vec<Section> = match serde_json::from_str(user) {
-        Ok(s) => s,
-        Err(e) => return (bindings, vec![format!("keymap.json: {e}")]),
-    };
-    for section in sections {
-        let context = section.context.filter(|c| !c.trim().is_empty());
-        for (keys, action) in section.bindings {
-            let keys = keys.split_whitespace().collect::<Vec<_>>().join(" ");
-            bindings.retain(|b| !(b.context == context && b.keys == keys));
-            if let Some(action) = action {
+        .collect()
+}
+
+impl UserKeymap {
+    /// Reads the text of keymap.json; `None` is an empty keymap.
+    pub fn parse(text: Option<&str>) -> Result<Self, String> {
+        let Some(text) = text.filter(|t| !t.trim().is_empty()) else {
+            return Ok(Self::default());
+        };
+        let sections: Vec<Section> =
+            serde_json::from_str(text).map_err(|e| format!("keymap.json: {e}"))?;
+        let entries = sections
+            .into_iter()
+            .flat_map(|section| {
+                let context = normalize_context(section.context.as_deref());
+                section
+                    .bindings
+                    .into_iter()
+                    .map(move |(keys, action)| UserEntry {
+                        context: context.clone(),
+                        keys: keys.split_whitespace().collect::<Vec<_>>().join(" "),
+                        action,
+                    })
+            })
+            .collect();
+        Ok(Self { entries })
+    }
+
+    /// The text of keymap.json: a section per context, in the order each
+    /// context first appears.
+    pub fn to_json(&self) -> String {
+        let mut contexts: Vec<&Option<String>> = Vec::new();
+        for e in &self.entries {
+            if !contexts.contains(&&e.context) {
+                contexts.push(&e.context);
+            }
+        }
+        let quote = |s: &str| serde_json::to_string(s).unwrap_or_default();
+        let sections: Vec<String> = contexts
+            .into_iter()
+            .map(|context| {
+                let bindings: Vec<String> = self
+                    .entries
+                    .iter()
+                    .filter(|e| &e.context == context)
+                    .map(|e| {
+                        let action = e.action.as_deref().map_or("null".to_string(), quote);
+                        format!("      {}: {action}", quote(&e.keys))
+                    })
+                    .collect();
+                let context = context
+                    .as_deref()
+                    .map(|c| format!("    \"context\": {},\n", quote(c)))
+                    .unwrap_or_default();
+                format!(
+                    "  {{\n{context}    \"bindings\": {{\n{}\n    }}\n  }}",
+                    bindings.join(",\n")
+                )
+            })
+            .collect();
+        if sections.is_empty() {
+            return "[]\n".to_string();
+        }
+        format!("[\n{}\n]\n", sections.join(",\n"))
+    }
+
+    /// The defaults with these entries applied in order.
+    pub fn bindings(&self) -> Vec<Binding> {
+        let mut bindings = defaults();
+        for e in &self.entries {
+            bindings.retain(|b| !same_place((&b.context, &b.keys), (&e.context, &e.keys)));
+            if let Some(action) = &e.action {
                 bindings.push(Binding {
-                    context: context.clone(),
-                    keys,
-                    action,
+                    context: e.context.clone(),
+                    keys: e.keys.clone(),
+                    action: action.clone(),
+                    user: true,
                 });
             }
         }
+        bindings
     }
-    (bindings, Vec::new())
+
+    fn drop_place(&mut self, context: &Option<String>, keys: &str) {
+        self.entries
+            .retain(|e| !same_place((&e.context, &e.keys), (context, keys)));
+    }
+
+    fn is_default(context: &Option<String>, keys: &str, command: Option<&str>) -> bool {
+        DEFAULTS.iter().any(|(c, k, id)| {
+            same_place((&c.map(str::to_string), k), (context, keys))
+                && command.is_none_or(|command| *id == command)
+        })
+    }
+
+    /// Unbinds `keys` in `context`: drops what keymap.json bound there, and
+    /// removes a default there with a `null` entry.
+    pub fn remove(&mut self, context: &Option<String>, keys: &str) {
+        self.drop_place(context, keys);
+        if Self::is_default(context, keys, None) {
+            self.entries.push(UserEntry {
+                context: context.clone(),
+                keys: normalize_keys(keys),
+                action: None,
+            });
+        }
+    }
+
+    /// Binds `keys` in `context` to `command`, replacing whatever was bound
+    /// there, and unbinds `old` (the binding being changed) when it differs.
+    pub fn set(
+        &mut self,
+        old: Option<(&Option<String>, &str)>,
+        context: Option<String>,
+        keys: &str,
+        command: &str,
+    ) {
+        if let Some((old_context, old_keys)) = old
+            && !same_place((old_context, old_keys), (&context, keys))
+        {
+            self.remove(old_context, old_keys);
+        }
+        self.drop_place(&context, keys);
+        if !Self::is_default(&context, keys, Some(command)) {
+            self.entries.push(UserEntry {
+                context,
+                keys: normalize_keys(keys),
+                action: Some(command.to_string()),
+            });
+        }
+    }
+
+    /// Whether keymap.json changes how `command` is bound: binds it, or
+    /// removes or rebinds one of its defaults.
+    pub fn is_customized(&self, command: &str) -> bool {
+        self.entries.iter().any(|e| self.touches(e, command))
+    }
+
+    fn touches(&self, e: &UserEntry, command: &str) -> bool {
+        e.action
+            .as_deref()
+            .is_some_and(|a| command_id(action_name(a)).unwrap_or(a) == command)
+            || Self::is_default(&e.context, &e.keys, Some(command))
+    }
+
+    /// Puts `command` back to its defaults: drops the entries that bind it
+    /// and those that removed or took over its default keys.
+    pub fn reset(&mut self, command: &str) {
+        let keep: Vec<bool> = self
+            .entries
+            .iter()
+            .map(|e| !self.touches(e, command))
+            .collect();
+        let mut keep = keep.into_iter();
+        self.entries.retain(|_| keep.next().unwrap_or(true));
+    }
+}
+
+/// The defaults with `user` (the text of keymap.json) applied, and what in
+/// it could not be read.
+pub fn merge(user: Option<&str>) -> (Vec<Binding>, Vec<String>) {
+    match UserKeymap::parse(user) {
+        Ok(keymap) => (keymap.bindings(), Vec::new()),
+        Err(e) => (defaults(), vec![e]),
+    }
+}
+
+/// Pairs of bindings that share keys but run different commands, by their
+/// indexes in `bindings`. Which one a key press reaches depends on where the
+/// keyboard is, so the editor flags both.
+pub fn conflicts(bindings: &[Binding]) -> Vec<(usize, usize)> {
+    let keys: Vec<String> = bindings.iter().map(|b| normalize_keys(&b.keys)).collect();
+    let mut pairs = Vec::new();
+    for i in 0..bindings.len() {
+        for j in i + 1..bindings.len() {
+            if keys[i] == keys[j] && bindings[i].command() != bindings[j].command() {
+                pairs.push((i, j));
+            }
+        }
+    }
+    pairs
 }
 
 /// Binds the defaults and `user` on top of what gpui-component bound, and
@@ -238,10 +448,14 @@ pub fn apply(user: Option<&str>, cx: &mut App) -> Vec<String> {
     // Emacs-style line moves in every text field, as in other macOS apps;
     // bound with gpui-component's own keys, so keymap.json can rebind them.
     use gpui_component::input::{MoveDown, MoveUp};
-    cx.bind_keys([
-        KeyBinding::new("ctrl-p", MoveUp, Some("Input")),
-        KeyBinding::new("ctrl-n", MoveDown, Some("Input")),
-    ]);
+    if !cx.has_global::<BaseBindings>() {
+        cx.bind_keys([
+            KeyBinding::new("ctrl-p", MoveUp, Some("Input")),
+            KeyBinding::new("ctrl-n", MoveDown, Some("Input")),
+        ]);
+        let base = cx.key_bindings().borrow().bindings().cloned().collect();
+        cx.set_global(BaseBindings(base));
+    }
     let (bindings, mut errors) = merge(user);
     let mut loaded = Vec::new();
     for b in bindings {
@@ -267,6 +481,23 @@ pub fn apply(user: Option<&str>, cx: &mut App) -> Vec<String> {
     }
     cx.bind_keys(loaded);
     errors
+}
+
+/// The bindings in place before periscope's own: gpui-component's, such as
+/// the text fields' keys. Kept so that [`reload`] can start over from them.
+struct BaseBindings(Vec<KeyBinding>);
+
+impl gpui::Global for BaseBindings {}
+
+/// Replaces periscope's bindings with the defaults and `user`, as after an
+/// edit of keymap.json, and returns the problems found.
+pub fn reload(user: Option<&str>, cx: &mut App) -> Vec<String> {
+    if let Some(BaseBindings(base)) = cx.try_global::<BaseBindings>() {
+        let base = base.clone();
+        cx.clear_key_bindings();
+        cx.bind_keys(base);
+    }
+    apply(user, cx)
 }
 
 #[cfg(test)]
@@ -317,6 +548,105 @@ mod tests {
         let (b, errors) = merge(Some("{ not json"));
         assert_eq!(b.len(), DEFAULTS.len());
         assert_eq!(errors.len(), 1);
+    }
+
+    #[test]
+    fn spellings_of_the_same_keys_match() {
+        assert_eq!(normalize_keys("shift-cmd-r"), "cmd-shift-r");
+        assert_eq!(normalize_keys(" cmd-k   cmd-o "), "cmd-k cmd-o");
+        let (b, _) = merge(Some(
+            r#"[{ "bindings": { "cmd-shift-r": "periscope.pr.refresh" } }]"#,
+        ));
+        assert_eq!(
+            b.iter()
+                .filter(|b| b.command() == "periscope.list.refresh")
+                .count(),
+            0
+        );
+    }
+
+    #[test]
+    fn the_editor_round_trips_keymap_json() {
+        let text = r#"[
+            { "bindings": { "cmd-r": "periscope.list.refresh" } },
+            { "context": "Panes", "bindings": { "down": null, "x": "periscope.pr.openOnGitHub" } }
+        ]"#;
+        let keymap = UserKeymap::parse(Some(text)).unwrap();
+        let again = UserKeymap::parse(Some(&keymap.to_json())).unwrap();
+        assert_eq!(keymap, again);
+        assert_eq!(merge(Some(text)).0, merge(Some(&keymap.to_json())).0);
+        assert_eq!(UserKeymap::default().to_json(), "[]\n");
+    }
+
+    #[test]
+    fn rebinding_a_default_writes_the_change_and_reset_undoes_it() {
+        let mut k = UserKeymap::default();
+        let panes = Some("Panes".to_string());
+        // Move "next" from Down to ctrl-n.
+        k.set(
+            Some((&panes, "down")),
+            panes.clone(),
+            "ctrl-n",
+            "periscope.pane.selectNext",
+        );
+        let b = k.bindings();
+        assert_eq!(find(&b, Some("Panes"), "down"), None);
+        assert_eq!(
+            find(&b, Some("Panes"), "ctrl-n"),
+            Some("periscope.pane.selectNext")
+        );
+        assert!(k.is_customized("periscope.pane.selectNext"));
+        assert!(!k.is_customized("periscope.pane.selectPrevious"));
+        k.reset("periscope.pane.selectNext");
+        assert_eq!(k, UserKeymap::default());
+
+        // Binding a default back to itself leaves no entry.
+        k.set(None, None, "cmd-r", "periscope.review.start");
+        assert!(k.entries.is_empty());
+    }
+
+    #[test]
+    fn removing_a_default_writes_null_and_removing_a_user_binding_drops_it() {
+        let mut k = UserKeymap::default();
+        k.remove(&None, "cmd-r");
+        assert_eq!(k.entries.len(), 1);
+        assert_eq!(k.entries[0].action, None);
+        assert_eq!(find(&k.bindings(), None, "cmd-r"), None);
+        k.set(None, None, "cmd-y", "periscope.pr.openOnGitHub");
+        k.remove(&None, "cmd-y");
+        assert_eq!(k.entries.len(), 1);
+    }
+
+    #[test]
+    fn taking_over_keys_is_undone_by_resetting_either_command() {
+        let mut k = UserKeymap::default();
+        // ⌘R moves from Review to Refresh list.
+        k.set(None, None, "cmd-r", "periscope.list.refresh");
+        let b = k.bindings();
+        assert_eq!(find(&b, None, "cmd-r"), Some("periscope.list.refresh"));
+        assert!(k.is_customized("periscope.review.start"));
+        k.reset("periscope.review.start");
+        assert_eq!(
+            find(&k.bindings(), None, "cmd-r"),
+            Some("periscope.review.start")
+        );
+    }
+
+    #[test]
+    fn shared_keys_across_contexts_are_conflicts() {
+        assert!(conflicts(&merge(None).0).is_empty(), "the defaults agree");
+        let (b, _) = merge(Some(
+            r#"[{ "context": "Panes", "bindings": { "cmd-r": "periscope.list.refresh" } }]"#,
+        ));
+        let pairs = conflicts(&b);
+        assert_eq!(pairs.len(), 1);
+        let (i, j) = pairs[0];
+        let mut commands = [b[i].command(), b[j].command()];
+        commands.sort();
+        assert_eq!(
+            commands,
+            ["periscope.list.refresh", "periscope.review.start"]
+        );
     }
 
     #[gpui::test]
