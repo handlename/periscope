@@ -496,7 +496,11 @@ impl KeybindingsView {
             .child(
                 kit::section_heading(
                     p,
-                    format!("{} · {}", t!("keys.col_command"), t!("keys.col_context")),
+                    format!(
+                        "{} · ID · {}",
+                        t!("keys.col_command"),
+                        t!("keys.col_context")
+                    ),
                 )
                 .flex_1(),
             )
@@ -623,14 +627,17 @@ impl KeybindingsView {
                     .flex_1()
                     .min_w_0()
                     .child(div().truncate().child(row.label.clone()))
-                    .children(context.map(|context| {
+                    .child(
                         div()
                             .truncate()
                             .text_size(text::XS)
                             .text_color(c(p.muted))
                             .when_some(mono, |el, f| el.font_family(f))
-                            .child(context)
-                    })),
+                            .child(match context {
+                                Some(context) => format!("{} · {context}", row.command),
+                                None => row.command.clone(),
+                            }),
+                    ),
             )
             .child(div().w(px(KEYS_WIDTH)).flex_none().child(keys))
             .child(div().w(px(SOURCE_WIDTH)).flex_none().child(source))
