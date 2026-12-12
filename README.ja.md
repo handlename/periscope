@@ -5,8 +5,8 @@
 periscope は GitHub の検索クエリに当てはまる Pull Request を巡回し、新しい head コミットごとに Claude Code に一次レビューのノートを書かせます。ノートと差分を読む、レビューを書いて送信する、スレッドに返信する、PR について Claude Code に質問する、といった作業を 1 つのウィンドウで行えます。
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="doc/images/screenshot-dark-ja.png">
-  <img alt="periscope のウィンドウ。左に PR 一覧、中央に一次レビューのノート、右に PR の差分" src="doc/images/screenshot-light-ja.png">
+  <source media="(prefers-color-scheme: dark)" srcset="doc/images/screenshot-dark.png">
+  <img alt="periscope のウィンドウ。左に PR 一覧、中央に一次レビューのノート、右に PR の差分" src="doc/images/screenshot-light.png">
 </picture>
 
 [English README](README.md)
@@ -241,7 +241,7 @@ GitHub Actions は、Pull Request では Linux で `ci-core` を実行し、macO
 
 ### UI のプレビュー
 
-デバッグビルドを `PERISCOPE_PREVIEW=light` か `PERISCOPE_PREVIEW=dark` 付きで起動すると、GitHub を巡回する代わりに `crates/periscope/src/preview.rs` の架空の PR を表示します。`PERISCOPE_PREVIEW_LOCALE=en` / `ja` で UI の言語（既定は日本語）を、`PERISCOPE_PREVIEW_TAB=diff` / `comments` で PR ペインのタブを選べます。この README のスクリーンショットもこの方法で撮っています。
+デバッグビルドを `PERISCOPE_PREVIEW=light` か `PERISCOPE_PREVIEW=dark` 付きで起動すると、GitHub を巡回する代わりに `crates/periscope/src/preview.rs` の架空の PR を表示します。`PERISCOPE_PREVIEW_LOCALE=en` / `ja` で UI の言語（既定は日本語）を、`PERISCOPE_PREVIEW_TAB=diff` / `comments` で PR ペインのタブを、`PERISCOPE_PREVIEW_WINDOW=2100x1000` でウィンドウの大きさ（pt）を選べます。この README のスクリーンショットもこの方法で撮っています。
 
 ```sh
 PERISCOPE_PREVIEW=dark PERISCOPE_PREVIEW_LOCALE=ja PERISCOPE_PREVIEW_TAB=diff cargo run -p periscope

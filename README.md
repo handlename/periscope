@@ -239,7 +239,7 @@ GitHub Actions runs `ci-core` on Linux for pull requests, and the full `ci` on m
 
 ### Previewing the UI
 
-A debug build started with `PERISCOPE_PREVIEW=light` or `PERISCOPE_PREVIEW=dark` shows made-up PRs from `crates/periscope/src/preview.rs` instead of polling GitHub. `PERISCOPE_PREVIEW_LOCALE=en` or `ja` picks the UI language (Japanese by default), and `PERISCOPE_PREVIEW_TAB=diff` or `comments` opens that tab of the PR pane. The screenshots in this README are taken this way.
+A debug build started with `PERISCOPE_PREVIEW=light` or `PERISCOPE_PREVIEW=dark` shows made-up PRs from `crates/periscope/src/preview.rs` instead of polling GitHub. `PERISCOPE_PREVIEW_LOCALE=en` or `ja` picks the UI language (Japanese by default), and `PERISCOPE_PREVIEW_TAB=diff` or `comments` opens that tab of the PR pane. `PERISCOPE_PREVIEW_WINDOW=2100x1000` sets the window's size in points. The screenshots in this README are taken this way.
 
 ```sh
 PERISCOPE_PREVIEW=dark PERISCOPE_PREVIEW_LOCALE=en PERISCOPE_PREVIEW_TAB=diff cargo run -p periscope

@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use periscope_core::note::parse_note;
 use periscope_core::pr::{CiState, PrKey, PrSummary, Reviewer, ReviewerState};
 use periscope_core::prompt::{FileChange, PrMeta};
-use periscope_core::record::PrRecord;
+use periscope_core::record::{PrRecord, Question};
 use periscope_core::settings::{Appearance, Locale, RepoSetting, Settings};
 
 use crate::app_state::{AppState, PrBody};
@@ -16,6 +16,10 @@ const NOTE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../periscope-core/fixtures/review_note.json"
 ));
+
+const QUESTION: &str = "> **must** mtime is read after the file (`src/config.rs:42`)\n\nWould reading the mtime first fix this, or is there still a window where a stale config is cached?";
+
+const ANSWER: &str = "Reading the mtime first closes the main window: if the file changes after the stat, the next request sees a newer mtime and reloads.\n\nOne gap remains. On a filesystem with 1-second mtime resolution, two writes within the same second leave the mtime unchanged, so the second write is missed until the file changes again (`src/config.rs:44`).\n\nTo cover that too, compare the file length as well as the mtime, or hash the contents when the mtime is less than a second old.";
 
 /// The fixture state. `locale` is the UI language (`en` or `ja`, default `ja`).
 /// Every repository and person in it is made up, so screenshots of it can be
@@ -116,10 +120,25 @@ pub fn state(dark: bool, locale: Option<&str>) -> AppState {
         if !draft {
             let mut note = parse_note(&serde_json::from_str(NOTE).unwrap()).unwrap();
             note.group = group.into();
+            let mut questions = Vec::new();
+            if n == 42 {
+                // The selected PR: no call tree, so its review points fit in a
+                // screenshot, and a question to the agent.
+                note.call_tree.clear();
+                questions = vec![Question {
+                    id: 1,
+                    asked_at: "2026-12-12T01:30:00Z".into(),
+                    text: QUESTION.into(),
+                    head_sha: None,
+                    answer: Some(ANSWER.into()),
+                    error: None,
+                }];
+            }
             records.insert(
                 key.clone(),
                 PrRecord {
                     note: Some(note),
+                    questions,
                     reviewed_head_sha: Some(format!("{n:040}")),
                     attempted_head_sha: Some(format!("{n:040}")),
                     ..Default::default()

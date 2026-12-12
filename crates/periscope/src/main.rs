@@ -87,7 +87,20 @@ fn main() {
                 async {}
             })
             .detach();
-            let bounds = Bounds::centered(None, size(px(1400.), px(900.)), cx);
+            // PERISCOPE_PREVIEW_WINDOW=WIDTHxHEIGHT (in points) sizes the
+            // preview window, for screenshots.
+            #[cfg(debug_assertions)]
+            let window_size = preview
+                .as_ref()
+                .and_then(|_| std::env::var("PERISCOPE_PREVIEW_WINDOW").ok())
+                .and_then(|s| {
+                    let (w, h) = s.split_once('x')?;
+                    Some((w.trim().parse::<f32>().ok()?, h.trim().parse::<f32>().ok()?))
+                })
+                .unwrap_or((1400., 900.));
+            #[cfg(not(debug_assertions))]
+            let window_size = (1400., 900.);
+            let bounds = Bounds::centered(None, size(px(window_size.0), px(window_size.1)), cx);
             cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
