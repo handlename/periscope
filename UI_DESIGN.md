@@ -114,7 +114,8 @@ Every font size comes from the type scale in `theme::text`. No other size appear
 ### Center pane: note
 
 - A flat panel (`kit::panel`): no fill or border, sitting on the pane's `bg`. Groups are separated by section headings and hairlines, not boxes
-- Facts: author, base, head (short SHA), file count and +/-, CI, review_state, effort, each a `kit::fact_chip` (hairline outline, `muted` label, mono `fg` value), wrapping
+- Above the title, a mono `XS` `muted` line: `owner/repo#n · author → base · head` (short SHA, with the author's avatar)
+- Under the title, facts as `kit::fact_chip`s (hairline `line` outline, mono `XS`, `muted`), wrapping. Only parts that carry a state are colored: the file count with `+n` in `ok` and `−n` in the must color, CI as `● CI passed` in `ok` / must / should for passed / failed / running, then the review state and the effort
 - Focus: an `accent_soft` box with an `accent` border at `alpha::SOFT_BORDER`
 - Review points: the severity as an uppercase mono word in its color, with no fill (`kit::severity_tag`, in a 72px column); on the right the title (semibold), location (mono `text::SM`, `muted`), detail, and code excerpt. Per-severity filters (checkboxes) at the top
 - Code excerpt: a bordered block with the path as its header. The target line has `accent` rules above and below
@@ -245,7 +246,7 @@ Sizes that are layout, not style (pane widths, the 72px severity column, the dia
 | `severity_tag(p, severity)` | A review point's severity as a colored uppercase word, no fill |
 | `block(p)` | A bordered block inside a panel: code excerpt, card, preview |
 | `meta_row(p)` | A row of secondary facts |
-| `fact_chip(p, label, value)` | One fact about a PR (CI, base, effort) as an outlined chip with a mono value, in the note's facts |
+| `fact_chip(p)` | One fact about a PR (diff size, CI, effort) as a quiet outlined mono chip; the caller adds the content and colors only its state |
 | `count_tag(p, severity, n)` | A compact severity count such as `M2` in dense rows (PR list), where a full badge would crowd the title |
 | `key_hint(p, kbd, label)` | A keyboard shortcut and what it does, in the status bar |
 | `error_line(p, message)` | A one-line failure in the must color |
