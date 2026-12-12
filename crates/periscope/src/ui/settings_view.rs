@@ -1,14 +1,16 @@
 use std::path::{Path, PathBuf};
 
+use gpui::prelude::FluentBuilder;
 use gpui::{
-    AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    PathPromptOptions, Render, SharedString, Styled, Subscription, Window, div, px,
+    AnyElement, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, PathPromptOptions, Render, SharedString, StatefulInteractiveElement, Styled,
+    Subscription, WeakEntity, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::checkbox::Checkbox;
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_component::scroll::ScrollableElement;
+use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme, IconName, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::settings::{
     Appearance, Locale, MODEL_CHOICES, RepoSetting, Settings, github_repo_from_git_config,
@@ -18,8 +20,9 @@ use rust_i18n::t;
 
 use crate::app_state::AppState;
 use crate::keychain;
-use crate::theme::text;
-use crate::theme::{c, palette};
+use crate::theme::{Palette, c, palette};
+use crate::theme::{radius, text};
+use crate::ui::kit;
 
 struct RepoRow {
     id: u64,
@@ -50,6 +53,8 @@ pub struct SettingsView {
     /// update made in the meantime alone unless the user edited the text.
     knowledge_loaded: String,
     message: Option<(bool, String)>,
+    category: Category,
+    search: Entity<InputState>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -129,6 +134,42 @@ impl SettingsView {
                 }
             }
         });
+        let search =
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("settings.search_placeholder")));
+        let mut subscriptions = vec![round];
+        subscriptions.push(cx.subscribe_in(&search, window, |_, _, event, _, cx| {
+            if let InputEvent::Change = event {
+                cx.notify();
+            }
+        }));
+        // Settings apply as they change: a text field saves when it loses
+        // focus or on Return, a textarea when it loses focus.
+        for input in [
+            &pat,
+            &query,
+            &interval,
+            &max_auto_reviews,
+            &pause_at_five_hour,
+            &pause_at_seven_day,
+            &editor,
+            &review_model,
+            &ask_model,
+        ] {
+            subscriptions.push(
+                cx.subscribe_in(input, window, |this, _, event, window, cx| {
+                    if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                        this.save(window, cx);
+                    }
+                }),
+            );
+        }
+        for area in [&prompt, &knowledge] {
+            subscriptions.push(cx.subscribe_in(area, window, |this, _, event, window, cx| {
+                if let InputEvent::Blur = event {
+                    this.save(window, cx);
+                }
+            }));
+        }
         let mut this = Self {
             state,
             pat,
@@ -150,7 +191,9 @@ impl SettingsView {
             knowledge,
             knowledge_loaded,
             message: None,
-            _subscriptions: vec![round],
+            category: Category::General,
+            search,
+            _subscriptions: subscriptions,
         };
         for r in &settings.repos {
             this.add_repo(r.repo.clone(), r.clone_path.clone(), cx);
@@ -169,25 +212,25 @@ impl SettingsView {
     }
 
     /// Asks for a clone in Finder and takes `owner/repo` from its GitHub remote.
-    fn pick_repo(&mut self, cx: &mut Context<Self>) {
+    fn pick_repo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let picked = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
             multiple: false,
             prompt: Some(t!("settings.pick_clone").into()),
         });
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(paths))) = picked.await else {
                 return;
             };
             let Some(path) = paths.into_iter().next() else {
                 return;
             };
-            let _ = this.update(cx, |this, cx| match github_repo_of(&path) {
+            let _ = this.update_in(cx, |this, window, cx| match github_repo_of(&path) {
                 Some(repo) => {
                     this.repos.retain(|r| !r.repo.eq_ignore_ascii_case(&repo));
                     this.add_repo(repo, path, cx);
-                    this.message = None;
+                    this.save(window, cx);
                 }
                 None => {
                     this.message = Some((
@@ -201,7 +244,9 @@ impl SettingsView {
         .detach();
     }
 
-    fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Validates and saves every setting. Called whenever one changes, and
+    /// when the view closes so a field still being edited is kept.
+    pub(crate) fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut settings = self.state.read(cx).settings.clone();
         settings.query = self.query.read(cx).value().to_string();
         settings.prompt = self.prompt.read(cx).value().to_string();
@@ -310,12 +355,13 @@ fn model_row(
     id: &'static str,
     label: SharedString,
     input: &Entity<InputState>,
+    view: WeakEntity<SettingsView>,
 ) -> impl IntoElement {
     let input = input.clone();
     h_flex()
         .gap_2()
         .child(div().w(px(120.)).child(label))
-        .child(div().w(px(260.)).child(Input::new(&input)))
+        .child(div().flex_1().min_w_0().child(Input::new(&input)))
         .child(
             div().debug_selector(move || format!("{id}-menu")).child(
                 Button::new(id)
@@ -326,13 +372,15 @@ fn model_row(
                     .dropdown_menu(move |menu, _, _| {
                         let choice = |label: String, value: &'static str| {
                             let input = input.clone();
+                            let view = view.clone();
                             let selector = format!("model-choice-{id}-{value}");
                             PopupMenuItem::element(move |_, _| {
                                 let selector = selector.clone();
                                 div().debug_selector(move || selector).child(label.clone())
                             })
                             .on_click(move |_, window, cx| {
-                                input.update(cx, |i, cx| i.set_value(value, window, cx))
+                                input.update(cx, |i, cx| i.set_value(value, window, cx));
+                                view.update(cx, |v, cx| v.save(window, cx)).ok();
                             })
                         };
                         MODEL_CHOICES.iter().fold(
@@ -345,16 +393,124 @@ fn model_row(
         )
 }
 
-fn field(label: SharedString, control: impl IntoElement) -> impl IntoElement {
-    v_flex()
-        .gap_1()
-        .child(
-            div()
-                .text_size(text::SM)
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(label),
-        )
-        .child(control)
+/// A group of settings, listed on the left of the settings view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Category {
+    General,
+    GitHub,
+    Reviews,
+    Claude,
+    Repositories,
+    Tools,
+}
+
+impl Category {
+    pub const ALL: [Category; 6] = [
+        Category::General,
+        Category::GitHub,
+        Category::Reviews,
+        Category::Claude,
+        Category::Repositories,
+        Category::Tools,
+    ];
+
+    fn id(self) -> &'static str {
+        match self {
+            Category::General => "general",
+            Category::GitHub => "github",
+            Category::Reviews => "reviews",
+            Category::Claude => "claude",
+            Category::Repositories => "repositories",
+            Category::Tools => "tools",
+        }
+    }
+
+    fn label(self) -> String {
+        match self {
+            Category::General => t!("settings.cat_general"),
+            Category::GitHub => t!("settings.cat_github"),
+            Category::Reviews => t!("settings.cat_reviews"),
+            Category::Claude => t!("settings.cat_claude"),
+            Category::Repositories => t!("settings.repos"),
+            Category::Tools => t!("settings.tools"),
+        }
+        .to_string()
+    }
+}
+
+/// One setting: its label and hint (both searched) and its control.
+struct Entry {
+    category: Category,
+    label: String,
+    hint: Option<String>,
+    /// Puts the control under the label instead of beside it, for wide ones.
+    stacked: bool,
+    control: AnyElement,
+}
+
+impl Entry {
+    fn matches(&self, query: &str) -> bool {
+        let query = query.to_lowercase();
+        self.label.to_lowercase().contains(&query)
+            || self
+                .hint
+                .as_ref()
+                .is_some_and(|h| h.to_lowercase().contains(&query))
+    }
+}
+
+fn entry(
+    category: Category,
+    label: impl Into<String>,
+    hint: Option<String>,
+    control: impl IntoElement,
+) -> Entry {
+    Entry {
+        category,
+        label: label.into(),
+        hint,
+        stacked: false,
+        control: control.into_any_element(),
+    }
+}
+
+fn stacked(
+    category: Category,
+    label: impl Into<String>,
+    hint: Option<String>,
+    control: impl IntoElement,
+) -> Entry {
+    Entry {
+        stacked: true,
+        ..entry(category, label, hint, control)
+    }
+}
+
+/// The width of a control beside its label.
+const CONTROL_WIDTH: f32 = 300.;
+/// The width of the category list.
+const NAV_WIDTH: f32 = 200.;
+
+fn row(e: Entry, p: &Palette) -> impl IntoElement {
+    let text = v_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_0p5()
+        .child(div().font_weight(FontWeight::MEDIUM).child(e.label.clone()))
+        .children(e.hint.clone().map(|h| kit::hint(p, h)));
+    let row = if e.stacked {
+        v_flex()
+            .gap_2()
+            .child(text)
+            .child(div().w_full().child(e.control))
+    } else {
+        h_flex()
+            .items_start()
+            .gap_6()
+            .child(text)
+            .child(div().flex_none().w(px(CONTROL_WIDTH)).child(e.control))
+    };
+    row.py_3().border_b_1().border_color(c(p.line))
 }
 
 impl Render for SettingsView {
@@ -362,6 +518,7 @@ impl Render for SettingsView {
         let p = palette(cx);
         let mono = cx.theme().mono_font_family.clone();
         let tools = self.state.read(cx).tools.clone();
+        let view = cx.entity().downgrade();
         let knowledge_status = {
             let state = self.state.read(cx);
             if state.knowledge_updating() {
@@ -406,6 +563,8 @@ impl Render for SettingsView {
                 .child(
                     div()
                         .flex_1()
+                        .min_w_0()
+                        .truncate()
                         .font_family(mono.clone())
                         .text_color(c(p.muted))
                         .child(r.path.display().to_string()),
@@ -415,252 +574,340 @@ impl Render for SettingsView {
                         .ghost()
                         .small()
                         .label(t!("settings.remove_repo").to_string())
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                        .on_click(cx.listener(move |this, _, window, cx| {
                             this.repos.retain(|r| r.id != id);
-                            cx.notify();
+                            this.save(window, cx);
                         })),
                 )
         }));
-        let locale_button = |locale: Locale, label: &'static str| {
-            Button::new(SharedString::from(format!("locale-{}", locale.code())))
-                .small()
-                .outline()
-                .selected(self.locale == locale)
-                .label(label)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.locale = locale;
-                    cx.notify();
-                }))
-        };
-        let appearance_button = |appearance: Appearance| {
-            let (id, label) = match appearance {
-                Appearance::System => ("appearance-system", t!("settings.appearance_system")),
-                Appearance::Light => ("appearance-light", t!("settings.appearance_light")),
-                Appearance::Dark => ("appearance-dark", t!("settings.appearance_dark")),
-            };
+        let segment = |id: &'static str, label: String, selected: bool| {
             Button::new(id)
                 .small()
                 .outline()
-                .selected(self.appearance == appearance)
-                .label(label.to_string())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.appearance = appearance;
-                    cx.notify();
-                }))
+                .selected(selected)
+                .label(label)
+        };
+        let appearance = h_flex().gap_1().children(
+            [
+                (
+                    Appearance::System,
+                    "appearance-system",
+                    t!("settings.appearance_system"),
+                ),
+                (
+                    Appearance::Light,
+                    "appearance-light",
+                    t!("settings.appearance_light"),
+                ),
+                (
+                    Appearance::Dark,
+                    "appearance-dark",
+                    t!("settings.appearance_dark"),
+                ),
+            ]
+            .map(|(a, id, label)| {
+                div().debug_selector(move || id.into()).child(
+                    segment(id, label.to_string(), self.appearance == a).on_click(cx.listener(
+                        move |this, _, window, cx| {
+                            this.appearance = a;
+                            this.save(window, cx);
+                        },
+                    )),
+                )
+            }),
+        );
+        let language = h_flex().gap_1().children(
+            [
+                (Locale::En, "locale-en", "English"),
+                (Locale::Ja, "locale-ja", "日本語"),
+            ]
+            .map(|(l, id, label)| {
+                div().debug_selector(move || id.into()).child(
+                    segment(id, label.to_string(), self.locale == l).on_click(cx.listener(
+                        move |this, _, window, cx| {
+                            this.locale = l;
+                            this.save(window, cx);
+                        },
+                    )),
+                )
+            }),
+        );
+        let percent = |input: &Entity<InputState>, name: String| {
+            h_flex()
+                .gap_1()
+                .child(div().w(px(56.)).child(name))
+                .child(div().w(px(72.)).child(Input::new(input)))
+                .child("%")
+        };
+        use Category::*;
+        let entries = vec![
+            entry(
+                General,
+                t!("settings.appearance"),
+                Some(t!("settings.appearance_hint").to_string()),
+                appearance,
+            ),
+            entry(
+                General,
+                t!("settings.language"),
+                Some(t!("settings.language_hint").to_string()),
+                language,
+            ),
+            entry(
+                General,
+                t!("settings.editor"),
+                Some(t!("settings.editor_hint").to_string()),
+                Input::new(&self.editor),
+            ),
+            entry(
+                General,
+                t!("settings.hide_whitespace"),
+                Some(t!("settings.hide_whitespace_hint").to_string()),
+                div().debug_selector(|| "hide-whitespace".into()).child(
+                    Switch::new("hide-whitespace")
+                        .checked(self.hide_whitespace)
+                        .on_click(cx.listener(|this, on: &bool, window, cx| {
+                            this.hide_whitespace = *on;
+                            this.save(window, cx);
+                        })),
+                ),
+            ),
+            entry(
+                GitHub,
+                t!("settings.pat"),
+                None,
+                Input::new(&self.pat).mask_toggle(),
+            ),
+            entry(GitHub, t!("settings.query"), None, Input::new(&self.query)),
+            entry(
+                GitHub,
+                t!("settings.poll_interval"),
+                Some(t!("settings.seconds_min").to_string()),
+                div().w(px(120.)).child(Input::new(&self.interval)),
+            ),
+            entry(
+                Reviews,
+                t!("settings.max_auto_reviews"),
+                Some(t!("settings.max_auto_reviews_hint").to_string()),
+                div().w(px(120.)).child(Input::new(&self.max_auto_reviews)),
+            ),
+            entry(
+                Reviews,
+                t!("settings.usage_limit"),
+                Some(t!("settings.usage_limit_hint").to_string()),
+                v_flex()
+                    .gap_2()
+                    .child(percent(
+                        &self.pause_at_five_hour,
+                        t!("settings.five_hour").to_string(),
+                    ))
+                    .child(percent(
+                        &self.pause_at_seven_day,
+                        t!("settings.seven_day").to_string(),
+                    )),
+            ),
+            stacked(
+                Reviews,
+                t!("settings.prompt"),
+                None,
+                Textarea::new(&self.prompt).h(px(140.)),
+            ),
+            stacked(
+                Claude,
+                t!("settings.models"),
+                Some(t!("settings.model_hint").to_string()),
+                v_flex()
+                    .gap_2()
+                    .child(model_row(
+                        "review-model",
+                        t!("settings.review_model").into(),
+                        &self.review_model,
+                        view.clone(),
+                    ))
+                    .child(model_row(
+                        "ask-model",
+                        t!("settings.ask_model").into(),
+                        &self.ask_model,
+                        view.clone(),
+                    )),
+            ),
+            entry(
+                Claude,
+                t!("settings.knowledge_enabled"),
+                Some(t!("settings.knowledge_hint").to_string()),
+                div().debug_selector(|| "knowledge-profile".into()).child(
+                    Switch::new("knowledge-profile")
+                        .checked(self.knowledge_profile)
+                        .on_click(cx.listener(|this, on: &bool, window, cx| {
+                            this.knowledge_profile = *on;
+                            this.save(window, cx);
+                        })),
+                ),
+            ),
+            stacked(
+                Claude,
+                t!("settings.knowledge"),
+                None,
+                v_flex()
+                    .gap_1()
+                    .child(Textarea::new(&self.knowledge).h(px(180.)))
+                    .children(knowledge_status.map(|(ok, m)| {
+                        div()
+                            .text_size(text::SM)
+                            .text_color(if ok { c(p.muted) } else { c(p.severity[0].0) })
+                            .child(m)
+                    })),
+            ),
+            stacked(
+                Repositories,
+                t!("settings.repos"),
+                None,
+                v_flex()
+                    .gap_2()
+                    .items_start()
+                    .child(div().w_full().child(repos))
+                    .child(
+                        Button::new("repo-add")
+                            .small()
+                            .outline()
+                            .label(t!("settings.add_repo").to_string())
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.pick_repo(window, cx)),
+                            ),
+                    ),
+            ),
+            stacked(
+                Tools,
+                t!("settings.tools"),
+                None,
+                v_flex()
+                    .gap_1()
+                    .text_size(text::SM)
+                    .child(tool_line("claude", tools.claude.clone()))
+                    .child(tool_line("git", tools.git.clone())),
+            ),
+        ];
+        let query = self.search.read(cx).value().trim().to_string();
+        let searching = !query.is_empty();
+        let shown: Vec<Entry> = entries
+            .into_iter()
+            .filter(|e| {
+                if searching {
+                    e.matches(&query)
+                } else {
+                    e.category == self.category
+                }
+            })
+            .collect();
+        let mut content = v_flex()
+            .id("settings-content")
+            .flex_1()
+            .min_w_0()
+            .px_6()
+            .py_4()
+            .overflow_y_scrollbar();
+        if searching {
+            if shown.is_empty() {
+                content = content.child(kit::hint(p, t!("settings.no_match").to_string()));
+            }
+            let mut last = None;
+            for e in shown {
+                if last != Some(e.category) {
+                    last = Some(e.category);
+                    content =
+                        content.child(kit::section_heading(p, e.category.label()).mt_4().mb_1());
+                }
+                content = content.child(row(e, p));
+            }
+        } else {
+            content = content.child(
+                div()
+                    .text_size(text::TITLE)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .mb_2()
+                    .child(self.category.label()),
+            );
+            content = content.children(shown.into_iter().map(|e| row(e, p)));
+        }
+        let nav = v_flex()
+            .flex_none()
+            .w(px(NAV_WIDTH))
+            .p_2()
+            .gap_0p5()
+            .border_r_1()
+            .border_color(c(p.line))
+            .child(div().pb_2().child(Input::new(&self.search).small()))
+            .children(Category::ALL.map(|cat| {
+                let selected = !searching && self.category == cat;
+                let id = format!("settings-cat-{}", cat.id());
+                div()
+                    .id(SharedString::from(id.clone()))
+                    .debug_selector(move || id.clone())
+                    .px_2()
+                    .py_1p5()
+                    .rounded(radius::MD)
+                    .border_1()
+                    .border_color(if selected {
+                        c(p.line)
+                    } else {
+                        gpui::transparent_black()
+                    })
+                    .when(selected, |d| d.bg(c(p.surface)))
+                    .hover(|d| d.bg(c(p.surface)))
+                    .cursor_pointer()
+                    .text_color(if selected { c(p.fg) } else { c(p.muted) })
+                    .child(cat.label())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.category = cat;
+                        this.search.update(cx, |s, cx| s.set_value("", window, cx));
+                        cx.notify();
+                    }))
+            }));
+        let status = match &self.message {
+            Some((ok, m)) => div()
+                .debug_selector(|| "settings-status".into())
+                .text_color(if *ok { c(p.ok) } else { c(p.severity[0].0) })
+                .child(m.clone()),
+            None => div()
+                .debug_selector(|| "settings-status".into())
+                .child(t!("settings.applies_now").to_string()),
         };
         v_flex()
             .id("settings-view")
             .debug_selector(|| "settings-view".into())
             .size_full()
             .bg(c(p.bg))
-            .overflow_y_scrollbar()
+            .text_size(text::MD)
+            .text_color(c(p.fg))
             .child(
-                v_flex()
-                    .max_w(px(760.))
-                    .p_6()
-                    .gap_4()
-                    .text_size(text::MD)
-                    .text_color(c(p.fg))
-                    .child(
-                        div()
-                            .text_size(text::TITLE)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(t!("settings.title").to_string()),
-                    )
-                    .child(field(
-                        t!("settings.pat").into(),
-                        Input::new(&self.pat).mask_toggle(),
-                    ))
-                    .child(field(t!("settings.query").into(), Input::new(&self.query)))
-                    .child(field(
-                        t!("settings.prompt").into(),
-                        Textarea::new(&self.prompt).h(px(140.)),
-                    ))
-                    .child(field(
-                        t!("settings.poll_interval").into(),
-                        h_flex()
-                            .gap_2()
-                            .child(div().w(px(120.)).child(Input::new(&self.interval)))
-                            .child(
-                                div()
-                                    .text_color(c(p.muted))
-                                    .child(t!("settings.seconds_min").to_string()),
-                            ),
-                    ))
-                    .child(field(
-                        t!("settings.max_auto_reviews").into(),
-                        h_flex()
-                            .gap_2()
-                            .child(div().w(px(120.)).child(Input::new(&self.max_auto_reviews)))
-                            .child(
-                                div()
-                                    .text_color(c(p.muted))
-                                    .child(t!("settings.max_auto_reviews_hint").to_string()),
-                            ),
-                    ))
-                    .child(field(
-                        t!("settings.usage_limit").into(),
-                        v_flex()
-                            .gap_1()
-                            .child(
-                                h_flex()
-                                    .gap_2()
-                                    .child(t!("settings.five_hour").to_string())
-                                    .child(
-                                        div()
-                                            .w(px(80.))
-                                            .child(Input::new(&self.pause_at_five_hour)),
-                                    )
-                                    .child("%")
-                                    .child(div().w_4())
-                                    .child(t!("settings.seven_day").to_string())
-                                    .child(
-                                        div()
-                                            .w(px(80.))
-                                            .child(Input::new(&self.pause_at_seven_day)),
-                                    )
-                                    .child("%"),
-                            )
-                            .child(
-                                div()
-                                    .text_color(c(p.muted))
-                                    .child(t!("settings.usage_limit_hint").to_string()),
-                            ),
-                    ))
-                    .child(field(
-                        t!("settings.diff").into(),
-                        div().debug_selector(|| "hide-whitespace".into()).child(
-                            Checkbox::new("hide-whitespace")
-                                .checked(self.hide_whitespace)
-                                .label(t!("settings.hide_whitespace").to_string())
-                                .on_click(cx.listener(|this, on: &bool, _, cx| {
-                                    this.hide_whitespace = *on;
-                                    cx.notify();
-                                })),
-                        ),
-                    ))
-                    .child(field(
-                        t!("settings.knowledge").into(),
-                        v_flex()
-                            .gap_1()
-                            .child(
-                                div().debug_selector(|| "knowledge-profile".into()).child(
-                                    Checkbox::new("knowledge-profile")
-                                        .checked(self.knowledge_profile)
-                                        .label(t!("settings.knowledge_enabled").to_string())
-                                        .on_click(cx.listener(|this, on: &bool, _, cx| {
-                                            this.knowledge_profile = *on;
-                                            cx.notify();
-                                        })),
-                                ),
-                            )
-                            .child(Textarea::new(&self.knowledge).h(px(180.)))
-                            .child(
-                                div()
-                                    .text_color(c(p.muted))
-                                    .child(t!("settings.knowledge_hint").to_string()),
-                            )
-                            .children(knowledge_status.map(|(ok, m)| {
-                                div()
-                                    .text_color(if ok { c(p.muted) } else { c(p.severity[0].0) })
-                                    .child(m)
-                            })),
-                    ))
-                    .child(field(
-                        t!("settings.editor").into(),
-                        v_flex().gap_1().child(Input::new(&self.editor)).child(
-                            div()
-                                .text_color(c(p.muted))
-                                .child(t!("settings.editor_hint").to_string()),
-                        ),
-                    ))
-                    .child(field(
-                        t!("settings.models").into(),
-                        v_flex()
-                            .gap_1()
-                            .child(model_row(
-                                "review-model",
-                                t!("settings.review_model").into(),
-                                &self.review_model,
-                            ))
-                            .child(model_row(
-                                "ask-model",
-                                t!("settings.ask_model").into(),
-                                &self.ask_model,
-                            ))
-                            .child(
-                                div()
-                                    .text_color(c(p.muted))
-                                    .child(t!("settings.model_hint").to_string()),
-                            ),
-                    ))
-                    .child(field(
-                        t!("settings.repos").into(),
-                        v_flex()
-                            .gap_2()
-                            .items_start()
-                            .child(div().w_full().child(repos))
-                            .child(
-                                Button::new("repo-add")
-                                    .small()
-                                    .outline()
-                                    .label(t!("settings.add_repo").to_string())
-                                    .on_click(cx.listener(|this, _, _, cx| this.pick_repo(cx))),
-                            ),
-                    ))
-                    .child(field(
-                        t!("settings.appearance").into(),
-                        v_flex()
-                            .gap_1()
-                            .child(
-                                h_flex()
-                                    .gap_2()
-                                    .child(appearance_button(Appearance::System))
-                                    .child(appearance_button(Appearance::Light))
-                                    .child(appearance_button(Appearance::Dark)),
-                            )
-                            .child(crate::ui::kit::hint(
-                                p,
-                                t!("settings.appearance_hint").to_string(),
-                            )),
-                    ))
-                    .child(field(
-                        t!("settings.language").into(),
-                        h_flex()
-                            .gap_2()
-                            .child(locale_button(Locale::En, "English"))
-                            .child(locale_button(Locale::Ja, "日本語")),
-                    ))
-                    .child(field(
-                        t!("settings.tools").into(),
-                        v_flex()
-                            .gap_1()
-                            .text_size(text::SM)
-                            .child(tool_line("claude", tools.claude.clone()))
-                            .child(tool_line("git", tools.git.clone())),
-                    ))
-                    .child(
-                        h_flex()
-                            .gap_3()
-                            .child(
-                                div().debug_selector(|| "settings-save".into()).child(
-                                    Button::new("settings-save")
-                                        .primary()
-                                        .label(t!("settings.save").to_string())
-                                        .on_click(
-                                            cx.listener(|this, _, window, cx| {
-                                                this.save(window, cx)
-                                            }),
-                                        ),
-                                ),
-                            )
-                            .children(self.message.as_ref().map(|(ok, m)| {
-                                div()
-                                    .text_color(if *ok { c(p.ok) } else { c(p.severity[0].0) })
-                                    .child(m.clone())
-                            })),
-                    ),
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .items_start()
+                    .child(nav)
+                    .child(content),
             )
+            .child(
+                h_flex()
+                    .flex_none()
+                    .px_3()
+                    .py_1p5()
+                    .border_t_1()
+                    .border_color(c(p.line))
+                    .font_family(mono.clone())
+                    .text_size(text::XS)
+                    .text_color(c(p.muted))
+                    .child(status),
+            )
+    }
+}
+
+#[cfg(test)]
+impl SettingsView {
+    pub fn search_for_test(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.search
+            .update(cx, |s, cx| s.set_value(query.to_string(), window, cx));
+        cx.notify();
     }
 }
 

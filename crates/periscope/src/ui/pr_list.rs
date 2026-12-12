@@ -386,15 +386,11 @@ impl PrListView {
                 n.review_points.iter().filter(|r| r.severity == s).count()
             })
         };
-        let mut badges = h_flex().gap_1();
+        let mut badges = h_flex().gap_1p5();
         for s in [Severity::Must, Severity::Should] {
             let n = count(s);
             if n > 0 {
-                badges = badges.child(kit::badge(
-                    p,
-                    Tone::Severity(s),
-                    format!("{} {n}", severity_label(s)),
-                ));
+                badges = badges.child(kit::count_tag(p, s, n));
             }
         }
         let status: Option<(IconName, SharedString, u32, Option<String>)> =
@@ -446,10 +442,28 @@ impl PrListView {
         let rereview_key = key.clone();
         let mut meta = h_flex()
             .flex_wrap()
+            .items_center()
             .gap_x_2()
+            .gap_y_1()
             .text_size(text::XS)
-            .text_color(c(p.muted));
-        if let Some(a) = age(&pr.updated_at, now_secs()) {
+            .text_color(c(p.muted))
+            .child(
+                div()
+                    .font_family(cx.theme().mono_font_family.clone())
+                    .child(pr.key.to_string()),
+            )
+            .children(pr.ci.map(|ci| ci_mark(ci, &key, p)))
+            .children(folded.map(|hidden| {
+                stack_toggle(
+                    &key,
+                    state.open_stacks.contains(&key),
+                    hidden,
+                    &self.state,
+                    p,
+                )
+            }))
+            .child(badges);
+        let age_label = age(&pr.updated_at, now_secs()).map(|a| {
             let stem = key.file_stem();
             let label = match a {
                 Age::Now => t!("list.age.now"),
@@ -458,16 +472,19 @@ impl PrListView {
                 Age::Days(n) => t!("list.age.days", n = n),
             };
             let tip = t!("list.updated_on", time = github_time(&pr.updated_at)).to_string();
-            meta = meta.child(
-                div()
-                    .id(SharedString::from(format!("age-{stem}")))
-                    .debug_selector(move || format!("age-{stem}"))
-                    .tooltip(move |window, cx| {
-                        gpui_component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                    })
-                    .child(label.to_string()),
-            );
-        }
+            div()
+                .id(SharedString::from(format!("age-{stem}")))
+                .debug_selector(move || format!("age-{stem}"))
+                .flex_none()
+                .pt_0p5()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_size(text::XS)
+                .text_color(c(p.muted))
+                .tooltip(move |window, cx| {
+                    gpui_component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                })
+                .child(label.to_string())
+        });
         if pr.is_draft {
             let stem = key.file_stem();
             meta = meta.child(
@@ -536,70 +553,57 @@ impl PrListView {
             })
             .child(
                 h_flex()
-                    .flex_wrap()
-                    .gap_x_2()
-                    .justify_between()
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .font_family(cx.theme().mono_font_family.clone())
-                            .text_size(text::XS)
+                    .items_start()
+                    .gap_2()
+                    .when(state.is_unread(pr), |el| {
+                        let id = format!("unread-{}", key.file_stem());
+                        el.child(
+                            div()
+                                .id(SharedString::from(id.clone()))
+                                .debug_selector(move || id)
+                                .flex_none()
+                                .mt_1p5()
+                                .size(px(7.))
+                                .rounded_full()
+                                .bg(c(p.accent))
+                                .tooltip(|window, cx| {
+                                    gpui_component::tooltip::Tooltip::new(
+                                        t!("list.unread").to_string(),
+                                    )
+                                    .build(window, cx)
+                                }),
+                        )
+                    })
+                    .children(depth.map(|_| {
+                        let id = format!("stacked-{}", key.file_stem());
+                        div()
+                            .id(SharedString::from(id.clone()))
+                            .debug_selector(move || id)
+                            .flex_none()
+                            .pt_0p5()
                             .text_color(c(p.muted))
-                            .when(state.is_unread(pr), |el| {
-                                let id = format!("unread-{}", key.file_stem());
-                                el.child(
-                                    div()
-                                        .id(SharedString::from(id.clone()))
-                                        .debug_selector(move || id)
-                                        .size(px(7.))
-                                        .rounded_full()
-                                        .bg(c(p.accent))
-                                        .tooltip(|window, cx| {
-                                            gpui_component::tooltip::Tooltip::new(
-                                                t!("list.unread").to_string(),
-                                            )
-                                            .build(window, cx)
-                                        }),
+                            .child(Icon::new(IconName::Layers).size_3())
+                            .tooltip(|window, cx| {
+                                gpui_component::tooltip::Tooltip::new(
+                                    t!("list.stacked").to_string(),
                                 )
+                                .build(window, cx)
                             })
-                            .children(depth.map(|_| {
-                                let id = format!("stacked-{}", key.file_stem());
-                                div()
-                                    .id(SharedString::from(id.clone()))
-                                    .debug_selector(move || id)
-                                    .child(Icon::new(IconName::Layers).size_3())
-                                    .tooltip(|window, cx| {
-                                        gpui_component::tooltip::Tooltip::new(
-                                            t!("list.stacked").to_string(),
-                                        )
-                                        .build(window, cx)
-                                    })
-                            }))
-                            .child(pr.key.to_string())
-                            .children(pr.ci.map(|ci| ci_mark(ci, &key, p)))
-                            .children(folded.map(|hidden| {
-                                stack_toggle(
-                                    &key,
-                                    state.open_stacks.contains(&key),
-                                    hidden,
-                                    &self.state,
-                                    p,
-                                )
-                            })),
+                    }))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(text::MD)
+                            .line_clamp(2)
+                            .text_color(c(if pr.is_draft { p.muted } else { p.fg }))
+                            .child(pr.title.clone()),
                     )
-                    .child(badges),
+                    .children(age_label),
             )
-            .child(
-                div()
-                    .text_size(text::MD)
-                    .line_clamp(2)
-                    .text_color(c(if pr.is_draft { p.muted } else { p.fg }))
-                    .child(pr.title.clone()),
-            )
-            .child(meta)
-            .when(!pr.reviewers.is_empty(), |el| {
+            .child(meta.mt_1().when(!pr.reviewers.is_empty(), |el| {
                 el.child(reviewers(pr, selected, p))
-            })
+            }))
     }
 }
 
@@ -644,9 +648,9 @@ fn reviewer_mark(state: ReviewerState, p: &Palette) -> (Option<IconName>, u32, C
     }
 }
 
-const AVATAR: f32 = 20.;
+const AVATAR: f32 = 18.;
 /// The badge's width, its 1.5 px ring included.
-const BADGE: f32 = 13.;
+const BADGE: f32 = 12.;
 
 fn reviewers(pr: &PrSummary, selected: bool, p: &'static Palette) -> impl IntoElement + use<> {
     let stem = pr.key.file_stem();
@@ -658,9 +662,8 @@ fn reviewers(pr: &PrSummary, selected: bool, p: &'static Palette) -> impl IntoEl
             move || format!("reviewers-{stem}")
         })
         .flex_wrap()
-        .gap_x_3()
+        .gap_x_2()
         .gap_y_1()
-        .pt_1()
         .children(pr.reviewers.iter().map(|r| {
             let (mark, color, label) = reviewer_mark(r.state, p);
             let tip = format!("{}: {label}", r.login);

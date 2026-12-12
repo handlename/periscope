@@ -61,12 +61,31 @@ pub fn badge(p: &Palette, tone: Tone, label: impl IntoElement) -> Div {
     el
 }
 
-/// The heading above a group of content inside a pane: `SM`, semibold,
+/// A compact count of review points of one severity, such as `M2`: the
+/// severity's initial and the count in its color, `XS` semibold, no fill.
+/// For dense rows (the PR list) where a full [`badge`] would crowd the title.
+pub fn count_tag(p: &Palette, severity: Severity, n: usize) -> Div {
+    let (fg, _) = severity_colors(p, severity);
+    let initial = match severity {
+        Severity::Must => "M",
+        Severity::Should => "S",
+        Severity::Question => "Q",
+        Severity::Nit => "N",
+    };
+    div()
+        .flex_none()
+        .text_size(text::XS)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(fg)
+        .child(format!("{initial}{n}"))
+}
+
+/// The heading above a group of content inside a pane: `XS`, semibold,
 /// uppercase, `muted`. The caller sets the space around it (usually
 /// `.mt_4().mb_2()`).
 pub fn section_heading(p: &Palette, title: impl Into<String>) -> Div {
     div()
-        .text_size(text::SM)
+        .text_size(text::XS)
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(c(p.muted))
         .child(title.into().to_uppercase())
@@ -82,15 +101,30 @@ pub fn group_heading(p: &Palette, title: impl Into<String>) -> Div {
         .child(title.into().to_uppercase())
 }
 
-/// A top-level panel inside a pane: `surface`, `line` border, `LG` radius,
-/// 24px padding.
-pub fn panel(p: &Palette) -> Div {
-    v_flex()
-        .p_6()
-        .bg(c(p.surface))
-        .border_1()
-        .border_color(c(p.line))
-        .rounded(radius::LG)
+/// A top-level group inside a pane. Flat: it sits on the pane's background
+/// with no fill or border, and groups are told apart by headings and
+/// hairlines, not boxes. 8px / 12px padding.
+pub fn panel(_p: &Palette) -> Div {
+    v_flex().px_3().py_2()
+}
+
+/// A review point's severity as a word: uppercase, `XS` semibold, in the
+/// severity's color with no fill. The caller sets the face (mono in the
+/// note) and the width of the column it sits in.
+pub fn severity_tag(p: &Palette, severity: Severity) -> Div {
+    let (fg, _) = severity_colors(p, severity);
+    let word = match severity {
+        Severity::Must => "MUST",
+        Severity::Should => "SHOULD",
+        Severity::Question => "QUESTION",
+        Severity::Nit => "NIT",
+    };
+    div()
+        .flex_none()
+        .text_size(text::XS)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(fg)
+        .child(word)
 }
 
 /// A bordered block inside a panel, such as a code excerpt or a card:
@@ -127,6 +161,17 @@ pub fn hint(p: &Palette, message: impl Into<String>) -> Div {
         .text_size(text::SM)
         .text_color(c(p.muted))
         .child(message.into())
+}
+
+/// A keyboard shortcut next to what it does, for the status bar:
+/// the key in gpui-component's `Kbd` and an `XS`, `muted` label 4px after it.
+pub fn key_hint(p: &Palette, kbd: gpui_component::kbd::Kbd, label: impl Into<String>) -> Div {
+    h_flex()
+        .gap_1()
+        .text_size(text::XS)
+        .text_color(c(p.muted))
+        .child(kbd)
+        .child(label.into())
 }
 
 /// The backdrop color behind a modal overlay: black at `alpha::SCRIM` in both

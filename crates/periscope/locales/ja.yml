@@ -143,6 +143,7 @@ pr:
   load_failed: PR の読み込みに失敗しました
   no_description: 説明はありません。
 root:
+  command_placeholder: "PR を検索、またはコマンドを実行…"
   hide_agents: 対話ペインを隠す
   show_agents: 対話ペインを表示
   settings: 設定
@@ -150,12 +151,20 @@ root:
   hide_pr: PR ペインを隠す
   show_pr: PR ペインを表示
 settings:
+  cat_general: "一般"
+  cat_github: "GitHub"
+  cat_reviews: "自動レビュー"
+  cat_claude: "Claude"
+  language_hint: "レビューノートと回答もこの言語で書かれます。"
+  hide_whitespace_hint: "git diff -w と同じく、空白だけが変わった行は変更なしとして表示します。"
+  no_match: "一致する設定はありません。"
+  applies_now: "変更はすぐに反映されます。テキスト欄は離れたときか Return で保存されます。"
+  search_placeholder: "設定を検索"
   appearance: "テーマ"
   appearance_system: "システム"
   appearance_light: "ライト"
   appearance_dark: "ダーク"
   appearance_hint: "システムは macOS の外観設定に従い、切り替えにも追従します。"
-  diff: 差分
   knowledge: 知識プロファイル
   knowledge_enabled: 質問から自分の知識範囲を学習する
   knowledge_hint: "回答済みの質問が 3 件たまるごとに Claude がこのプロファイルを更新し、一次レビューと質問への回答があなたの知識に合わせて説明します。自由に編集できます (settings.json と同じ場所の knowledge.md に保存)。自動レビューの一時停止中は更新しません。"
@@ -198,7 +207,6 @@ settings:
   language: 言語
   tools: 解決したツール
   not_found: 見つかりません
-  save: 設定を保存
   saved: 設定を保存しました。
 draft:
   label_file: "下書き · ファイル"
@@ -300,6 +308,10 @@ palette:
   placeholder: "コマンドを入力、# で PR を検索"
   pr_placeholder: "番号・タイトル・リポジトリで PR を検索"
 status:
+  hint_next_pr: "次の PR"
+  hint_review: "レビュー"
+  hint_diff: "差分"
+  hint_editor: "エディタ"
   five_hour: 5時間
   seven_day: 7日
   paused_five_hour: "自動レビュー停止中: 5 時間枠 %{percent}% ≥ %{limit}%。手動レビューは実行できます。"

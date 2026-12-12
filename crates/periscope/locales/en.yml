@@ -143,6 +143,7 @@ pr:
   load_failed: Loading the PR failed
   no_description: No description provided.
 root:
+  command_placeholder: "Search PRs or run a command…"
   hide_agents: Hide agent pane
   show_agents: Show agent pane
   settings: Settings
@@ -150,12 +151,20 @@ root:
   hide_pr: Hide PR pane
   show_pr: Show PR pane
 settings:
+  cat_general: "General"
+  cat_github: "GitHub"
+  cat_reviews: "Automatic reviews"
+  cat_claude: "Claude"
+  language_hint: "Review notes and answers are written in this language too."
+  hide_whitespace_hint: "Like git diff -w: a line whose only change is whitespace shows as unchanged."
+  no_match: "No settings match."
+  applies_now: "Changes apply right away. Text fields save when you leave them or press Return."
+  search_placeholder: "Search settings"
   appearance: "Theme"
   appearance_system: "System"
   appearance_light: "Light"
   appearance_dark: "Dark"
   appearance_hint: "System follows the macOS appearance and switches with it."
-  diff: Diff
   knowledge: Knowledge profile
   knowledge_enabled: Learn what I know from my questions
   knowledge_hint: "After every 3 answered questions, Claude updates this profile, and first-pass reviews and answers use it to explain at your level. Edit it freely; it is saved as knowledge.md beside settings.json. It waits while automatic reviews are paused."
@@ -198,7 +207,6 @@ settings:
   language: Language
   tools: Resolved tools
   not_found: not found
-  save: Save settings
   saved: Settings saved.
 draft:
   label_file: "Draft · file"
@@ -300,6 +308,10 @@ palette:
   placeholder: "Type a command, or # to find a PR"
   pr_placeholder: "Find a PR by number, title or repository"
 status:
+  hint_next_pr: "next PR"
+  hint_review: "review"
+  hint_diff: "diff"
+  hint_editor: "editor"
   five_hour: 5h
   seven_day: 7d
   paused_five_hour: "Automatic reviews paused: 5-hour usage %{percent}% ≥ %{limit}%. Manual reviews still run."

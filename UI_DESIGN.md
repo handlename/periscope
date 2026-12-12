@@ -69,8 +69,8 @@ Every font size comes from the type scale in `theme::text`. No other size appear
 
 | Token | Size | Used for |
 |---|---|---|
-| `text::XS` | 11px | Badges, `owner/repo#n` in the list, group headings, captions, diagram sublabels and edge labels |
-| `text::SM` | 12px | Metadata, buttons, section headings (uppercase, semibold, `muted`), code and diffs, locations |
+| `text::XS` | 11px | Badges, `owner/repo#n` in the list, group and section headings, severity tags, captions, diagram sublabels and edge labels |
+| `text::SM` | 12px | Metadata, buttons, code and diffs, locations |
 | `text::MD` | 13px | PR title in the list, diagram node labels, dialog headings |
 | `text::BASE` | 14px | Body (line height 1.65) |
 | `text::LG` | 15px | PR title in the right pane's sticky header |
@@ -96,11 +96,16 @@ Every font size comes from the type scale in `theme::text`. No other size appear
 - The right pane can be collapsed (the artifact's "wide" view). Collapsed, the layout becomes two panes (260px / 1fr). It is toggled from a toolbar button and from the View menu; the shortcut is fixed in M3
 - There is no layout switch for narrow windows (a spec Non-Goal). The minimum window width is 900px so the three panes do not collapse
 
+### Title bar and status bar
+
+- Title bar: "periscope" and the selected PR's key and title on the left; a command field in the middle (an outline button 360px wide with a search icon, "Search PRs or run a command…" and the ⌘K key) that opens the command palette; the settings button on the right
+- Status bar (28px, `bg`, mono `text::XS`, `muted`): the agent pane toggle, refresh and poll time, and usage on the left; key hints (`kit::key_hint`: next PR, review, diff, editor, taken from the active keymap so user rebinding shows) and the PR pane toggle on the right. Key hints are hidden in Settings
+
 ### Left pane: PR list
 
 - A search field at the top (sticky). It filters by title, `owner/repo#n`, and author
 - Group headings come from the note's `group` ("Other" when absent): 11px, uppercase, `muted`
-- Each row: `owner/repo#n` (mono, `muted`), severity count badges (must / should), title (clamped to two lines), review status, job state
+- Each row has two parts. First line: the unread dot and stack icon when they apply, the title (`text::MD`, clamped to two lines), and the age (mono, `muted`) on the right. Second line (`text::XS`, `muted`, wrapping): `owner/repo#n` (mono), CI mark, stack toggle, severity counts (`kit::count_tag`, must / should), draft badge, review status or job state, the Review / Re-review button, and the reviewers' avatars with their state badges
 - Selected row: `surface` background, a `line` outline, and the `MD` radius, inset 6px from the pane's edges. Hovered rows get the same fill and outline. There is no colored bar on the edge
 - Job state: waiting `○`, running `…` (`accent`), failed `✗` (must), done `✓` (`ok`). A failure shows its reason in a tooltip
 - "Clone path not set" is shown as a `muted` label
@@ -108,10 +113,10 @@ Every font size comes from the type scale in `theme::text`. No other size appear
 
 ### Center pane: note
 
-- A panel (`surface`, `line` border, 8px radius, 24px padding)
+- A flat panel (`kit::panel`): no fill or border, sitting on the pane's `bg`. Groups are separated by section headings and hairlines, not boxes
 - Facts: author, base, head (short SHA), file count and +/-, CI, review_state, effort, laid out in a row (`muted`, values in `fg`)
-- Focus: highlighted with an `accent_soft` background
-- Review points: a severity badge on the left (72px wide, 4px radius, soft background with colored text); on the right the title (bold), location (mono `text::SM`, `muted`), detail, and code excerpt. Per-severity filters (checkboxes) at the top
+- Focus: an `accent_soft` box with an `accent` border at `alpha::SOFT_BORDER`
+- Review points: the severity as an uppercase mono word in its color, with no fill (`kit::severity_tag`, in a 72px column); on the right the title (semibold), location (mono `text::SM`, `muted`), detail, and code excerpt. Per-severity filters (checkboxes) at the top
 - Code excerpt: a bordered block with the path as its header. The target line has `accent` rules above and below
 - On failure: the panel shows the reason and a re-review button
 - A footer note: "Notes written by Claude Code from the diff. Use the points as starting places and decide on them yourself."
@@ -123,6 +128,14 @@ Every font size comes from the type scale in `theme::text`. No other size appear
 - Diff: one collapsible block per file, with a 230px file list fixed on the right (can be hidden). Hunk headers use the `accent_soft` background
 - Hovering a line shows a "+" button to add a draft comment. Draft comments have a dashed border in the should color
 - Threads appear below their line. The review submission form opens from a button to the right of the tabs
+
+### Settings
+
+- A floating panel (960px wide at most, 85% of the window's height) over the panes. Escape or a click outside closes it
+- Left: a search field and the categories (General, GitHub, Automatic reviews, Claude, Repositories, Tools). The selected category uses the list selection style (section 5). Typing in the search field lists every setting whose label or hint matches, grouped by category
+- Right: the category's title (`text::TITLE`), then one row per setting separated by `line` hairlines: the label (medium) and its hint (`kit::hint`) on the left, the control (300px) on the right. Wide controls (textareas, the repository list, models) sit under the label
+- Settings apply as they change: buttons, switches and menus save at once; a text field saves when it loses focus or on Return; a textarea when it loses focus. There is no Save button. A footer line (mono `text::XS`) shows the last result or a failure in the must color
+- Theme and Language are segmented outline buttons; on/off settings are gpui-component `Switch`es
 
 ## 4. Diagram
 
@@ -228,9 +241,12 @@ Sizes that are layout, not style (pane widths, the 72px severity column, the dia
 | `badge(p, Tone, label)` | A state or count: severity, "draft", "resolved". `Tone::Severity(s)`, `Ok`, `Accent`, `Neutral` |
 | `section_heading(p, title)` | The heading above a group inside a pane (Focus, Review points, Threads, Questions); the caller sets the space around it |
 | `group_heading(p, title)` | The heading of a list group (PR list groups) |
-| `panel(p)` | A top-level panel in a pane |
+| `panel(p)` | A top-level group in a pane: flat, no fill or border |
+| `severity_tag(p, severity)` | A review point's severity as a colored uppercase word, no fill |
 | `block(p)` | A bordered block inside a panel: code excerpt, card, preview |
 | `meta_row(p)` | A row of secondary facts |
+| `count_tag(p, severity, n)` | A compact severity count such as `M2` in dense rows (PR list), where a full badge would crowd the title |
+| `key_hint(p, kbd, label)` | A keyboard shortcut and what it does, in the status bar |
 | `error_line(p, message)` | A one-line failure in the must color |
 | `scrim()` | The backdrop color behind a modal overlay |
 | `hint(p, message)` | An empty state or footer note |
