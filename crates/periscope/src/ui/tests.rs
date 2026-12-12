@@ -124,6 +124,22 @@ fn state() -> AppState {
     state
 }
 
+/// Adds `src/config.rs`, changed in lines 28–47, to PR 1's diff: the lines
+/// of the fixture note's first review points.
+fn with_config_diff(mut s: AppState) -> AppState {
+    if let Some(PrBody::Loaded { files, .. }) = s.bodies.get_mut(&key(1)) {
+        let lines: String = (28..48).map(|n| format!(" line {n}\n")).collect();
+        files.push(FileChange {
+            filename: "src/config.rs".into(),
+            status: "modified".into(),
+            additions: 0,
+            deletions: 0,
+            patch: Some(format!("@@ -28,20 +28,20 @@\n{lines}")),
+        });
+    }
+    s
+}
+
 fn setup(cx: &mut TestAppContext) -> (Entity<RootView>, &mut VisualTestContext) {
     setup_with(cx, state())
 }
@@ -1279,7 +1295,7 @@ fn a_pr_row_stays_two_lines_and_offers_re_review_when_selected(cx: &mut TestAppC
 #[gpui::test]
 fn the_keyboard_moves_between_panes_and_review_points(cx: &mut TestAppContext) {
     use crate::ui::root::PaneFocus;
-    let (root, cx) = setup(cx);
+    let (root, cx) = setup_with(cx, with_config_diff(state()));
     let state = cx.update(|_, cx| root.read(cx).state.clone());
     cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
     cx.run_until_parked();
@@ -1449,6 +1465,7 @@ fn every_icon_the_ui_draws_is_served() {
         IconName::Undo2,
         IconName::TriangleAlert,
         IconName::CircleAlert,
+        IconName::EyeOff,
         IconName::X,
     ];
     for icon in reactions.into_iter().chain(marks) {
@@ -3055,10 +3072,14 @@ fn a_review_point_is_quoted_into_the_question(cx: &mut TestAppContext) {
     // Scroll the review points into view.
     let scroll = crate::ui::find::scroll_handle(crate::ui::find::Pane::Note);
     let pane = bounds(cx, "pane-note".into()).unwrap();
-    let top = bounds(cx, "quote-point-0".into()).unwrap().top();
+    let top = bounds(cx, "point-must".into()).unwrap().top();
     scroll.set_offset(point(px(0.), pane.top() + px(100.) - top));
     cx.run_until_parked();
-    let button = bounds(cx, "quote-point-0".into()).unwrap();
+    // A click on the point shows its actions; "ask Claude" quotes it.
+    let card = bounds(cx, "point-must".into()).unwrap();
+    cx.simulate_click(card.center(), Modifiers::default());
+    cx.run_until_parked();
+    let button = bounds(cx, "point-key-ask-0".into()).expect("the ask button");
     cx.simulate_click(button.center(), Modifiers::default());
     cx.run_until_parked();
     let v = value(cx);
@@ -3080,6 +3101,80 @@ fn a_review_point_is_quoted_into_the_question(cx: &mut TestAppContext) {
         v.contains("\n\nReview point (nit) at `tests/config.rs:10`:\n\n> **Test name**"),
         "{v}"
     );
+}
+
+#[gpui::test]
+fn a_review_point_outside_the_diff_says_so(cx: &mut TestAppContext) {
+    use crate::ui::root::{CommentOnPoint, PaneFocus};
+    let mut s = state();
+    let note = s.records.get_mut(&key(1)).unwrap().note.as_mut().unwrap();
+    // In the diff; its file but not the line; a file the diff does not hold.
+    note.review_points[0].location = "src/lib.rs:1".into();
+    note.review_points[1].location = "src/lib.rs:40".into();
+    note.review_points[2].location = "src/other.rs:3".into();
+    let (root, cx) = setup_with(cx, s);
+    cx.simulate_resize(size(px(1400.), px(2400.)));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let has = |cx: &mut VisualTestContext, id: &str| bounds(cx, id.to_string()).is_some();
+
+    assert!(
+        !has(cx, "point-outside-0"),
+        "a line in the diff is not marked"
+    );
+    assert!(
+        has(cx, "point-outside-1"),
+        "a line outside the hunks is marked"
+    );
+    assert!(
+        has(cx, "point-outside-2"),
+        "a file outside the diff is marked"
+    );
+    assert!(has(cx, "point-open-1"), "its file still opens");
+    assert!(
+        !has(cx, "point-open-2"),
+        "a file outside the diff has no link"
+    );
+
+    // A point in the diff offers all three actions.
+    cx.simulate_keystrokes("cmd-3");
+    assert_eq!(cx.update(|_, cx| root.read(cx).pane_focus), PaneFocus::Note);
+    assert!(has(cx, "point-key-comment-0"));
+    assert!(has(cx, "point-key-ask-0"));
+    assert!(has(cx, "point-key-open-0"));
+
+    // Outside the hunks: no comment, which GitHub would not take.
+    cx.simulate_keystrokes("j");
+    assert!(!has(cx, "point-key-comment-1"));
+    assert!(has(cx, "point-key-ask-1"));
+    assert!(has(cx, "point-key-open-1"));
+    cx.dispatch_action(CommentOnPoint);
+    cx.run_until_parked();
+    let editor = cx.update(|_, cx| root.read(cx).pr_pane.read(cx).editor.is_some());
+    assert!(!editor, "C does nothing outside the diff");
+
+    // Outside the diff: nothing to open either.
+    cx.simulate_keystrokes("j");
+    assert!(has(cx, "point-key-ask-2"));
+    assert!(!has(cx, "point-key-open-2"));
+}
+
+#[gpui::test]
+fn a_review_points_actions_are_buttons(cx: &mut TestAppContext) {
+    let (root, cx) = setup_with(cx, with_config_diff(state()));
+    cx.simulate_resize(size(px(1400.), px(2400.)));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("cmd-3");
+
+    // "comment" starts a draft on the point's lines.
+    let button = bounds(cx, "point-key-comment-0".into()).expect("the comment button");
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    let editor = cx.update(|_, cx| root.read(cx).pr_pane.read(cx).editor.is_some());
+    assert!(editor, "a draft comment is open");
 }
 
 #[gpui::test]

@@ -19,12 +19,13 @@ use crate::theme::{radius, text};
 use crate::ui::agent_pane::AgentPane;
 use crate::ui::find::{self, FindOp, Findable};
 use crate::ui::kit;
-use crate::ui::note_pane::{NotePane, QuotePoint, RevealPoint};
+use crate::ui::note_pane::{NotePane, RevealPoint};
 use crate::ui::palette::CommandPalette;
 use crate::ui::pr_list::{PrListView, grouped, local_time};
 use crate::ui::pr_pane::{PrPane, PrTab};
 use crate::ui::settings_view::SettingsView;
 use gpui_component::diff::{DiffLineRange, DiffSide};
+use periscope_core::note::DiffPresence;
 use periscope_core::quote::{Source, quote};
 use periscope_core::settings::PrGrouping;
 use periscope_core::usage::Tripped;
@@ -277,9 +278,6 @@ impl RootView {
                 this.pr_pane.update(cx, |p, cx| p.reveal(target, cx));
                 cx.notify();
             }),
-            cx.subscribe_in(&note, window, |this, _, QuotePoint(text), window, cx| {
-                this.insert_quote(text, window, cx)
-            }),
         ];
         Self {
             state,
@@ -386,7 +384,11 @@ impl RootView {
         match self.pane_focus {
             PaneFocus::List => self.focus_pane(PaneFocus::Note, window, cx),
             PaneFocus::Note => {
-                if let Some(target) = self.note.read(cx).focused_target(cx) {
+                let note = self.note.read(cx);
+                if note.focused_presence(cx) == Some(DiffPresence::Absent) {
+                    return;
+                }
+                if let Some(target) = note.focused_target(cx) {
                     self.right_open = true;
                     self.pr_pane.update(cx, |p, cx| p.reveal(&target, cx));
                     cx.notify();
@@ -403,6 +405,9 @@ impl RootView {
             return;
         }
         let note = self.note.read(cx);
+        if !crate::ui::note_pane::can_comment(note.focused_presence(cx)) {
+            return;
+        }
         let (Some(target), Some(body)) = (note.focused_target(cx), note.focused_comment(cx)) else {
             return;
         };

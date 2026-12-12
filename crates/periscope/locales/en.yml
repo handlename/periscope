@@ -115,7 +115,9 @@ note:
   key_comment: comment
   key_ask: ask Claude
   key_open: open in diff
-  quote_point: Quote this review point in the question
+  not_in_diff: Not in diff
+  not_in_diff_line: "The PR's diff does not hold this line. Open in diff shows its file."
+  not_in_diff_file: The PR's diff does not hold this file.
   open_in_diff: Show these lines in the diff
   call_tree: Call tree
   no_selection: Select a PR from the list.

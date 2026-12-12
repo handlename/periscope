@@ -220,6 +220,28 @@ pub fn key_hint(p: &Palette, kbd: gpui_component::kbd::Kbd, label: impl Into<Str
         .child(label.into())
 }
 
+/// An action of a card that also has a key, as a quiet button: the key in
+/// gpui-component's `Kbd` (left out when the action is unbound) and an `XS`,
+/// `muted` label 4px after it, on a ghost `xsmall` button. Like Zed's buttons
+/// that carry their key binding; the caller adds the click handler.
+pub fn key_button(
+    id: impl Into<gpui::ElementId>,
+    p: &Palette,
+    kbd: Option<gpui_component::kbd::Kbd>,
+    label: impl Into<String>,
+) -> gpui_component::button::Button {
+    use gpui_component::Sizable;
+    use gpui_component::button::{Button, ButtonVariants};
+    Button::new(id).ghost().xsmall().child(
+        h_flex()
+            .gap_1()
+            .text_size(text::XS)
+            .text_color(c(p.muted))
+            .children(kbd)
+            .child(label.into()),
+    )
+}
+
 /// The backdrop color behind a modal overlay: black at `alpha::SCRIM` in both
 /// appearances.
 pub fn scrim() -> gpui::Hsla {

@@ -9,7 +9,9 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{ActiveTheme, Selectable, Sizable, h_flex, v_flex};
-use periscope_core::note::{CodeExcerpt, Effort, PointTarget, ReviewNote, ReviewPoint, Severity};
+use periscope_core::note::{
+    CodeExcerpt, DiffPresence, Effort, PointTarget, ReviewNote, ReviewPoint, Severity,
+};
 use periscope_core::pr::{CiState, PrKey};
 use periscope_core::quote::{Source, quote};
 use rust_i18n::t;
@@ -43,11 +45,6 @@ const SEVERITIES: [Severity; 4] = [
 pub struct RevealPoint(pub PointTarget);
 
 impl gpui::EventEmitter<RevealPoint> for NotePane {}
-
-/// Asks for a review point to be quoted into the question, as this Markdown.
-pub struct QuotePoint(pub String);
-
-impl gpui::EventEmitter<QuotePoint> for NotePane {}
 
 pub struct NotePane {
     state: Entity<AppState>,
@@ -161,6 +158,17 @@ impl NotePane {
     /// The lines of the focused point, when it names them.
     pub fn focused_target(&self, cx: &App) -> Option<PointTarget> {
         self.focused_point(cx)?.target()
+    }
+
+    /// How much of the focused point's lines the PR's diff shows; `None`
+    /// while the diff is still loading or when the point names no lines.
+    pub fn focused_presence(&self, cx: &App) -> Option<DiffPresence> {
+        let target = self.focused_target(cx)?;
+        let state = self.state.read(cx);
+        match state.bodies.get(state.selected.as_ref()?)? {
+            PrBody::Loaded { files, .. } => Some(target.in_diff(files)),
+            _ => None,
+        }
     }
 
     /// The focused point as the start of a review comment: its title in bold,
@@ -412,14 +420,21 @@ impl NotePane {
                         .child(self.points_heading(note, p, cx))
                         .children(self.visible_points(note).into_iter().enumerate().map(
                             |(i, r)| {
+                                let presence = match state.bodies.get(&key) {
+                                    Some(PrBody::Loaded { files, .. }) => {
+                                        r.target().map(|t| t.in_diff(files))
+                                    }
+                                    _ => None,
+                                };
                                 let focus =
                                     (self.pane_focused && self.last_point == Some(i)).then(|| {
                                         (
                                             self.focus_bounds.clone(),
-                                            point_keys(p, window, cx).into_any_element(),
+                                            point_keys(p, i, presence, window, cx)
+                                                .into_any_element(),
                                         )
                                     });
-                                point_view(r, i, focus, p, &mono, cx)
+                                point_view(r, i, presence, focus, p, &mono, cx)
                             },
                         ));
                 if let Some(d) = &note.diagram {
@@ -774,21 +789,65 @@ impl NotePane {
     }
 }
 
-/// The keys of the focused review point, shown inside it.
-fn point_keys(p: &Palette, window: &Window, cx: &App) -> impl IntoElement {
+/// The actions of the focused review point, shown inside it: buttons that
+/// carry their keys and do what the key does. A point whose line the diff
+/// does not hold offers no comment, which GitHub would not take, and one
+/// whose file it does not hold has nothing to open either.
+fn point_keys(
+    p: &Palette,
+    ix: usize,
+    presence: Option<DiffPresence>,
+    window: &Window,
+    cx: &Context<NotePane>,
+) -> impl IntoElement {
     use crate::ui::root::{CommentOnPoint, OpenPoint, QuoteReviewPoint};
-    let hint = |action: &dyn gpui::Action, label: String| {
-        crate::ui::root::panes_binding(action, window, cx).map(|kbd| kit::key_hint(p, kbd, label))
+    let button = |name: &'static str, action: Box<dyn gpui::Action>, label: String| {
+        let id = format!("point-key-{name}-{ix}");
+        let kbd = crate::ui::root::panes_binding(action.as_ref(), window, cx);
+        div().debug_selector(move || id.clone()).child(
+            kit::key_button(
+                SharedString::from(format!("point-key-{name}-{ix}")),
+                p,
+                kbd,
+                label,
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.last_point = Some(ix);
+                window.dispatch_action(action.boxed_clone(), cx);
+            })),
+        )
     };
     h_flex()
         .debug_selector(|| "point-keys".into())
         .mt_1p5()
         .flex_wrap()
-        .gap_x_3()
+        .gap_x_1()
         .gap_y_1()
-        .children(hint(&CommentOnPoint, t!("note.key_comment").to_string()))
-        .children(hint(&QuoteReviewPoint, t!("note.key_ask").to_string()))
-        .children(hint(&OpenPoint, t!("note.key_open").to_string()))
+        .when(can_comment(presence), |row| {
+            row.child(button(
+                "comment",
+                Box::new(CommentOnPoint),
+                t!("note.key_comment").to_string(),
+            ))
+        })
+        .child(button(
+            "ask",
+            Box::new(QuoteReviewPoint),
+            t!("note.key_ask").to_string(),
+        ))
+        .when(presence != Some(DiffPresence::Absent), |row| {
+            row.child(button(
+                "open",
+                Box::new(OpenPoint),
+                t!("note.key_open").to_string(),
+            ))
+        })
+}
+
+/// Whether GitHub takes a comment on a point's lines: the diff holds them,
+/// or it is still loading.
+pub fn can_comment(presence: Option<DiffPresence>) -> bool {
+    !matches!(presence, Some(DiffPresence::File | DiffPresence::Absent))
 }
 
 /// `focus` is set when the keyboard is on the point: the cell that records
@@ -797,6 +856,7 @@ fn point_keys(p: &Palette, window: &Window, cx: &App) -> impl IntoElement {
 fn point_view(
     r: &ReviewPoint,
     ix: usize,
+    presence: Option<DiffPresence>,
     focus: Option<(FocusBounds, AnyElement)>,
     p: &Palette,
     mono: &SharedString,
@@ -807,7 +867,10 @@ fn point_view(
         .text_size(text::SM)
         .text_color(c(p.muted))
         .child(r.location.clone());
-    let location = match r.target() {
+    let location = match r
+        .target()
+        .filter(|_| presence != Some(DiffPresence::Absent))
+    {
         Some(target) => div()
             .id(SharedString::from(format!("point-open-{ix}")))
             .debug_selector(move || format!("point-open-{ix}"))
@@ -823,21 +886,31 @@ fn point_view(
             .into_any_element(),
         None => location.into_any_element(),
     };
-    let quote_button = div()
-        .debug_selector(move || format!("quote-point-{ix}"))
-        .child(
-            Button::new(SharedString::from(format!("quote-point-{ix}")))
-                .ghost()
-                .xsmall()
-                .icon(IconName::TextQuote)
-                .tooltip(t!("note.quote_point").to_string())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.last_point = Some(ix);
-                    if let Some(text) = this.point_quote(ix, cx) {
-                        cx.emit(QuotePoint(text));
-                    }
-                })),
-        );
+    // Zed marks what is not where you would look for it with a quiet icon and
+    // a tooltip; here, a location the diff does not hold.
+    let outside = match presence {
+        Some(DiffPresence::File) => Some(t!("note.not_in_diff_line")),
+        Some(DiffPresence::Absent) => Some(t!("note.not_in_diff_file")),
+        _ => None,
+    };
+    let location = h_flex()
+        .flex_wrap()
+        .gap_x_2()
+        .child(location)
+        .children(outside.map(|why| {
+            let why = why.to_string();
+            h_flex()
+                .id(SharedString::from(format!("point-outside-{ix}")))
+                .debug_selector(move || format!("point-outside-{ix}"))
+                .gap_1()
+                .text_size(text::XS)
+                .text_color(c(p.muted))
+                .child(gpui_component::Icon::new(IconName::EyeOff).xsmall())
+                .child(t!("note.not_in_diff").to_string())
+                .tooltip(move |window, cx| {
+                    gpui_component::tooltip::Tooltip::new(why.clone()).build(window, cx)
+                })
+        }));
     h_flex()
         .id(SharedString::from(format!("point-{ix}")))
         .debug_selector(move || format!("point-{}", severity_label(r.severity)))
@@ -888,7 +961,6 @@ fn point_view(
                 .children(r.code.as_ref().map(|code| excerpt(code, p, mono)))
                 .children(focus.map(|(_, keys)| keys)),
         )
-        .child(quote_button)
 }
 
 fn md(id: impl Into<SharedString>, text: &str) -> AnyElement {

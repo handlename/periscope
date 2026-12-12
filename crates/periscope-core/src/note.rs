@@ -295,6 +295,35 @@ pub struct PointTarget {
     pub end: u32,
 }
 
+/// How much of a [`PointTarget`] the PR's diff shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiffPresence {
+    /// Its first line is inside one of the file's hunks.
+    Lines,
+    /// The file is in the diff, but no hunk holds the line.
+    File,
+    /// The file is not in the diff.
+    Absent,
+}
+
+impl PointTarget {
+    /// Where the target sits in the PR's diff: its first line on the new side
+    /// of a hunk, only its file, or neither.
+    pub fn in_diff(&self, files: &[crate::prompt::FileChange]) -> DiffPresence {
+        let Some(file) = files.iter().find(|f| f.filename == self.path) else {
+            return DiffPresence::Absent;
+        };
+        let in_hunk = crate::diff::parse_patch(file.patch.as_deref().unwrap_or_default())
+            .iter()
+            .any(|h| (h.new_start..h.new_start + h.new_len).contains(&self.start));
+        if in_hunk {
+            DiffPresence::Lines
+        } else {
+            DiffPresence::File
+        }
+    }
+}
+
 /// Reads `path:line`, and the forms agents also write: `path:10-20`,
 /// `path:L10-L20` and `path#L10`.
 pub fn parse_location(location: &str) -> Option<PointTarget> {
@@ -322,15 +351,11 @@ impl CallNode {
     /// the diff, and for an unchanged function a line inside one of its hunks.
     pub fn target(&self, files: &[crate::prompt::FileChange]) -> Option<PointTarget> {
         let target = parse_location(self.location.as_deref()?)?;
-        let patch = files
-            .iter()
-            .find(|f| f.filename == target.path)?
-            .patch
-            .as_deref();
-        let in_hunk = crate::diff::parse_patch(patch.unwrap_or_default())
-            .iter()
-            .any(|h| (h.new_start..h.new_start + h.new_len).contains(&target.start));
-        (self.change != CallChange::Existing || in_hunk).then_some(target)
+        match target.in_diff(files) {
+            DiffPresence::Lines => Some(target),
+            DiffPresence::File if self.change != CallChange::Existing => Some(target),
+            _ => None,
+        }
     }
 }
 
@@ -593,5 +618,22 @@ pub(crate) mod tests {
         assert_eq!(open(node(Some("src/b.rs:1"), CallChange::Added)), None);
         assert_eq!(open(node(None, CallChange::Added)), None);
         assert_eq!(open(node(Some("main"), CallChange::Added)), None);
+    }
+
+    #[test]
+    fn a_target_knows_how_much_of_it_the_diff_shows() {
+        use crate::prompt::FileChange;
+        let files = [FileChange {
+            filename: "src/a.rs".into(),
+            status: "modified".into(),
+            additions: 1,
+            deletions: 0,
+            patch: Some("@@ -10,3 +10,4 @@ fn x\n a\n+b\n c\n d".into()),
+        }];
+        let at = |location: &str| parse_location(location).unwrap().in_diff(&files);
+        assert_eq!(at("src/a.rs:10"), DiffPresence::Lines);
+        assert_eq!(at("src/a.rs:13"), DiffPresence::Lines);
+        assert_eq!(at("src/a.rs:14"), DiffPresence::File);
+        assert_eq!(at("src/b.rs:1"), DiffPresence::Absent);
     }
 }

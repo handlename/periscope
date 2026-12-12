@@ -115,7 +115,9 @@ note:
   key_comment: コメント
   key_ask: Claude に質問
   key_open: 差分で開く
-  quote_point: この指摘を質問に引用
+  not_in_diff: 差分外
+  not_in_diff_line: この行は PR の差分に含まれません。「差分で開く」ではファイルを表示します。
+  not_in_diff_file: このファイルは PR の差分に含まれません。
   open_in_diff: 差分でこの行を表示
   call_tree: 呼び出しツリー
   no_selection: 一覧から PR を選んでください。

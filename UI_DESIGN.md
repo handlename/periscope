@@ -99,7 +99,7 @@ Every font size comes from the type scale in `theme::text`. No other size appear
 ### Keyboard focus
 
 - Each pane has its name at its top (`kit::pane_label`: mono `XS` uppercase). The pane the keyboard works in (⌘1–⌘4, or the last one clicked) has it in `fg` with a 2px `accent` underline, like a selected tab; the others are `muted`
-- In the note, the focused review point is a filled `surface` with an `accent` outline at `alpha::SOFT_BORDER` and the `MD` radius, and shows its keys (`kit::key_hint`: comment, ask Claude, open in diff) under its detail. Moving with the keyboard scrolls it into view. Points have no hairlines between them
+- In the note, the focused review point is a filled `surface` with an `accent` outline at `alpha::SOFT_BORDER` and the `MD` radius, and shows its actions under its detail as buttons that carry their keys (`kit::key_button`: comment, ask Claude, open in diff); a click does what the key does. Moving with the keyboard scrolls it into view. Points have no hairlines between them
 - There is no colored bar on an edge for focus or selection
 
 ### Title bar and status bar
@@ -123,7 +123,7 @@ Every font size comes from the type scale in `theme::text`. No other size appear
 - Above the title, a mono `XS` `muted` line: `owner/repo#n · author → base · head` (short SHA, with the author's avatar)
 - Under the title, facts as `kit::fact_chip`s (hairline `line` outline, mono `XS`, `muted`), wrapping. Only parts that carry a state are colored: the file count with `+n` in `ok` and `−n` in the must color, CI as `● CI passed` in `ok` / must / should for passed / failed / running, then the review state and the effort
 - Focus: an `accent_soft` box with an `accent` border at `alpha::SOFT_BORDER`
-- Review points: the severity as an uppercase mono word in its color, with no fill (`kit::severity_tag`, in a 72px column); on the right the title (semibold), location (mono `text::SM`, `muted`), detail, and code excerpt. The severity filters sit in the section heading: `REVIEW POINTS · MUST 1 · SHOULD 2 …` (mono uppercase). A click toggles a severity; one that is on is in its color, one that is off is `muted` at `alpha::DIMMED`
+- Review points: the severity as an uppercase mono word in its color, with no fill (`kit::severity_tag`, in a 72px column); on the right the title (semibold), location (mono `text::SM`; `accent` and clickable when it opens in the diff), detail, and code excerpt. When the PR's diff does not hold the location's line, an `EyeOff` icon and "Not in diff" (`XS`, `muted`) follow the location, with a tooltip saying whether the file is in the diff at all; such a point offers no comment action, since GitHub only takes comments on diff lines. The severity filters sit in the section heading: `REVIEW POINTS · MUST 1 · SHOULD 2 …` (mono uppercase). A click toggles a severity; one that is on is in its color, one that is off is `muted` at `alpha::DIMMED`
 - Code excerpt: a bordered block with the path as its header. The target line has `accent` rules above and below
 - On failure: the panel shows the reason and a re-review button
 - A footer note: "Notes written by Claude Code from the diff. Use the points as starting places and decide on them yourself."
@@ -256,6 +256,7 @@ Sizes that are layout, not style (pane widths, the 72px severity column, the dia
 | `fact_chip(p)` | One fact about a PR (diff size, CI, effort) as a quiet outlined mono chip; the caller adds the content and colors only its state |
 | `count_tag(p, severity, n)` | A compact severity count such as `M2` in dense rows (PR list), where a full badge would crowd the title |
 | `key_hint(p, kbd, label)` | A keyboard shortcut and what it does, in the status bar |
+| `key_button(id, p, kbd, label)` | An action of a card that also has a key (a review point's comment, ask Claude, open in diff): a ghost `xsmall` button holding the key and its label, as Zed's buttons carry their key binding |
 | `error_line(p, message)` | A one-line failure in the must color |
 | `scrim()` | The backdrop color behind a modal overlay |
 | `hint(p, message)` | An empty state or footer note |
