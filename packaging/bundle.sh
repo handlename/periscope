@@ -38,17 +38,17 @@ sed -e "s/__VERSION__/$version/g" -e "s/__NAME__/$name/g" -e "s/__ID__/$id/g" \
   packaging/Info.plist > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist" >/dev/null
 
-# packaging/icon/periscope-1024.png is rendered from periscope.svg; see
-# packaging/icon/README.md.
-iconset=$(mktemp -d)/periscope.iconset
-mkdir -p "$iconset" "$app/Contents/Resources"
-for size in 16 32 128 256 512; do
-  sips -z $size $size packaging/icon/periscope-1024.png --out "$iconset/icon_${size}x${size}.png" >/dev/null
-  double=$((size * 2))
-  sips -z $double $double packaging/icon/periscope-1024.png --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
-done
-iconutil -c icns "$iconset" -o "$app/Contents/Resources/periscope.icns"
-rm -rf "$(dirname "$iconset")"
+# Compile packaging/icon/periscope.icon into Assets.car (macOS 26 Liquid Glass)
+# and a fallback periscope.icns (macOS 14-15); see packaging/icon/README.md.
+mkdir -p "$app/Contents/Resources"
+partial_plist=$(mktemp)
+xcrun actool packaging/icon/periscope.icon \
+  --compile "$app/Contents/Resources" \
+  --platform macosx \
+  --minimum-deployment-target 14.0 \
+  --app-icon periscope \
+  --output-partial-info-plist "$partial_plist" >/dev/null
+rm -f "$partial_plist"
 
 codesign --force --deep -s - "$app"
 codesign --verify --deep --strict "$app"

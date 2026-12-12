@@ -10,6 +10,8 @@
 	<string>periscope</string>
 	<key>CFBundleIconFile</key>
 	<string>periscope</string>
+	<key>CFBundleIconName</key>
+	<string>periscope</string>
 	<key>CFBundleIdentifier</key>
 	<string>__ID__</string>
 	<key>CFBundleInfoDictionaryVersion</key>
