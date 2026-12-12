@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, Image, ImageFormat, InteractiveElement, IntoElement, ParentElement, Styled, div,
-    img, px, rgb,
+    img,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::text::TextView;
@@ -14,7 +14,7 @@ use gpui_component::{Sizable, h_flex, v_flex};
 use periscope_core::mermaid::{self, Part};
 use rust_i18n::t;
 
-use crate::theme::{DARK, LIGHT, Palette};
+use crate::theme::{DARK, LIGHT, Palette, c, radius};
 
 type Drawn = Result<Arc<Image>, String>;
 
@@ -96,14 +96,11 @@ fn diagram(id: String, source: &str, md: &dyn Fn(String, String) -> TextView) ->
                 .gap_1()
                 .child(code)
                 .child(
-                    div()
+                    super::kit::error_line(palette(), t!("mermaid.failed", reason = e))
                         .debug_selector({
                             let id = id.clone();
                             move || format!("mermaid-error-{id}")
-                        })
-                        .text_xs()
-                        .text_color(rgb(0xb42318))
-                        .child(t!("mermaid.failed", reason = e).to_string()),
+                        }),
                 )
                 .into_any_element();
         }
@@ -147,8 +144,8 @@ fn diagram(id: String, source: &str, md: &dyn Fn(String, String) -> TextView) ->
                 move || format!("mermaid-{id}")
             })
             .p_2()
-            .rounded(px(6.))
-            .bg(rgb(palette().surface))
+            .rounded(radius::MD)
+            .bg(c(palette().surface))
             .child(img(image).max_w_full())
             .into_any_element()
     };

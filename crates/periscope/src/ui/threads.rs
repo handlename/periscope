@@ -21,7 +21,9 @@ use crate::app_state::{AppState, ReplyTarget, ThreadsBody};
 use crate::github::{Reaction, ReactionGroup, ReactionTarget, Reactions};
 use crate::icons::IconName;
 use crate::theme::{Palette, c, palette};
+use crate::theme::{alpha, radius, text};
 use crate::ui::details;
+use crate::ui::kit::{self, Tone};
 
 /// The icon and the name of a reaction, in GitHub's order.
 pub fn reaction_icon(reaction: Reaction) -> (IconName, &'static str) {
@@ -196,7 +198,7 @@ fn comment_view(
         .child(
             h_flex()
                 .gap_2()
-                .text_size(px(12.))
+                .text_size(text::SM)
                 .child(crate::ui::avatar::avatar(author, false, 20., p))
                 .child(
                     div()
@@ -253,7 +255,7 @@ pub fn body_view(
                     .gap_1()
                     .child(
                         div()
-                            .text_size(px(11.))
+                            .text_size(text::XS)
                             .text_color(c(p.muted))
                             .child(t!("threads.suggested_change").to_string()),
                     )
@@ -369,7 +371,7 @@ pub fn inline_thread(
     let header = h_flex()
         .id(SharedString::from(format!("inline-thread-fold-{root_id}")))
         .gap_2()
-        .text_size(px(11.5))
+        .text_size(text::SM)
         .text_color(c(p.muted))
         .cursor_pointer()
         .child(Icon::new(if folded {
@@ -396,14 +398,7 @@ pub fn inline_thread(
             ))
         })
         .when(resolved, |el| {
-            el.child(
-                div()
-                    .px_2()
-                    .rounded(px(4.))
-                    .bg(c(p.severity[3].1))
-                    .text_color(c(p.ok))
-                    .child(t!("threads.resolved").to_string()),
-            )
+            el.child(kit::badge(p, Tone::Ok, t!("threads.resolved").to_string()))
         })
         .on_click(move |_, _, cx| on_fold(cx));
     let mut card = v_flex()
@@ -413,11 +408,11 @@ pub fn inline_thread(
         .mx_2()
         .my_1()
         .p_2()
-        .rounded(px(6.))
+        .rounded(radius::MD)
         .border_1()
         .border_color(c(p.line))
         .bg(c(if resolved { p.bg } else { p.surface }))
-        .text_size(px(12.5))
+        .text_size(text::MD)
         .child(header);
     if !folded {
         let original = thread.root.code();
@@ -445,12 +440,7 @@ pub fn inline_thread(
 }
 
 fn section(title: String, p: &Palette) -> impl IntoElement {
-    div()
-        .mt_3()
-        .text_size(px(11.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(c(p.muted))
-        .child(title.to_uppercase())
+    super::kit::section_heading(p, title).mt_3()
 }
 
 impl Render for ThreadsView {
@@ -480,7 +470,7 @@ impl Render for ThreadsView {
             .vertical_scrollbar(&scroll)
             .p_4()
             .gap_2()
-            .text_size(px(13.));
+            .text_size(text::MD);
         let state = self.state.read(cx);
         let Some(key) = state.selected.clone() else {
             return root;
@@ -537,45 +527,41 @@ impl Render for ThreadsView {
                 "thread-{root_id}{}",
                 if is_resolved { "-resolved" } else { "" }
             );
-            let mut card = v_flex()
-                .id(SharedString::from(selector.clone()))
-                .debug_selector(move || selector)
-                .gap_2()
-                .p_3()
-                .rounded(px(6.))
-                .border_1()
-                .border_color(c(p.line))
-                .bg(c(if is_resolved { p.bg } else { p.surface }))
-                .child(
-                    h_flex()
-                        .justify_between()
-                        .text_size(px(11.5))
-                        .child(match thread.root.line {
-                            Some(_) => div()
-                                .id(SharedString::from(format!("thread-location-{root_id}")))
-                                .debug_selector(move || format!("thread-location-{root_id}"))
-                                .text_color(c(p.accent))
-                                .cursor_pointer()
-                                .hover(|el| el.underline())
-                                .child(location)
-                                .on_click(
-                                    cx.listener(move |_, _, _, cx| cx.emit(JumpToThread(root_id))),
-                                )
-                                .into_any_element(),
-                            None => div()
-                                .text_color(c(p.muted))
-                                .child(location)
-                                .into_any_element(),
-                        })
-                        .children(is_resolved.then(|| {
-                            div()
-                                .px_2()
-                                .rounded(px(4.))
-                                .bg(c(p.severity[3].1))
-                                .text_color(c(p.ok))
-                                .child(t!("threads.resolved").to_string())
-                        })),
-                );
+            let mut card =
+                v_flex()
+                    .id(SharedString::from(selector.clone()))
+                    .debug_selector(move || selector)
+                    .gap_2()
+                    .p_3()
+                    .rounded(radius::MD)
+                    .border_1()
+                    .border_color(c(p.line))
+                    .bg(c(if is_resolved { p.bg } else { p.surface }))
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .text_size(text::SM)
+                            .child(match thread.root.line {
+                                Some(_) => div()
+                                    .id(SharedString::from(format!("thread-location-{root_id}")))
+                                    .debug_selector(move || format!("thread-location-{root_id}"))
+                                    .text_color(c(p.accent))
+                                    .cursor_pointer()
+                                    .hover(|el| el.underline())
+                                    .child(location)
+                                    .on_click(cx.listener(move |_, _, _, cx| {
+                                        cx.emit(JumpToThread(root_id))
+                                    }))
+                                    .into_any_element(),
+                                None => div()
+                                    .text_color(c(p.muted))
+                                    .child(location)
+                                    .into_any_element(),
+                            })
+                            .children(is_resolved.then(|| {
+                                kit::badge(p, Tone::Ok, t!("threads.resolved").to_string())
+                            })),
+                    );
             let code = thread.root.code();
             if !code.is_empty() {
                 card = card.child(code_view(
@@ -586,7 +572,7 @@ impl Render for ThreadsView {
                 ));
             }
             if is_resolved {
-                card = card.opacity(0.75);
+                card = card.opacity(alpha::SETTLED);
             }
             for comment in std::iter::once(&thread.root).chain(&thread.replies) {
                 card = card.child(comment_view(
@@ -625,7 +611,7 @@ impl Render for ThreadsView {
                     .id(SharedString::from(format!("issue-{id}")))
                     .gap_2()
                     .p_3()
-                    .rounded(px(6.))
+                    .rounded(radius::MD)
                     .border_1()
                     .border_color(c(p.line))
                     .bg(c(p.surface))
@@ -669,14 +655,14 @@ fn code_view(selector: String, lines: &[DiffLine], p: &Palette, mono: SharedStri
         .debug_selector(move || selector)
         .border_1()
         .border_color(c(p.line))
-        .rounded(px(6.))
+        .rounded(radius::MD)
         .overflow_hidden()
         .font_family(mono)
-        .text_size(px(11.5))
+        .text_size(text::SM)
         .children(lines.iter().map(|l| {
             let (sign, bg) = match l.kind {
-                LineKind::Added => ("+", Some(c(p.ok).opacity(0.12))),
-                LineKind::Removed => ("-", Some(c(p.severity[0].0).opacity(0.12))),
+                LineKind::Added => ("+", Some(c(p.ok).opacity(alpha::TINT))),
+                LineKind::Removed => ("-", Some(c(p.severity[0].0).opacity(alpha::TINT))),
                 LineKind::Context => (" ", None),
             };
             h_flex()

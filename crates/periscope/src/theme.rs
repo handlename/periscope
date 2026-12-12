@@ -77,6 +77,8 @@ pub mod text {
     pub const MD: Pixels = px(13.);
     /// Body text.
     pub const BASE: Pixels = px(14.);
+    /// The PR title in the right pane's sticky header.
+    pub const LG: Pixels = px(15.);
     /// The PR title at the top of the note and page titles.
     pub const TITLE: Pixels = px(19.);
 }

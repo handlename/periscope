@@ -21,6 +21,7 @@ use periscope_core::prompt::FileChange;
 use rust_i18n::t;
 
 use crate::theme::{Palette, c};
+use crate::theme::{alpha, text};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Pane {
@@ -460,7 +461,7 @@ impl FindBar {
                             move || id
                         })
                         .min_w(px(48.))
-                        .text_size(px(11.5))
+                        .text_size(text::SM)
                         .text_color(c(p.muted))
                         .child(count),
                 )
@@ -489,5 +490,5 @@ impl FindBar {
 
 /// The background of a match, and of the current one.
 pub fn colors(p: &Palette) -> (Hsla, Hsla) {
-    (c(p.severity[1].1), c(p.accent).opacity(0.45))
+    (c(p.severity[1].1), c(p.accent).opacity(alpha::SOFT_BORDER))
 }

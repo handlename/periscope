@@ -13,6 +13,7 @@ use rust_i18n::t;
 
 use crate::app_state::{AppState, SubmitState};
 use crate::github::ReviewEvent;
+use crate::theme::text;
 use crate::theme::{c, palette};
 use crate::ui::{details, find, pr_pane, threads};
 
@@ -191,7 +192,7 @@ impl Render for ReviewForm {
             .border_b_1()
             .border_color(c(p.line))
             .bg(c(p.bg))
-            .text_size(px(12.5))
+            .text_size(text::MD)
             .child(
                 h_flex()
                     .gap_2()

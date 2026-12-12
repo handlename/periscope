@@ -14,6 +14,7 @@ use rust_i18n::t;
 
 use crate::app_state::AppState;
 use crate::theme::{c, palette};
+use crate::theme::{radius, text};
 use crate::ui::agent_pane::AgentPane;
 use crate::ui::find::{self, FindOp, Findable};
 use crate::ui::note_pane::{NotePane, QuotePoint, RevealPoint};
@@ -475,7 +476,7 @@ impl Render for RootView {
                     .flex_1()
                     .min_w_0()
                     .gap_2()
-                    .text_size(px(13.))
+                    .text_size(text::MD)
                     .child(div().text_color(c(p.fg)).child("periscope"))
                     .when_some(title, |el, title| {
                         el.child(
@@ -566,7 +567,7 @@ impl Render for RootView {
             .border_t_1()
             .border_color(c(p.line))
             .bg(c(p.surface))
-            .text_xs()
+            .text_size(text::XS)
             .text_color(c(p.muted))
             .left(
                 Button::new("toggle-agents")
@@ -847,7 +848,7 @@ impl Render for RootView {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .bg(gpui::black().opacity(0.3))
+                        .bg(super::kit::scrim())
                         .id("settings-backdrop")
                         .occlude()
                         .on_mouse_down(
@@ -864,7 +865,7 @@ impl Render for RootView {
                                 .h(relative(0.85))
                                 .border_1()
                                 .border_color(c(p.line))
-                                .rounded(px(10.))
+                                .rounded(radius::LG)
                                 .shadow_lg()
                                 .overflow_hidden()
                                 .child(settings),

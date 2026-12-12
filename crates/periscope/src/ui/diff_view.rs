@@ -13,6 +13,7 @@ use gpui_component::{Icon, IconName, Sizable, h_flex, v_flex};
 use periscope_core::prompt::FileChange;
 use rust_i18n::t;
 
+use crate::theme::text;
 use crate::theme::{Palette, c};
 
 /// GitHub's per-file `patch` is a bare list of hunks; the diff component reads
@@ -176,7 +177,7 @@ pub fn render(
         .border_color(c(p.line))
         .bg(c(p.bg))
         .overflow_y_scrollbar()
-        .text_size(px(11.))
+        .text_size(text::XS)
         .font_family(mono)
         .child(
             div()

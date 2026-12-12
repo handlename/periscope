@@ -14,6 +14,7 @@ use periscope_core::note::{CallChange, CallNode, PointTarget, call_rows};
 use rust_i18n::t;
 
 use crate::theme::{Palette, c};
+use crate::theme::{alpha, radius, text};
 
 /// The width of each level of indentation, and where in it the line runs.
 const INDENT: f32 = 22.;
@@ -23,7 +24,7 @@ const ELBOW_Y: f32 = 17.;
 
 pub fn change_colors(p: &Palette, change: CallChange) -> (Hsla, Hsla) {
     match change {
-        CallChange::Added => (c(p.ok), c(p.ok).opacity(0.12)),
+        CallChange::Added => (c(p.ok), c(p.ok).opacity(alpha::TINT)),
         CallChange::Changed => (c(p.accent), c(p.accent_soft)),
         CallChange::Existing => (c(p.muted), gpui::transparent_black()),
     }
@@ -43,12 +44,12 @@ fn badge(p: &Palette, change: CallChange) -> impl IntoElement {
     div()
         .flex_none()
         .px_1p5()
-        .rounded(px(4.))
+        .rounded(radius::SM)
         .border_1()
         .border_color(fg)
         .bg(soft)
         .text_color(fg)
-        .text_size(px(10.5))
+        .text_size(text::XS)
         .child(change_label(change))
 }
 
@@ -114,7 +115,7 @@ fn node_box(
                 IconName::ChevronDown
             }))
             .when(collapsed, |d| {
-                d.text_size(px(11.)).child(format!("+{children}"))
+                d.text_size(text::XS).child(format!("+{children}"))
             })
             .on_click(move |_, window, cx| on_toggle(window, cx))
     });
@@ -128,7 +129,7 @@ fn node_box(
         .mb_1p5()
         .px_2()
         .py_1()
-        .rounded(px(6.))
+        .rounded(radius::MD)
         .border_1()
         .border_color(fg)
         .when(n.change == CallChange::Existing, |d| {
@@ -145,7 +146,7 @@ fn node_box(
                         .flex_1()
                         .min_w_0()
                         .font_family(mono.clone())
-                        .text_size(px(12.5))
+                        .text_size(text::SM)
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(n.name.clone()),
                 )
@@ -154,7 +155,7 @@ fn node_box(
         .children(n.location.clone().map(|l| {
             let location = div()
                 .font_family(mono.clone())
-                .text_size(px(11.))
+                .text_size(text::XS)
                 .text_color(c(p.muted))
                 .child(l);
             match on_open {
@@ -181,10 +182,10 @@ fn node_box(
         .children(
             n.note
                 .clone()
-                .map(|note| div().text_size(px(12.)).child(note)),
+                .map(|note| div().text_size(text::SM).child(note)),
         )
         .when(n.change != CallChange::Existing, |d| d.bg(soft))
-        .when(!openable, |d| d.opacity(0.55))
+        .when(!openable, |d| d.opacity(alpha::DISABLED))
 }
 
 /// Folds or unfolds the node with the given id.
