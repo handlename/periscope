@@ -115,7 +115,6 @@ note:
   key_comment: コメント
   key_ask: Claude に質問
   key_open: 差分で開く
-  quote_point: この指摘を質問に引用
   open_in_diff: 差分でこの行を表示
   call_tree: 呼び出しツリー
   no_selection: 一覧から PR を選んでください。

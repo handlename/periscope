@@ -15,7 +15,6 @@ use periscope_core::quote::{Source, quote};
 use rust_i18n::t;
 
 use crate::app_state::{AppState, PrBody, ReviewDisplay};
-use crate::icons::IconName;
 use crate::theme::{Palette, c, palette, severity_colors};
 use crate::theme::{alpha, radius, text};
 use crate::ui::find::{self, FindBar, FindOp, Findable};
@@ -43,11 +42,6 @@ const SEVERITIES: [Severity; 4] = [
 pub struct RevealPoint(pub PointTarget);
 
 impl gpui::EventEmitter<RevealPoint> for NotePane {}
-
-/// Asks for a review point to be quoted into the question, as this Markdown.
-pub struct QuotePoint(pub String);
-
-impl gpui::EventEmitter<QuotePoint> for NotePane {}
 
 pub struct NotePane {
     state: Entity<AppState>,
@@ -823,21 +817,6 @@ fn point_view(
             .into_any_element(),
         None => location.into_any_element(),
     };
-    let quote_button = div()
-        .debug_selector(move || format!("quote-point-{ix}"))
-        .child(
-            Button::new(SharedString::from(format!("quote-point-{ix}")))
-                .ghost()
-                .xsmall()
-                .icon(IconName::TextQuote)
-                .tooltip(t!("note.quote_point").to_string())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.last_point = Some(ix);
-                    if let Some(text) = this.point_quote(ix, cx) {
-                        cx.emit(QuotePoint(text));
-                    }
-                })),
-        );
     h_flex()
         .id(SharedString::from(format!("point-{ix}")))
         .debug_selector(move || format!("point-{}", severity_label(r.severity)))
@@ -888,7 +867,6 @@ fn point_view(
                 .children(r.code.as_ref().map(|code| excerpt(code, p, mono)))
                 .children(focus.map(|(_, keys)| keys)),
         )
-        .child(quote_button)
 }
 
 fn md(id: impl Into<SharedString>, text: &str) -> AnyElement {

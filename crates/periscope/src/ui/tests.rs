@@ -3052,14 +3052,8 @@ fn a_review_point_is_quoted_into_the_question(cx: &mut TestAppContext) {
     let value =
         |cx: &mut VisualTestContext| cx.update(|_, cx| question.read(cx).value().to_string());
 
-    // Scroll the review points into view.
-    let scroll = crate::ui::find::scroll_handle(crate::ui::find::Pane::Note);
-    let pane = bounds(cx, "pane-note".into()).unwrap();
-    let top = bounds(cx, "quote-point-0".into()).unwrap().top();
-    scroll.set_offset(point(px(0.), pane.top() + px(100.) - top));
-    cx.run_until_parked();
-    let button = bounds(cx, "quote-point-0".into()).unwrap();
-    cx.simulate_click(button.center(), Modifiers::default());
+    // The command quotes the first review point when none was clicked.
+    cx.dispatch_action(QuoteReviewPoint);
     cx.run_until_parked();
     let v = value(cx);
     assert!(
@@ -3071,6 +3065,11 @@ fn a_review_point_is_quoted_into_the_question(cx: &mut TestAppContext) {
     }));
 
     // The command quotes the review point last clicked.
+    let scroll = crate::ui::find::scroll_handle(crate::ui::find::Pane::Note);
+    let pane = bounds(cx, "pane-note".into()).unwrap();
+    let top = bounds(cx, "point-nit".into()).unwrap().top();
+    scroll.set_offset(point(px(0.), pane.top() + px(100.) - top));
+    cx.run_until_parked();
     let point = bounds(cx, "point-nit".into()).unwrap();
     cx.simulate_click(point.center(), Modifiers::default());
     cx.dispatch_action(QuoteReviewPoint);
