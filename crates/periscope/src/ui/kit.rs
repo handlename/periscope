@@ -114,6 +114,29 @@ pub fn fact_chip(p: &Palette) -> Div {
     }
 }
 
+/// A pane's name at its top: mono `XS` uppercase. The pane the keyboard
+/// works in has it in `fg` with a 2px `accent` underline, like a selected
+/// tab; the others are `muted`.
+pub fn pane_label(p: &Palette, label: impl Into<String>, focused: bool) -> Div {
+    let text = div()
+        .pb_1()
+        .border_b_2()
+        .border_color(if focused {
+            c(p.accent)
+        } else {
+            gpui::transparent_black()
+        })
+        .text_size(text::XS)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(c(if focused { p.fg } else { p.muted }))
+        .child(label.into().to_uppercase());
+    let text = match crate::theme::mono_family() {
+        Some(mono) => text.font_family(mono),
+        None => text,
+    };
+    h_flex().flex_none().px_4().pt_2().child(text)
+}
+
 /// The heading of a list group (PR list groups, file groups): `XS`,
 /// semibold, uppercase, `muted`. The caller sets the space around it.
 pub fn group_heading(p: &Palette, title: impl Into<String>) -> Div {

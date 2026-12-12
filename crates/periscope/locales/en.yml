@@ -67,6 +67,10 @@ list:
   no_hits: "No PRs match the query. GitHub search leaves out repositories the token cannot read: a fine-grained token sees only the repositories of its resource owner that it was granted (an organization may also need to approve it), and a classic token needs SSO authorization for organizations that use SAML."
   unconfigured: Clone path not set
 menu:
+  focus_list: PR List
+  focus_agents: Agent Conversations
+  focus_note: Note
+  focus_pr: PR Pane
   services: Services
   hide: Hide periscope
   hide_others: Hide Others
@@ -105,6 +109,9 @@ menu:
 code:
   copy: Copy code
 note:
+  key_comment: comment
+  key_ask: ask Claude
+  key_open: open in diff
   quote_point: Quote this review point in the question
   open_in_diff: Show these lines in the diff
   call_tree: Call tree
@@ -268,6 +275,14 @@ ci:
   failed: CI failed
   running: CI running
 cmd:
+  focus_list: "Pane: Focus the PR list"
+  focus_agents: "Pane: Focus the agent conversations"
+  focus_note: "Pane: Focus the note"
+  focus_pr: "Pane: Focus the PR pane"
+  select_next: "Pane: Select next (PR or review point)"
+  select_previous: "Pane: Select previous (PR or review point)"
+  comment_on_point: "Note: Draft a review comment from the focused point"
+  open_point: "Note: Open the focused point in the diff"
   quote_review_point: "Conversation: Quote the review point in the question"
   group_by_topic: "PR list: Group by topic"
   group_by_repository: "PR list: Group by repository"
@@ -304,7 +319,7 @@ palette:
   placeholder: "Type a command, or # to find a PR"
   pr_placeholder: "Find a PR by number, title or repository"
 status:
-  hint_next_pr: "next PR"
+  hint_next_pr: "next"
   hint_review: "review"
   hint_diff: "diff"
   hint_editor: "editor"
@@ -336,3 +351,8 @@ agent_comments:
   line_not_in_diff: the line is not in the PR's diff
   range_not_in_one_hunk: the lines are not in one hunk of the diff
   error: "The draft comments in the answer could not be read, so none were added: %{reason}"
+pane:
+  list: Pull requests
+  agents: Agent
+  note: Note
+  pr: PR

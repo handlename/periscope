@@ -69,12 +69,7 @@ impl AgentPane {
             .debug_selector(|| "agent-pane".into())
             .size_full()
             .bg(c(p.bg))
-            .child(
-                super::kit::section_heading(p, t!("agent.title"))
-                    .px_4()
-                    .pt_4()
-                    .pb_2(),
-            );
+            .pt_2();
         let Some(key) = state.selected.clone() else {
             return body.child(
                 div()

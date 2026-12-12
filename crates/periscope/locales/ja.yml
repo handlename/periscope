@@ -67,6 +67,10 @@ list:
   no_hits: "クエリに一致する PR がありません。GitHub の検索は、トークンが読めないリポジトリを結果から除きます。fine-grained token はリソースオーナーのリポジトリのうち許可したものしか読めず、組織側の承認が要る場合もあります。classic token は SAML を使う組織に対して SSO の承認が必要です。"
   unconfigured: クローン先未設定
 menu:
+  focus_list: PR 一覧
+  focus_agents: エージェントとの対話
+  focus_note: ノート
+  focus_pr: PR ペイン
   services: サービス
   hide: periscope を隠す
   hide_others: ほかを隠す
@@ -105,6 +109,9 @@ menu:
 code:
   copy: コードをコピー
 note:
+  key_comment: コメント
+  key_ask: Claude に質問
+  key_open: 差分で開く
   quote_point: この指摘を質問に引用
   open_in_diff: 差分でこの行を表示
   call_tree: 呼び出しツリー
@@ -268,6 +275,14 @@ ci:
   failed: CI 失敗
   running: CI 実行中
 cmd:
+  focus_list: "ペイン: PR 一覧にフォーカス"
+  focus_agents: "ペイン: エージェントとの対話にフォーカス"
+  focus_note: "ペイン: ノートにフォーカス"
+  focus_pr: "ペイン: PR ペインにフォーカス"
+  select_next: "ペイン: 次を選択（PR または指摘）"
+  select_previous: "ペイン: 前を選択（PR または指摘）"
+  comment_on_point: "ノート: フォーカス中の指摘から下書きコメントを作る"
+  open_point: "ノート: フォーカス中の指摘を差分で開く"
   quote_review_point: "対話: 指摘を質問に引用"
   group_by_topic: "PR 一覧: トピック別にまとめる"
   group_by_repository: "PR 一覧: リポジトリ別にまとめる"
@@ -304,7 +319,7 @@ palette:
   placeholder: "コマンドを入力、# で PR を検索"
   pr_placeholder: "番号・タイトル・リポジトリで PR を検索"
 status:
-  hint_next_pr: "次の PR"
+  hint_next_pr: "次へ"
   hint_review: "レビュー"
   hint_diff: "差分"
   hint_editor: "エディタ"
@@ -336,3 +351,8 @@ agent_comments:
   line_not_in_diff: この行は PR の差分にありません
   range_not_in_one_hunk: 行が差分の同じハンクにありません
   error: "回答中の下書きコメントを読み取れなかったため、追加しませんでした: %{reason}"
+pane:
+  list: PR 一覧
+  agents: エージェント
+  note: ノート
+  pr: PR

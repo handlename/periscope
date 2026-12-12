@@ -85,13 +85,17 @@ The bundle identifier is `me.handlena.periscope` (it was `net.handlename.perisco
 | ⌘K | Command palette |
 | ⌘, | Settings |
 | Esc | Close settings (clicking outside them does too) |
-| ↑ / ↓ | Previous / next PR |
+| ⌘1 / ⌘2 / ⌘3 / ⌘4 | Move the keyboard to the PR list / agent conversations / note / PR pane. The pane's name at its top is underlined; a click in a pane moves it there too |
+| ↑ / ↓ (or K / J) | Previous / next PR; in the note, previous / next review point (the focused point is outlined and shows its keys) |
+| C | In the note: start a draft review comment on the focused point's lines, written in with the point |
+| ? | In the note: quote the focused point into the question to the agent |
+| O / Enter | In the note: open the focused point's lines in the diff. From the PR list, Enter moves to the note |
 | ← / → | Previous / next diagram step |
 | ⌘R | Review the selected PR (first or again) |
 | ⌘O | Open the selected PR's worktree in the editor |
 | ⇧⌘R | Refresh the PR list now |
 | ⌥⌘R | Fetch the open PR again: description, files, comments, reactions and stack (also the ↻ button by its number) |
-| ⌘1 / ⌘2 / ⌘3 | Description / Diff / Comments tab |
+| ⌃1 / ⌃2 / ⌃3 | Description / Diff / Comments tab |
 | ⌘F | Find in the pane last clicked (note, PR or agent conversations); Enter / ⇧Enter or ⌘G / ⇧⌘G move between matches, Esc closes the find bar |
 | ⌘\\ | Show or hide the PR pane |
 | ⌥⌘\\ | Show or hide the agent conversations pane |
@@ -128,8 +132,16 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.view.showCommands` | Command palette | `cmd-k` |  |
 | `periscope.settings.open` | Open Settings | `cmd-,` |  |
 | `periscope.settings.close` | Close Settings | `escape` | `Settings` |
-| `periscope.list.selectPrevious` | Previous PR | `up` | `Panes` |
-| `periscope.list.selectNext` | Next PR | `down` | `Panes` |
+| `periscope.pane.focusList` | Move the keyboard to the PR list | `cmd-1` |  |
+| `periscope.pane.focusAgents` | Move the keyboard to the agent conversations | `cmd-2` |  |
+| `periscope.pane.focusNote` | Move the keyboard to the note | `cmd-3` |  |
+| `periscope.pane.focusPr` | Move the keyboard to the PR pane | `cmd-4` |  |
+| `periscope.pane.selectPrevious` | Previous PR, or previous review point in the note | `up`, `k` | `Panes` (`k`: `Panes && !Input && !Settings`) |
+| `periscope.pane.selectNext` | Next PR, or next review point in the note | `down`, `j` | `Panes` (`j`: `Panes && !Input && !Settings`) |
+| `periscope.note.commentOnPoint` | Start a draft review comment from the focused review point | `c` | `Panes && !Input && !Settings` |
+| `periscope.note.openPoint` | Open the focused review point in the diff (from the PR list: move to the note) | `o`, `enter` | `Panes && !Input && !Settings` |
+| `periscope.list.selectPrevious` | Previous PR |  |  |
+| `periscope.list.selectNext` | Next PR |  |  |
 | `periscope.list.groupByTopic` | Group the PR list by topic |  |  |
 | `periscope.list.groupByRepository` | Group the PR list by repository |  |  |
 | `periscope.list.groupByCreatedOldest` | Group the PR list by creation date, oldest first |  |  |
@@ -144,14 +156,14 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.draft.addReviewComment` | Add the comment being written to the review | `cmd-enter` | `DraftEditor` |
 | `periscope.draft.addSingleComment` | Post the comment being written now, on its own | `shift-cmd-enter` | `DraftEditor` |
 | `periscope.conversation.addSelection` | Quote the selection in the pane last clicked into the question to the agent | `cmd->` |  |
-| `periscope.conversation.quoteReviewPoint` | Quote the review point last clicked in the note (or the first shown) into the question to the agent |  |  |
+| `periscope.conversation.quoteReviewPoint` | Quote the focused (or last clicked) review point in the note, or the first shown, into the question to the agent | `?` | `Panes && !Input && !Settings` |
 | `periscope.pane.findNext` | Next match | `cmd-g` |  |
 | `periscope.pane.findPrevious` | Previous match | `shift-cmd-g` |  |
 | `periscope.diff.openLineInEditor` | Open the diff line under the pointer, or else the one last clicked, in the editor |  |  |
 | `periscope.pr.openOnGitHub` | Open the PR on GitHub |  |  |
-| `periscope.pr.showDescription` | Description tab | `cmd-1` |  |
-| `periscope.pr.showDiff` | Diff tab | `cmd-2` |  |
-| `periscope.pr.showComments` | Comments tab | `cmd-3` |  |
+| `periscope.pr.showDescription` | Description tab | `ctrl-1` |  |
+| `periscope.pr.showDiff` | Diff tab | `ctrl-2` |  |
+| `periscope.pr.showComments` | Comments tab | `ctrl-3` |  |
 | `periscope.note.previousStep` | Previous diagram step | `left` | `Panes` |
 | `periscope.note.nextStep` | Next diagram step | `right` | `Panes` |
 | `periscope.view.togglePrPane` | Show or hide the PR pane | `cmd-\` |  |

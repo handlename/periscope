@@ -25,8 +25,13 @@ use crate::ui::pr_list::severity_label;
 use crate::ui::root::OpenSettings;
 use crate::ui::{call_tree, diagram};
 
+/// Where the focused review point was last painted, by its place.
+type FocusBounds = std::rc::Rc<std::cell::Cell<Option<(usize, gpui::Bounds<gpui::Pixels>)>>>;
+
 /// The width of the severity badge column beside review points.
 const SEVERITY_COLUMN: f32 = 72.;
+/// The room left above or below a point scrolled into view.
+const FOCUS_SCROLL_MARGIN: f32 = 16.;
 
 const SEVERITIES: [Severity; 4] = [
     Severity::Must,
@@ -54,8 +59,17 @@ pub struct NotePane {
     pub step: Option<usize>,
     /// Call tree nodes folded shut.
     pub collapsed: HashSet<String>,
-    /// The review point last clicked, by its place among those shown.
+    /// The review point last clicked or moved to with the keyboard, by its
+    /// place among those shown.
     pub last_point: Option<usize>,
+    /// Whether the keyboard works in this pane: the focused point is then
+    /// outlined and shows its keys.
+    pub pane_focused: bool,
+    /// Where the focused point was last painted, by its place, so the pane
+    /// can scroll it into view after a move.
+    focus_bounds: FocusBounds,
+    /// Set by a keyboard move until the focused point is in view.
+    scroll_to_focus: bool,
     /// The PR and reviewed head the diagram position belongs to; a new
     /// selection or a new note starts the diagram over.
     shown_for: Option<(PrKey, Option<String>)>,
@@ -80,6 +94,7 @@ impl NotePane {
                 });
                 if selected != this.shown_for {
                     this.shown_for = selected;
+                    this.last_point = None;
                     this.scene = 0;
                     this.step = None;
                     this.collapsed.clear();
@@ -94,6 +109,9 @@ impl NotePane {
             step: None,
             collapsed: HashSet::new(),
             last_point: None,
+            pane_focused: false,
+            focus_bounds: Default::default(),
+            scroll_to_focus: false,
             shown_for: None,
             find,
             _subscriptions: subscriptions,
@@ -106,6 +124,85 @@ impl NotePane {
             .iter()
             .filter(|r| self.shown.contains(&r.severity))
             .collect()
+    }
+
+    /// The review points shown for the selected PR.
+    fn shown_points(&self, cx: &App) -> Vec<ReviewPoint> {
+        let state = self.state.read(cx);
+        state
+            .selected
+            .as_ref()
+            .and_then(|k| state.records.get(k))
+            .and_then(|r| r.note.as_ref())
+            .map(|n| self.visible_points(n).into_iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// Moves the focused point by `delta` among those shown (0 keeps it, or
+    /// starts on the first) and scrolls it into view.
+    pub fn step_point(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let n = self.shown_points(cx).len();
+        if n == 0 {
+            self.last_point = None;
+            return;
+        }
+        let next = match self.last_point {
+            None => 0,
+            Some(i) => (i as isize + delta).clamp(0, n as isize - 1) as usize,
+        };
+        self.last_point = Some(next);
+        self.scroll_to_focus = true;
+        cx.notify();
+    }
+
+    fn focused_point(&self, cx: &App) -> Option<ReviewPoint> {
+        self.shown_points(cx).into_iter().nth(self.last_point?)
+    }
+
+    /// The lines of the focused point, when it names them.
+    pub fn focused_target(&self, cx: &App) -> Option<PointTarget> {
+        self.focused_point(cx)?.target()
+    }
+
+    /// The focused point as the start of a review comment: its title in bold,
+    /// then its detail.
+    pub fn focused_comment(&self, cx: &App) -> Option<String> {
+        let r = self.focused_point(cx)?;
+        Some(format!("**{}**\n\n{}", r.title, r.detail))
+    }
+
+    /// Scrolls the focused point into view once it has been painted.
+    fn scroll_focus_into_view(
+        &mut self,
+        scroll: &ScrollHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.scroll_to_focus {
+            return;
+        }
+        match (self.focus_bounds.get(), self.last_point) {
+            (Some((ix, b)), Some(want)) if ix == want => {
+                let view = scroll.bounds();
+                let mut offset = scroll.offset();
+                let margin = gpui::px(FOCUS_SCROLL_MARGIN);
+                if b.top() < view.top() {
+                    offset.y += view.top() - b.top() + margin;
+                } else if b.bottom() > view.bottom() {
+                    offset.y -=
+                        (b.bottom() - view.bottom() + margin).min(b.top() - view.top() - margin);
+                }
+                scroll.set_offset(offset);
+                self.scroll_to_focus = false;
+                window.refresh();
+            }
+            _ => {
+                let this = cx.entity().downgrade();
+                window.on_next_frame(move |_, cx| {
+                    this.update(cx, |_, cx| cx.notify()).ok();
+                });
+            }
+        }
     }
 
     /// Review point `ix` among those shown, quoted for the question.
@@ -180,7 +277,8 @@ impl Findable for NotePane {
 impl Render for NotePane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let scroll = find::begin(find::Pane::Note, window, cx);
-        let body = self.body(&scroll, cx);
+        self.scroll_focus_into_view(&scroll, window, cx);
+        let body = self.body(&scroll, window, cx);
         find::flush(cx);
         let bar = self.find.render(palette(cx), find::handler(cx), cx);
         find::frame(bar, body)
@@ -188,7 +286,12 @@ impl Render for NotePane {
 }
 
 impl NotePane {
-    fn body(&mut self, scroll: &ScrollHandle, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn body(
+        &mut self,
+        scroll: &ScrollHandle,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let p = palette(cx);
         let mono = cx.theme().mono_font_family.clone();
         let state = self.state.read(cx);
@@ -255,64 +358,72 @@ impl NotePane {
                     });
             }
             Some(note) => {
-                panel = panel
-                    .child(section(t!("note.summary").into(), p))
-                    .child(
-                        div()
-                            .debug_selector(|| "note-summary".into())
-                            .child(md("note-summary", &note.summary)),
-                    )
-                    .children(note.key_changes.iter().enumerate().map(|(i, k)| {
-                        h_flex().items_start().gap_2().child("•").child(
+                panel =
+                    panel
+                        .child(section(t!("note.summary").into(), p))
+                        .child(
                             div()
-                                .flex_1()
-                                .min_w_0()
-                                .child(md(format!("note-change-{i}"), k)),
+                                .debug_selector(|| "note-summary".into())
+                                .child(md("note-summary", &note.summary)),
                         )
-                    }))
-                    .child(section(t!("note.focus").into(), p))
-                    .child(
-                        div()
-                            .bg(c(p.accent_soft))
-                            .border_1()
-                            .border_color(c(p.accent).opacity(alpha::SOFT_BORDER))
-                            .rounded(radius::MD)
-                            .p_3()
-                            .child(md("note-focus", &note.focus)),
-                    )
-                    .when(!note.call_tree.is_empty(), |el| {
-                        el.child(section(t!("note.call_tree").into(), p))
-                            .child(call_tree::render(
-                                &note.call_tree,
-                                &self.collapsed,
-                                &match state.bodies.get(&key) {
-                                    Some(PrBody::Loaded { files, .. }) => note
-                                        .call_tree
-                                        .iter()
-                                        .filter_map(|n| Some((n.id.clone(), n.target(files)?)))
-                                        .collect(),
-                                    _ => Default::default(),
-                                },
-                                p,
-                                &mono,
-                                std::rc::Rc::new(
-                                    cx.listener(|this, id: &String, _, cx| {
+                        .children(note.key_changes.iter().enumerate().map(|(i, k)| {
+                            h_flex().items_start().gap_2().child("•").child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(md(format!("note-change-{i}"), k)),
+                            )
+                        }))
+                        .child(section(t!("note.focus").into(), p))
+                        .child(
+                            div()
+                                .bg(c(p.accent_soft))
+                                .border_1()
+                                .border_color(c(p.accent).opacity(alpha::SOFT_BORDER))
+                                .rounded(radius::MD)
+                                .p_3()
+                                .child(md("note-focus", &note.focus)),
+                        )
+                        .when(!note.call_tree.is_empty(), |el| {
+                            el.child(section(t!("note.call_tree").into(), p)).child(
+                                call_tree::render(
+                                    &note.call_tree,
+                                    &self.collapsed,
+                                    &match state.bodies.get(&key) {
+                                        Some(PrBody::Loaded { files, .. }) => note
+                                            .call_tree
+                                            .iter()
+                                            .filter_map(|n| Some((n.id.clone(), n.target(files)?)))
+                                            .collect(),
+                                        _ => Default::default(),
+                                    },
+                                    p,
+                                    &mono,
+                                    std::rc::Rc::new(cx.listener(|this, id: &String, _, cx| {
                                         this.toggle_call(id, cx)
-                                    }),
+                                    })),
+                                    std::rc::Rc::new(cx.listener(
+                                        |_, target: &PointTarget, _, cx| {
+                                            cx.emit(RevealPoint(target.clone()))
+                                        },
+                                    )),
                                 ),
-                                std::rc::Rc::new(cx.listener(|_, target: &PointTarget, _, cx| {
-                                    cx.emit(RevealPoint(target.clone()))
-                                })),
-                            ))
-                    })
-                    .child(section(t!("note.review_points").into(), p))
-                    .child(self.filters(note, p, cx))
-                    .children(
-                        self.visible_points(note)
-                            .into_iter()
-                            .enumerate()
-                            .map(|(i, r)| point_view(r, i, p, &mono, cx)),
-                    );
+                            )
+                        })
+                        .child(section(t!("note.review_points").into(), p))
+                        .child(self.filters(note, p, cx))
+                        .children(self.visible_points(note).into_iter().enumerate().map(
+                            |(i, r)| {
+                                let focus =
+                                    (self.pane_focused && self.last_point == Some(i)).then(|| {
+                                        (
+                                            self.focus_bounds.clone(),
+                                            point_keys(p, window, cx).into_any_element(),
+                                        )
+                                    });
+                                point_view(r, i, focus, p, &mono, cx)
+                            },
+                        ));
                 if let Some(d) = &note.diagram {
                     panel = panel
                         .child(section(
@@ -632,9 +743,30 @@ impl NotePane {
     }
 }
 
+/// The keys of the focused review point, shown inside it.
+fn point_keys(p: &Palette, window: &Window, cx: &App) -> impl IntoElement {
+    use crate::ui::root::{CommentOnPoint, OpenPoint, QuoteReviewPoint};
+    let hint = |action: &dyn gpui::Action, label: String| {
+        crate::ui::root::panes_binding(action, window, cx).map(|kbd| kit::key_hint(p, kbd, label))
+    };
+    h_flex()
+        .debug_selector(|| "point-keys".into())
+        .mt_1p5()
+        .flex_wrap()
+        .gap_x_3()
+        .gap_y_1()
+        .children(hint(&CommentOnPoint, t!("note.key_comment").to_string()))
+        .children(hint(&QuoteReviewPoint, t!("note.key_ask").to_string()))
+        .children(hint(&OpenPoint, t!("note.key_open").to_string()))
+}
+
+/// `focus` is set when the keyboard is on the point: the cell that records
+/// where it is painted, and its keys. The focused point is a filled surface
+/// with an `accent` outline at `alpha::SOFT_BORDER`.
 fn point_view(
     r: &ReviewPoint,
     ix: usize,
+    focus: Option<(FocusBounds, AnyElement)>,
     p: &Palette,
     mono: &SharedString,
     cx: &Context<NotePane>,
@@ -682,11 +814,29 @@ fn point_view(
             gpui::MouseButton::Left,
             cx.listener(move |this, _, _, _| this.last_point = Some(ix)),
         )
+        .relative()
         .items_start()
         .gap_3()
         .py_2()
-        .border_t_1()
-        .border_color(c(p.line))
+        .px_2()
+        .rounded(radius::MD)
+        .border_1()
+        .border_color(gpui::transparent_black())
+        .when(focus.is_some(), |d| {
+            d.bg(c(p.surface))
+                .border_color(c(p.accent).opacity(alpha::SOFT_BORDER))
+        })
+        .children(focus.as_ref().map(|(cell, _)| {
+            let cell = cell.clone();
+            gpui::canvas(
+                move |bounds, _, _| cell.set(Some((ix, bounds))),
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+        }))
         .child(
             kit::severity_tag(p, r.severity)
                 .w(px(SEVERITY_COLUMN))
@@ -704,7 +854,8 @@ fn point_view(
                 )
                 .child(location)
                 .child(md(format!("point-detail-{ix}"), &r.detail))
-                .children(r.code.as_ref().map(|code| excerpt(code, p, mono))),
+                .children(r.code.as_ref().map(|code| excerpt(code, p, mono)))
+                .children(focus.map(|(_, keys)| keys)),
         )
         .child(quote_button)
 }
