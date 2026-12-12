@@ -406,3 +406,6 @@ keys:
   unreadable: "keymap.json could not be read, so editing here is off: %{reason}"
   saved: "Saved to keymap.json."
   no_match: "No commands match."
+  copy_name: "Copy command name"
+  copy_id: "Copy command ID"
+  copy_keys: "Copy keys"
