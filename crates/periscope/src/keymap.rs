@@ -429,14 +429,19 @@ pub fn merge(user: Option<&str>) -> (Vec<Binding>, Vec<String>) {
 }
 
 /// Pairs of bindings that share keys but run different commands, by their
-/// indexes in `bindings`. Which one a key press reaches depends on where the
-/// keyboard is, so the editor flags both.
+/// indexes in `bindings`, where keymap.json made at least one of them. Which
+/// one a key press reaches depends on where the keyboard is, so the editor
+/// flags both. Two defaults that share keys do so on purpose, in different
+/// contexts (`cmd-,` opens Settings and, inside it, closes it).
 pub fn conflicts(bindings: &[Binding]) -> Vec<(usize, usize)> {
     let keys: Vec<String> = bindings.iter().map(|b| normalize_keys(&b.keys)).collect();
     let mut pairs = Vec::new();
     for i in 0..bindings.len() {
         for j in i + 1..bindings.len() {
-            if keys[i] == keys[j] && bindings[i].command() != bindings[j].command() {
+            if keys[i] == keys[j]
+                && bindings[i].command() != bindings[j].command()
+                && (bindings[i].user || bindings[j].user)
+            {
                 pairs.push((i, j));
             }
         }
