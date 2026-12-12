@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="wave-stroke" x1="0" y1="0.5" x2="1" y2="0.5">
+      <stop offset="0" stop-color="#1ea5b8"/>
+      <stop offset="0.5" stop-color="#22aec0"/>
+      <stop offset="1" stop-color="#1d9ab0"/>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke="url(#wave-stroke)" stroke-width="34" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M -24 624 C 86 624 184 662 276 724"/>
+    <path d="M -24 836 C 92 750 194 726 296 728 C 430 730 546 832 716 832 C 846 832 948 796 1048 734"/>
+  </g>
+</svg>
