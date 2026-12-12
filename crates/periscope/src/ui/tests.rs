@@ -3699,3 +3699,25 @@ fn cmd_up_and_down_select_prs_from_any_pane(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("cmd-3");
     assert_eq!(point(cx), at);
 }
+
+#[gpui::test]
+fn up_and_down_select_prs_only_in_the_pr_list(cx: &mut TestAppContext) {
+    use crate::ui::root::PaneFocus;
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let selected = |cx: &mut VisualTestContext| cx.update(|_, cx| state.read(cx).selected.clone());
+
+    // In the PR pane, ↑ / ↓ and K / J leave the PR alone.
+    cx.simulate_keystrokes("cmd-4");
+    assert_eq!(cx.update(|_, cx| root.read(cx).pane_focus), PaneFocus::Pr);
+    cx.simulate_keystrokes("up k");
+    assert_eq!(selected(cx), Some(key(1)));
+    cx.update(|_, cx| root.update(cx, |r, cx| r.select_next(-1, cx)));
+    assert_eq!(selected(cx), Some(key(1)));
+
+    // Back in the PR list, they select.
+    cx.simulate_keystrokes("cmd-1 up");
+    assert_eq!(selected(cx), Some(key(2)));
+}
