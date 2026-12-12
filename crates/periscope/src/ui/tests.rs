@@ -3263,3 +3263,28 @@ fn the_review_form_shows_drafts_rendered(cx: &mut TestAppContext) {
         "the code under the draft in the review form"
     );
 }
+
+#[gpui::test]
+fn the_theme_follows_the_appearance_setting(cx: &mut TestAppContext) {
+    use gpui_component::ActiveTheme;
+    use periscope_core::settings::Appearance;
+    let (root, cx) = setup_with(cx, state());
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    for (appearance, dark) in [(Appearance::Dark, true), (Appearance::Light, false)] {
+        cx.update(|_, cx| {
+            state.update(cx, |s, cx| {
+                let mut settings = s.settings.clone();
+                settings.appearance = appearance;
+                s.save_settings(settings, cx).ok();
+            })
+        });
+        cx.run_until_parked();
+        assert_eq!(cx.update(|_, cx| cx.theme().is_dark()), dark);
+        let expected = if dark {
+            crate::theme::DARK.bg
+        } else {
+            crate::theme::LIGHT.bg
+        };
+        assert_eq!(cx.update(|_, cx| crate::theme::palette(cx).bg), expected);
+    }
+}

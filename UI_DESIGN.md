@@ -8,17 +8,19 @@ This document is periscope's design system: the tokens (color, type, spacing, ra
 
 ## 1. Color tokens
 
-Light / dark follows the OS appearance. There is no in-app switch.
+Light / dark is chosen in Settings: System (follows the macOS appearance and switches with it, the default), Light, or Dark. It is saved as `Settings.appearance`. `theme::apply` maps the chosen palette onto the gpui-component theme; `theme::set_appearance` switches it at runtime.
+
+The palette follows the "Pro Tool" direction: near-neutral grays, one indigo accent, and hairline rules instead of boxes.
 
 | Token | Used for | Light | Dark |
 |---|---|---|---|
-| `bg` | Window background, PR list background, code headers | `#f6f7f9` | `#12151b` |
-| `surface` | Panels, cards, inputs, right pane background | `#ffffff` | `#1a1f28` |
-| `fg` | Body text | `#1b2230` | `#e3e7ee` |
-| `muted` | Secondary text, metadata, line numbers, section labels | `#5d6779` | `#9aa4b5` |
-| `line` | Rules, borders, pane boundaries | `#dde1e8` | `#2c3340` |
-| `accent` | Selection, focus ring, links, primary buttons | `#2f5fd0` | `#7ea2ff` |
-| `accent_soft` | Focus box background, hunk header background, `store` nodes in diagrams | `#e6edfb` | `#222d45` |
+| `bg` | Window background, PR list background, code headers | `#fbfbfc` | `#0e0e10` |
+| `surface` | Panels, cards, inputs, selected and hovered rows | `#ffffff` | `#1c1c21` |
+| `fg` | Body text | `#18181b` | `#e6e6e9` |
+| `muted` | Secondary text, metadata, line numbers, section labels | `#5b5b63` | `#8a8a93` |
+| `line` | Rules, borders, pane boundaries, the outline of a selected row | `#e4e4e7` | `#26262b` |
+| `accent` | Focus ring, links, primary buttons, the selected tab | `#4f56e8` | `#7c83ff` |
+| `accent_soft` | Focus box background, hunk header background, `store` nodes in diagrams | `#eef0ff` | `#1a1b33` |
 | `ok` | Success, added lines, Approve | `#1d7a46` | `#5fd394` |
 
 ### Severity
@@ -27,10 +29,10 @@ Each severity has a text color and a soft color for badges and backgrounds.
 
 | Severity | Color (light) | Soft (light) | Color (dark) | Soft (dark) |
 |---|---|---|---|---|
-| must | `#c62f2f` | `#fbe9e9` | `#ff7b7b` | `#3a1e22` |
-| should | `#b86e00` | `#fcf1dd` | `#f0b45a` | `#3a2e1a` |
-| question | `#6b4fc7` | `#efebfb` | `#b5a2ff` | `#2a2442` |
-| nit | `#5d6779` | `#eceef2` | `#9aa4b5` | `#252b36` |
+| must | `#c62f2f` | `#fbe9e9` | `#ff7b7b` | `#33191c` |
+| should | `#a35f00` | `#fcf1dd` | `#f0b45a` | `#332816` |
+| question | `#6b4fc7` | `#efebfb` | `#b5a2ff` | `#241f3d` |
+| nit | `#5b5b63` | `#efeff2` | `#8a8a93` | `#1f1f24` |
 
 The must color is also used for failures, deleted lines, Request changes, and `bad` in diagrams. The should color is also used for warnings such as draft comments and "the head has changed".
 
@@ -38,7 +40,7 @@ The must color is also used for failures, deleted lines, Request changes, and `b
 
 - Added line background: `ok` mixed at 12%
 - Deleted line background: `must` mixed at 12%
-- Selected line: `accent` mixed at 20%, with a 3px `accent` bar on the left edge
+- Selected line: `accent` mixed at 20%
 
 ### Syntax highlighting
 
@@ -58,7 +60,7 @@ Assign these seven colors to the gpui-component highlighter theme. A color with 
 
 | Use | First choice | Fallback |
 |---|---|---|
-| Body (`sans`) | IBM Plex Sans JP | System font (`.SystemUIFont`); Hiragino Sans for Japanese |
+| Body (`sans`) | Inter | System font (`.SystemUIFont`); Hiragino Sans for Japanese |
 | Code, SHAs, paths (`mono`) | JetBrains Mono | Menlo |
 
 Fonts are not bundled. If they are not installed, the fallback is used.
@@ -99,7 +101,7 @@ Every font size comes from the type scale in `theme::text`. No other size appear
 - A search field at the top (sticky). It filters by title, `owner/repo#n`, and author
 - Group headings come from the note's `group` ("Other" when absent): 11px, uppercase, `muted`
 - Each row: `owner/repo#n` (mono, `muted`), severity count badges (must / should), title (clamped to two lines), review status, job state
-- Selected row: `surface` background with a 3px `accent` bar on the left edge
+- Selected row: `surface` background, a `line` outline, and the `MD` radius, inset 6px from the pane's edges. Hovered rows get the same fill and outline. There is no colored bar on the edge
 - Job state: waiting `○`, running `…` (`accent`), failed `✗` (must), done `✓` (`ok`). A failure shows its reason in a tooltip
 - "Clone path not set" is shown as a `muted` label
 - A poll error is shown as one line in the must color at the top of the list
@@ -156,7 +158,7 @@ Interaction:
 |---|---|
 | Hover | Row/button background becomes `surface` (list) or `bg` (inside a pane) |
 | Focus | 2px `accent` ring |
-| Selected | List: `accent` bar on the left edge. Tabs: underline. Toggles: `accent_soft` background |
+| Selected | List: `surface` fill with a `line` outline and rounded corners (never a colored edge bar). Tabs: underline. Toggles: `accent_soft` background |
 | Disabled | 0.55 opacity |
 | Loading | gpui-component `Spinner`. Buttons are disabled and their label changes to the in-progress form |
 | Failed | Must-colored text with the reason, plus a retry button when retry is possible |
@@ -173,7 +175,7 @@ Adopted:
 - Frequent actions get shortcuts and appear in menus: re-review, previous/next PR (↑/↓), Description/Diff switch, collapse right pane, poll now
 - The window is resizable with a minimum size. Position and size are left to OS state restoration
 - Escape closes open forms and dialogs. Return triggers the default action (such as submit)
-- Light / dark follows the OS appearance. Colors are used only through tokens
+- Light / dark follows the OS appearance unless Settings picks Light or Dark. Colors are used only through tokens
 - The list, tabs, and diagram are fully keyboard operable. Buttons and icons have accessibility labels
 - Context menu on PR list rows: re-review, open on GitHub, copy URL
 

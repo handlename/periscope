@@ -150,6 +150,11 @@ root:
   hide_pr: PR ペインを隠す
   show_pr: PR ペインを表示
 settings:
+  appearance: "テーマ"
+  appearance_system: "システム"
+  appearance_light: "ライト"
+  appearance_dark: "ダーク"
+  appearance_hint: "システムは macOS の外観設定に従い、切り替えにも追従します。"
   diff: 差分
   knowledge: 知識プロファイル
   knowledge_enabled: 質問から自分の知識範囲を学習する

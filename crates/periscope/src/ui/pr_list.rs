@@ -515,18 +515,20 @@ impl PrListView {
         div()
             .id(id.clone())
             .debug_selector(move || id.to_string())
-            .pr_3()
-            .pl(px(12. + 14. * depth.unwrap_or(0) as f32))
+            .mx_1p5()
+            .pr_2()
+            .pl(px(8. + 14. * depth.unwrap_or(0) as f32))
             .py_2()
-            .border_l(px(3.))
+            .rounded(radius::MD)
+            .border_1()
             .border_color(if selected {
-                c(p.accent)
+                c(p.line)
             } else {
                 gpui::transparent_black()
             })
             .group(ROW_GROUP)
             .when(selected, |d| d.bg(c(p.surface)))
-            .hover(|d| d.bg(c(p.surface)))
+            .hover(|d| d.bg(c(p.surface)).border_color(c(p.line)))
             .cursor_pointer()
             .on_click({
                 let key = key.clone();
