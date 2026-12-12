@@ -260,6 +260,8 @@ Sizes that are layout, not style (pane widths, the 72px severity column, the dia
 | `scrim()` | The backdrop color behind a modal overlay |
 | `hint(p, message)` | An empty state or footer note |
 
+Multi-line text fields grow with their text: create the `TextareaState` with `.auto_grow(min_rows, ui::GROWN_ROWS)` and give the `Textarea` no fixed height.
+
 Actions are gpui-component `Button`s (section 6), inputs are gpui-component inputs, and Markdown goes through `ui::markdown`. Each kit function returns a styled element, so callers can still add an id, a `debug_selector`, or handlers.
 
 ### Rules

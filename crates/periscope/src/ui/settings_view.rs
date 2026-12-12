@@ -87,7 +87,7 @@ impl SettingsView {
         });
         let prompt = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .rows(6)
+                .auto_grow(6, super::GROWN_ROWS)
                 .default_value(settings.prompt.clone())
         });
         let interval = cx.new(|cx| {
@@ -123,7 +123,7 @@ impl SettingsView {
         let knowledge_loaded = state.read(cx).knowledge().unwrap_or_default();
         let knowledge = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .rows(8)
+                .auto_grow(8, super::GROWN_ROWS)
                 .default_value(knowledge_loaded.clone())
         });
         let round = cx.subscribe_in(&interval, window, |_, input, event, window, cx| {
@@ -815,7 +815,7 @@ impl Render for SettingsView {
                 Reviews,
                 t!("settings.prompt"),
                 None,
-                Textarea::new(&self.prompt).h(px(140.)),
+                Textarea::new(&self.prompt),
             ),
             stacked(
                 Claude,
@@ -855,7 +855,7 @@ impl Render for SettingsView {
                 None,
                 v_flex()
                     .gap_1()
-                    .child(Textarea::new(&self.knowledge).h(px(180.)))
+                    .child(Textarea::new(&self.knowledge))
                     .children(knowledge_status.map(|(ok, m)| {
                         div()
                             .text_size(text::SM)

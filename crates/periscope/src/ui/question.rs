@@ -62,7 +62,7 @@ impl QuestionBox {
     pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .rows(3)
+                .auto_grow(3, super::GROWN_ROWS)
                 .placeholder(t!("question.placeholder").to_string())
         });
         let subscriptions = vec![
