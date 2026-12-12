@@ -1449,6 +1449,7 @@ fn every_icon_the_ui_draws_is_served() {
         IconName::Undo2,
         IconName::TriangleAlert,
         IconName::CircleAlert,
+        IconName::EyeOff,
         IconName::X,
     ];
     for icon in reactions.into_iter().chain(marks) {
@@ -3720,4 +3721,23 @@ fn up_and_down_select_prs_only_in_the_pr_list(cx: &mut TestAppContext) {
     // Back in the PR list, they select.
     cx.simulate_keystrokes("cmd-1 up");
     assert_eq!(selected(cx), Some(key(2)));
+}
+
+#[gpui::test]
+fn review_points_outside_the_diff_are_marked(cx: &mut TestAppContext) {
+    // The diff shows src/config.rs around line 42 (the first point), not
+    // line 30 (the second).
+    let mut s = state();
+    if let Some(PrBody::Loaded { files, .. }) = s.bodies.get_mut(&key(1)) {
+        let mut f = files[0].clone();
+        f.filename = "src/config.rs".into();
+        f.patch = Some("@@ -40,3 +40,4 @@\n a\n+b\n c\n d".into());
+        files.push(f);
+    }
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, "point-not-in-diff-0".into()).is_none());
+    assert!(bounds(cx, "point-not-in-diff-1".into()).is_some());
 }

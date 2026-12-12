@@ -238,7 +238,7 @@ Ask the agent in a question to comment on the diff (for example "leave the first
 
 In the agent conversations, a code location in a question or an answer (`src/config.rs:42`, `src/config.rs:L40-L44`, `src/config.rs#L7`, bare or as inline code) is a link that opens the Diff tab at those lines, when the PR's diff has the file; a location of a file outside the diff stays plain text.
 
-Clicking a review point's location (`src/config.rs:42`, or a range such as `src/config.rs:40-44`) opens the Diff tab at those lines of the new version and marks them. A review point without a file and line has no link. A line outside the diff's context shows the top of its file instead.
+Clicking a review point's location (`src/config.rs:42`, or a range such as `src/config.rs:40-44`) opens the Diff tab at those lines of the new version and marks them. A review point without a file and line has no link. Lines the diff does not show are marked "not in the diff" next to the location; opening one shows the top of its file instead.
 
 The PR list is grouped by the topic of each PR's first-pass note (PRs without a note go to Other), by repository, or by the day each PR was created, oldest or newest first. Pick one under **Group by** above the list or in the command palette; the choice is saved as `pr_grouping` (`topic`, `repository`, `created_oldest`, `created_newest`) in the settings. A stack of PRs stays together in the group of its first PR, ordered by that PR's creation date.
 
