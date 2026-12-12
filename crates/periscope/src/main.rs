@@ -58,7 +58,21 @@ fn main() {
                 eprintln!("keymap: {e}");
             }
             ui::root::set_menus(cx);
+            // PERISCOPE_PREVIEW=light|dark (debug builds only) shows fixture PRs
+            // without GitHub, to check the look of the UI.
+            #[cfg(debug_assertions)]
+            let preview = std::env::var("PERISCOPE_PREVIEW").ok();
+            #[cfg(not(debug_assertions))]
+            let preview: Option<String> = None;
             let state = cx.new(|cx| {
+                #[cfg(debug_assertions)]
+                if let Some(mode) = &preview {
+                    let state = periscope::preview::state(mode == "dark");
+                    rust_i18n::set_locale(state.settings.locale.code());
+                    theme::choose(state.settings.appearance, cx);
+                    return state;
+                }
+                let _ = &preview;
                 let mut state = AppState::new(settings, records, store, tools, jobs);
                 state.keymap_errors = keymap_errors;
                 state.start(cx);

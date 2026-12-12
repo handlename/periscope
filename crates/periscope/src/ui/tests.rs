@@ -1221,6 +1221,41 @@ fn with_unreviewed(mut s: AppState, n: u64) -> AppState {
 }
 
 #[gpui::test]
+fn a_pr_row_stays_two_lines_and_offers_re_review_when_selected(cx: &mut TestAppContext) {
+    let mut s = with_unreviewed(state(), 3);
+    s.settings.repos = vec![periscope_core::settings::RepoSetting {
+        repo: "acme/app".into(),
+        clone_path: "/src/app".into(),
+    }];
+    s.settings.max_auto_reviews = 0;
+    s.prs[1].title =
+        "A very long title that would wrap onto several lines in a narrow list ".repeat(3);
+    s.prs[1].reviewers = ["alice", "bob", "carol"]
+        .map(|login| periscope_core::pr::Reviewer {
+            login: login.into(),
+            state: periscope_core::pr::ReviewerState::Pending,
+            team: false,
+        })
+        .to_vec();
+    s.selected = Some(key(1));
+    let (_root, cx) = setup_with(cx, s);
+    let row = |cx: &mut VisualTestContext, n| {
+        bounds(cx, format!("pr-row-{}", key(n).file_stem())).expect("row")
+    };
+    assert_eq!(
+        row(cx, 1).size.height,
+        row(cx, 2).size.height,
+        "a long title and reviewers do not make a row taller"
+    );
+    let button = |cx: &mut VisualTestContext, n| {
+        bounds(cx, format!("rereview-{}", key(n).file_stem())).is_some()
+    };
+    assert!(button(cx, 1), "the selected row offers a re-review");
+    assert!(!button(cx, 2), "other reviewed rows do not");
+    assert!(button(cx, 3), "a PR never reviewed always offers a review");
+}
+
+#[gpui::test]
 fn note_pane_starts_a_first_review(cx: &mut TestAppContext) {
     let mut s = with_unreviewed(state(), 3);
     s.settings.repos = vec![periscope_core::settings::RepoSetting {

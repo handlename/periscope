@@ -168,6 +168,16 @@ pub fn severity_colors(p: &Palette, s: Severity) -> (Hsla, Hsla) {
 const SANS: &[&str] = &["Inter", ".SystemUIFont"];
 const MONO: &[&str] = &["JetBrains Mono", "Menlo"];
 
+/// The monospace family picked at the first theme change, for kit components
+/// that are built without a context (headings). Installed fonts do not change
+/// while the app runs.
+static MONO_FAMILY: std::sync::OnceLock<SharedString> = std::sync::OnceLock::new();
+
+/// The monospace family in use, once a theme has been applied.
+pub fn mono_family() -> Option<SharedString> {
+    MONO_FAMILY.get().cloned()
+}
+
 /// Takes the appearance chosen in Settings (macOS's own for System) and maps
 /// the tokens onto the gpui-component theme. Called at startup and whenever
 /// the window appearance changes.
@@ -188,6 +198,7 @@ fn apply_mode(mode: ThemeMode, cx: &mut App) {
             .into()
     };
     let (sans, mono) = (pick(SANS), pick(MONO));
+    let _ = MONO_FAMILY.set(mono.clone());
     Theme::update(cx, |theme| {
         let p = if theme.is_dark() { &DARK } else { &LIGHT };
         let t = &mut theme.colors;

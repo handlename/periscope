@@ -155,7 +155,7 @@ pub fn set_menus(cx: &mut gpui::App) {
 
 /// The default width of each pane, left to right; double-clicking a divider
 /// restores the pane beside it that is not the note pane.
-pub const PANE_WIDTHS: [f32; 4] = [260., 340., 520., 600.];
+pub const PANE_WIDTHS: [f32; 4] = [340., 280., 480., 560.];
 /// The width of the floating settings panel.
 const SETTINGS_WIDTH: f32 = 960.;
 /// The width of the command field in the title bar.
@@ -500,6 +500,7 @@ impl Render for RootView {
                 Button::new("open-palette")
                     .outline()
                     .small()
+                    .flex_none()
                     .w(px(COMMAND_FIELD_WIDTH))
                     .icon(IconName::Search)
                     .tooltip_with_action(
@@ -523,7 +524,8 @@ impl Render for RootView {
                     ),
             )
             .child(
-                h_flex().pr_2().gap_1().child(
+                // As wide as the left side, so the command field sits centered.
+                h_flex().flex_1().justify_end().pr_2().gap_1().child(
                     Button::new("open-settings")
                         .ghost()
                         .xsmall()
@@ -695,7 +697,7 @@ impl Render for RootView {
                         .child(
                             resizable_panel()
                                 .size(px(PANE_WIDTHS[0]))
-                                .size_range(px(200.)..px(420.))
+                                .size_range(px(240.)..px(480.))
                                 .child(
                                     div()
                                         .debug_selector(|| "pane-list".into())

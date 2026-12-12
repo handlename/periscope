@@ -14,6 +14,8 @@ pub mod images;
 pub mod keychain;
 pub mod keymap;
 pub mod poller;
+#[cfg(debug_assertions)]
+pub mod preview;
 pub mod process;
 pub mod store;
 pub mod theme;
