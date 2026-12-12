@@ -25,7 +25,6 @@ gpui_kit_assets::icon_assets!(
         PartyPopper,
         Pencil,
         Rocket,
-        TextQuote,
         Trash,
         X,
     ]

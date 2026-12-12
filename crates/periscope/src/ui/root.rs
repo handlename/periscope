@@ -19,7 +19,7 @@ use crate::theme::{radius, text};
 use crate::ui::agent_pane::AgentPane;
 use crate::ui::find::{self, FindOp, Findable};
 use crate::ui::kit;
-use crate::ui::note_pane::{NotePane, QuotePoint, RevealPoint};
+use crate::ui::note_pane::{NotePane, RevealPoint};
 use crate::ui::palette::CommandPalette;
 use crate::ui::pr_list::{PrListView, grouped, local_time};
 use crate::ui::pr_pane::{PrPane, PrTab};
@@ -276,9 +276,6 @@ impl RootView {
                 this.right_open = true;
                 this.pr_pane.update(cx, |p, cx| p.reveal(target, cx));
                 cx.notify();
-            }),
-            cx.subscribe_in(&note, window, |this, _, QuotePoint(text), window, cx| {
-                this.insert_quote(text, window, cx)
             }),
         ];
         Self {
