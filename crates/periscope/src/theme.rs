@@ -1,8 +1,10 @@
-//! The color tokens of UI_DESIGN.md. Keep the values in step with that document.
+//! The design tokens of UI_DESIGN.md: color, type, radius, and alpha. Keep the
+//! values in step with that document. UI code takes every color, font size,
+//! radius, and opacity from here; `ui::kit` builds the shared pieces on top.
 
 use std::sync::Arc;
 
-use gpui::{App, Hsla, Rgba, SharedString, Window, rgb};
+use gpui::{App, Hsla, Pixels, Rgba, SharedString, Window, px, rgb};
 use gpui_component::highlighter::{HighlightTheme, SyntaxColors};
 use gpui_component::{ActiveTheme, Theme};
 use periscope_core::note::Severity;
@@ -61,6 +63,53 @@ pub const DARK: Palette = Palette {
         0xff8ac4, 0x8fd99a, 0xf5b26b, 0x8b95a7, 0xb9a4ff, 0x6fc6ec, 0xe3c36b,
     ],
 };
+
+/// The type scale (UI_DESIGN.md section 2). Pick the step by role, never by
+/// eye: no other font size appears in UI code.
+pub mod text {
+    use super::*;
+    /// Badges, list keys (`owner/repo#n`), group headings, captions, diagram
+    /// sublabels and edge labels.
+    pub const XS: Pixels = px(11.);
+    /// Metadata, buttons, section headings, code and diffs, locations.
+    pub const SM: Pixels = px(12.);
+    /// PR titles in the list, diagram node labels, dialog headings.
+    pub const MD: Pixels = px(13.);
+    /// Body text.
+    pub const BASE: Pixels = px(14.);
+    /// The PR title at the top of the note and page titles.
+    pub const TITLE: Pixels = px(19.);
+}
+
+/// Corner radii (UI_DESIGN.md section 8).
+pub mod radius {
+    use super::*;
+    /// Badges, chips, small toggles, inline buttons.
+    pub const SM: Pixels = px(4.);
+    /// Blocks inside a pane: code excerpts, cards, diagram nodes.
+    pub const MD: Pixels = px(6.);
+    /// Panels and overlays (settings, command palette).
+    pub const LG: Pixels = px(8.);
+}
+
+/// Opacities (UI_DESIGN.md section 8). Mix a token color with one of these
+/// instead of writing a new color.
+pub mod alpha {
+    /// Added / removed line backgrounds and other soft tints of a color.
+    pub const TINT: f32 = 0.12;
+    /// Selected diff lines; text selection.
+    pub const SELECTED: f32 = 0.20;
+    /// The backdrop behind a modal overlay.
+    pub const SCRIM: f32 = 0.30;
+    /// Things pushed back by a focus state, such as diagram nodes off the step.
+    pub const DIMMED: f32 = 0.38;
+    /// A softened accent or warning border.
+    pub const SOFT_BORDER: f32 = 0.45;
+    /// Disabled controls and items that cannot be opened.
+    pub const DISABLED: f32 = 0.55;
+    /// Settled content that stays readable, such as resolved threads.
+    pub const SETTLED: f32 = 0.75;
+}
 
 /// The palette for the current appearance.
 pub fn palette(cx: &App) -> &'static Palette {
@@ -129,11 +178,11 @@ pub fn apply(window: &mut Window, cx: &mut App) {
         t.danger = c(p.severity[0].0);
         t.warning = c(p.severity[1].0);
         t.success = c(p.ok);
-        t.selection = c(p.accent).opacity(0.25);
+        t.selection = c(p.accent).opacity(alpha::SELECTED);
         theme.font_family = sans.clone();
         theme.mono_font_family = mono.clone();
-        theme.font_size = gpui::px(14.);
-        theme.mono_font_size = gpui::px(12.);
+        theme.font_size = text::BASE;
+        theme.mono_font_size = text::SM;
         theme.highlight_theme = highlight_theme(theme.is_dark(), p);
     });
 }
