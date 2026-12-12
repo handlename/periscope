@@ -23,12 +23,8 @@ find:
   previous: 前の一致 (Shift-Enter)
   close: 閉じる (Escape)
 facts:
-  files: ファイル
-  author: 作成者
-  base: ベース
+  file_count: "%{n} ファイル"
   effort: 工数
-  head: head
-  review_state: レビュー状態
 job:
   waiting: 待ち
   running: 実行中

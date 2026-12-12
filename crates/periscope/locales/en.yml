@@ -23,12 +23,8 @@ find:
   previous: Previous match (Shift-Enter)
   close: Close (Escape)
 facts:
-  files: Files
-  author: Author
-  base: Base
+  file_count: "%{n} files"
   effort: Effort
-  head: head
-  review_state: Review state
 job:
   waiting: Waiting
   running: Running

@@ -95,24 +95,23 @@ pub fn section_heading(p: &Palette, title: impl Into<String>) -> Div {
     }
 }
 
-/// One fact about a PR, such as its CI or base branch: a hairline-bordered
-/// chip with a `muted` label and a mono value, `XS` text.
-pub fn fact_chip(p: &Palette, label: impl Into<String>, value: impl IntoElement) -> Div {
-    let value = div().text_color(c(p.fg)).child(value);
-    h_flex()
+/// One fact about a PR, such as its diff size or CI: a chip with a hairline
+/// `line` outline, mono `XS` text in `muted`. The caller adds the content and
+/// colors only the parts that carry a state (additions, deletions, CI).
+pub fn fact_chip(p: &Palette) -> Div {
+    let chip = h_flex()
         .flex_none()
         .gap_1()
         .px_1p5()
-        .py_0p5()
         .rounded(radius::SM)
         .border_1()
         .border_color(c(p.line))
         .text_size(text::XS)
-        .child(div().text_color(c(p.muted)).child(label.into()))
-        .child(match crate::theme::mono_family() {
-            Some(mono) => value.font_family(mono),
-            None => value,
-        })
+        .text_color(c(p.muted));
+    match crate::theme::mono_family() {
+        Some(mono) => chip.font_family(mono),
+        None => chip,
+    }
 }
 
 /// The heading of a list group (PR list groups, file groups): `XS`,

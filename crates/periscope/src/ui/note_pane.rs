@@ -11,7 +11,7 @@ use gpui_component::checkbox::Checkbox;
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{ActiveTheme, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::note::{CodeExcerpt, Effort, PointTarget, ReviewNote, ReviewPoint, Severity};
-use periscope_core::pr::PrKey;
+use periscope_core::pr::{CiState, PrKey};
 use periscope_core::quote::{Source, quote};
 use rust_i18n::t;
 
@@ -222,10 +222,13 @@ impl NotePane {
             .text_size(text::BASE)
             .line_height(gpui::relative(1.65))
             .text_color(c(p.fg))
+            .child(self.meta_line(state, &key, p))
             .child(
                 div()
+                    .mt_1()
                     .text_size(text::TITLE)
                     .font_weight(FontWeight::SEMIBOLD)
+                    .line_height(gpui::relative(1.3))
                     .child(pr.title.clone()),
             )
             .child(self.facts(state, &key, note, p));
@@ -348,6 +351,41 @@ impl NotePane {
 }
 
 impl NotePane {
+    /// The line above the title: `owner/repo#n · author → base · head`,
+    /// mono and `muted`.
+    fn meta_line(&self, state: &AppState, key: &PrKey, p: &'static Palette) -> impl IntoElement {
+        let pr = state.selected_summary();
+        let base = match state.bodies.get(key) {
+            Some(PrBody::Loaded { meta, .. }) => Some(meta.base_ref.clone()),
+            _ => pr.map(|pr| pr.base_ref.clone()).filter(|b| !b.is_empty()),
+        };
+        let mut line = h_flex()
+            .debug_selector(|| "note-meta".into())
+            .flex_wrap()
+            .gap_1p5()
+            .text_size(text::XS)
+            .text_color(c(p.muted))
+            .child(key.to_string());
+        if let Some(pr) = pr {
+            line = line
+                .child("·")
+                .child(crate::ui::avatar::avatar(&pr.author, false, 14., p))
+                .child(match &base {
+                    Some(base) => format!("{} → {base}", pr.author),
+                    None => pr.author.clone(),
+                })
+                .child("·")
+                .child(pr.head_sha.chars().take(7).collect::<String>());
+        }
+        match crate::theme::mono_family() {
+            Some(mono) => line.font_family(mono),
+            None => line,
+        }
+    }
+
+    /// The facts under the title as quiet chips: the diff's size with its
+    /// additions and deletions colored, CI in its state's color, the review
+    /// state, and the effort.
     fn facts(
         &self,
         state: &AppState,
@@ -356,53 +394,55 @@ impl NotePane {
         p: &'static Palette,
     ) -> impl IntoElement {
         let pr = state.selected_summary();
-        let mut facts: Vec<(SharedString, String)> = Vec::new();
-        let author = pr.map(|pr| {
-            kit::fact_chip(
-                p,
-                t!("facts.author").to_string(),
-                h_flex()
-                    .gap_1()
-                    .child(crate::ui::avatar::avatar(&pr.author, false, 14., p))
-                    .child(pr.author.clone()),
-            )
-        });
-        if let Some(PrBody::Loaded { meta, files, .. }) = state.bodies.get(key) {
-            facts.push((t!("facts.base").into(), meta.base_ref.clone()));
+        let mut chips: Vec<gpui::Div> = Vec::new();
+        if let Some(PrBody::Loaded { files, .. }) = state.bodies.get(key) {
             let (add, del) = files
                 .iter()
                 .fold((0, 0), |(a, d), f| (a + f.additions, d + f.deletions));
-            facts.push((
-                t!("facts.files").into(),
-                format!("{} (+{add} −{del})", files.len()),
-            ));
+            chips.push(
+                kit::fact_chip(p)
+                    .debug_selector(|| "fact-files".into())
+                    .child(t!("facts.file_count", n = files.len()).to_string())
+                    .child(div().text_color(c(p.ok)).child(format!("+{add}")))
+                    .child(
+                        div()
+                            .text_color(c(p.severity[0].0))
+                            .child(format!("−{del}")),
+                    ),
+            );
         }
-        if let Some(pr) = pr {
-            facts.push((
-                t!("facts.head").into(),
-                pr.head_sha.chars().take(7).collect(),
-            ));
+        let ci = pr.and_then(|pr| pr.ci).map(|ci| match ci {
+            CiState::Passed => (p.ok, t!("ci.passed")),
+            CiState::Failed => (p.severity[0].0, t!("ci.failed")),
+            CiState::Running => (p.severity[1].0, t!("ci.running")),
+        });
+        if let Some((color, label)) = ci {
+            chips.push(
+                kit::fact_chip(p)
+                    .debug_selector(|| "fact-ci".into())
+                    .text_color(c(color))
+                    .child("●")
+                    .child(label.to_string()),
+            );
+        } else if let Some(n) = note.filter(|n| !n.ci.is_empty()) {
+            chips.push(kit::fact_chip(p).child(format!("CI {}", n.ci)));
         }
         if let Some(n) = note {
-            facts.push(("CI".into(), n.ci.clone()));
-            facts.push((t!("facts.review_state").into(), n.review_state.clone()));
+            if !n.review_state.is_empty() {
+                chips.push(kit::fact_chip(p).child(n.review_state.clone()));
+            }
             let effort = match n.effort {
                 Effort::S => "S",
                 Effort::M => "M",
                 Effort::L => "L",
             };
-            facts.push((t!("facts.effort").into(), effort.into()));
+            chips.push(
+                kit::fact_chip(p)
+                    .child(t!("facts.effort").to_string())
+                    .child(div().text_color(c(p.fg)).child(effort)),
+            );
         }
-        h_flex()
-            .flex_wrap()
-            .gap_1p5()
-            .mt_2()
-            .children(author)
-            .children(
-                facts
-                    .into_iter()
-                    .map(|(label, value)| kit::fact_chip(p, label.to_string(), value)),
-            )
+        h_flex().flex_wrap().gap_1p5().mt_2().children(chips)
     }
 
     /// What lets the user get a first note for a PR without one.
