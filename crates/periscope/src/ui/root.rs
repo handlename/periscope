@@ -487,7 +487,9 @@ impl RootView {
 
     pub fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings.is_none() {
-            self.settings = Some(cx.new(|cx| SettingsView::new(self.state.clone(), window, cx)));
+            let settings = cx.new(|cx| SettingsView::new(self.state.clone(), window, cx));
+            window.focus(&gpui::Focusable::focus_handle(settings.read(cx), cx), cx);
+            self.settings = Some(settings);
             cx.notify();
         }
     }

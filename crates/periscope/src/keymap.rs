@@ -181,6 +181,8 @@ pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
     (Some("Panes"), "left", "periscope.note.previousStep"),
     (Some("Panes"), "right", "periscope.note.nextStep"),
     (Some("Settings"), "escape", "periscope.settings.close"),
+    // The key that opens Settings closes it again.
+    (Some("Settings"), "cmd-,", "periscope.settings.close"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

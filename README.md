@@ -83,7 +83,7 @@ The bundle identifier is `me.handlena.periscope` (it was `net.handlename.perisco
 | Keys | Action |
 |---|---|
 | ⌘K | Command palette |
-| ⌘, | Settings |
+| ⌘, | Open Settings; in Settings, close it |
 | Esc | Close settings (clicking outside them does too) |
 | ⌘1 / ⌘2 / ⌘3 / ⌘4 | Move the keyboard to the PR list / agent conversations / note / PR pane. The pane's name at its top is underlined; a click in a pane moves it there too |
 | ↑ / ↓ (or K / J) | Previous / next PR; in the note, previous / next review point (the focused point is outlined and shows its keys) |
@@ -134,6 +134,7 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.view.showCommands` | Command palette | `cmd-k` |  |
 | `periscope.settings.open` | Open Settings | `cmd-,` |  |
 | `periscope.settings.close` | Close Settings | `escape` | `Settings` |
+| `periscope.settings.close` | Close Settings | `cmd-,` | `Settings` |
 | `periscope.pane.focusList` | Move the keyboard to the PR list | `cmd-1` |  |
 | `periscope.pane.focusAgents` | Move the keyboard to the agent conversations | `cmd-2` |  |
 | `periscope.pane.focusNote` | Move the keyboard to the note | `cmd-3` |  |
