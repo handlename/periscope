@@ -4,7 +4,7 @@
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    ScrollHandle, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+    ScrollHandle, StatefulInteractiveElement, Styled, Subscription, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::Textarea;
@@ -118,7 +118,7 @@ impl AgentPane {
                 div()
                     .id("question-input")
                     .debug_selector(|| "question-input".into())
-                    .child(Textarea::new(&question.read(cx).input).h(px(72.))),
+                    .child(Textarea::new(&question.read(cx).input)),
             )
             .child(
                 h_flex()

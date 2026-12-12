@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use gpui::{
     AppContext, Context, DismissEvent, Entity, EventEmitter, FontWeight, InteractiveElement,
-    IntoElement, ParentElement, Render, SharedString, Styled, Window, div, px,
+    IntoElement, ParentElement, Render, SharedString, Styled, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Textarea, TextareaState};
@@ -59,7 +59,7 @@ impl ReviewForm {
         .detach();
         let body = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .rows(4)
+                .auto_grow(4, super::GROWN_ROWS)
                 .placeholder(t!("review.body_placeholder").to_string())
         });
         Self {
@@ -214,7 +214,7 @@ impl Render for ReviewForm {
                     .child(t!("review.outdated", n = outdated).to_string())
             }))
             .children(draft_rows)
-            .child(Textarea::new(&self.body).h(px(80.)))
+            .child(Textarea::new(&self.body))
             .children(status.map(|(text, color)| div().text_color(c(color)).child(text)))
             .child(
                 h_flex()

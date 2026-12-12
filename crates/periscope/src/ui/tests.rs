@@ -3628,3 +3628,24 @@ fn the_settings_keys_close_settings_as_soon_as_it_opens(cx: &mut TestAppContext)
         );
     }
 }
+
+#[gpui::test]
+fn the_question_input_grows_with_its_text(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let (state, agents) = cx.update(|_, cx| {
+        let r = root.read(cx);
+        (r.state.clone(), r.agents.clone())
+    });
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let empty = bounds(cx, "question-input".into()).unwrap().size.height;
+    cx.update(|window, cx| {
+        let input = agents.read(cx).question.read(cx).input.clone();
+        input.update(cx, |s, cx| {
+            s.set_value("1\n2\n3\n4\n5\n6\n7\n8", window, cx)
+        });
+    });
+    cx.run_until_parked();
+    let grown = bounds(cx, "question-input".into()).unwrap().size.height;
+    assert!(grown > empty, "{empty:?} -> {grown:?}");
+}

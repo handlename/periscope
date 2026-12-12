@@ -72,7 +72,7 @@ impl ThreadsView {
         cx.observe(&state, |_, _, cx| cx.notify()).detach();
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .rows(3)
+                .auto_grow(3, super::GROWN_ROWS)
                 .placeholder(t!("threads.reply_placeholder").to_string())
         });
         cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, window, cx| {
@@ -139,7 +139,7 @@ impl ThreadsView {
             .id("reply-box")
             .debug_selector(|| "reply-box".into())
             .gap_1()
-            .child(Textarea::new(&self.input).h(px(64.)))
+            .child(Textarea::new(&self.input))
             .child(
                 h_flex()
                     .gap_2()

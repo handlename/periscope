@@ -337,7 +337,7 @@ impl PrPane {
         let position = DiffLinePosition::new(range.path().clone(), range.end_side(), range.end());
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .rows(3)
+                .auto_grow(3, super::GROWN_ROWS)
                 .placeholder(if on_file {
                     t!("draft.file_placeholder").to_string()
                 } else {
@@ -1143,7 +1143,7 @@ fn draft_editor(
         )
         .child(match preview {
             Some(preview) => preview,
-            None => Textarea::new(input).h(px(64.)).into_any_element(),
+            None => Textarea::new(input).into_any_element(),
         })
         .when_some(emoji.filter(|_| !previewing), |el, emoji| {
             el.child(emoji_choices(emoji, pane, p))

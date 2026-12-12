@@ -19,6 +19,10 @@ pub mod root;
 pub mod settings_view;
 pub mod threads;
 
+/// The most lines a text field grows to as text is typed into it; past
+/// this it scrolls.
+pub const GROWN_ROWS: usize = 16;
+
 #[cfg(test)]
 mod tests;
 
