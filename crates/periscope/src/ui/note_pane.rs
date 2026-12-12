@@ -228,7 +228,7 @@ impl NotePane {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(pr.title.clone()),
             )
-            .child(self.facts(state, &key, note, p, &mono));
+            .child(self.facts(state, &key, note, p));
 
         if let Some(ReviewDisplay::Failed(reason)) = &display {
             panel = panel.child(self.failure(reason.clone(), &key, state, p));
@@ -354,20 +354,18 @@ impl NotePane {
         key: &PrKey,
         note: Option<&ReviewNote>,
         p: &'static Palette,
-        mono: &SharedString,
     ) -> impl IntoElement {
         let pr = state.selected_summary();
         let mut facts: Vec<(SharedString, String)> = Vec::new();
         let author = pr.map(|pr| {
-            h_flex()
-                .gap_1()
-                .child(
-                    div()
-                        .text_color(c(p.muted))
-                        .child(t!("facts.author").to_string()),
-                )
-                .child(crate::ui::avatar::avatar(&pr.author, false, 16., p))
-                .child(div().font_family(mono.clone()).child(pr.author.clone()))
+            kit::fact_chip(
+                p,
+                t!("facts.author").to_string(),
+                h_flex()
+                    .gap_1()
+                    .child(crate::ui::avatar::avatar(&pr.author, false, 14., p))
+                    .child(pr.author.clone()),
+            )
         });
         if let Some(PrBody::Loaded { meta, files, .. }) = state.bodies.get(key) {
             facts.push((t!("facts.base").into(), meta.base_ref.clone()));
@@ -397,17 +395,14 @@ impl NotePane {
         }
         h_flex()
             .flex_wrap()
-            .gap_x_4()
-            .gap_y_1()
+            .gap_1p5()
             .mt_2()
-            .text_size(text::SM)
             .children(author)
-            .children(facts.into_iter().map(|(label, value)| {
-                h_flex()
-                    .gap_1()
-                    .child(div().text_color(c(p.muted)).child(label))
-                    .child(div().font_family(mono.clone()).child(value))
-            }))
+            .children(
+                facts
+                    .into_iter()
+                    .map(|(label, value)| kit::fact_chip(p, label.to_string(), value)),
+            )
     }
 
     /// What lets the user get a first note for a PR without one.

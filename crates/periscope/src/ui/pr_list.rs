@@ -440,17 +440,24 @@ impl PrListView {
         let entity = self.state.clone();
         let rereview_entity = self.state.clone();
         let rereview_key = key.clone();
+        let full_key = pr.key.to_string();
         let mut meta = h_flex()
-            .flex_wrap()
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
             .items_center()
-            .gap_x_2()
-            .gap_y_1()
+            .gap_1p5()
             .text_size(text::XS)
             .text_color(c(p.muted))
             .child(
                 div()
+                    .id(SharedString::from(format!("key-{}", key.file_stem())))
+                    .flex_none()
                     .font_family(cx.theme().mono_font_family.clone())
-                    .child(pr.key.to_string()),
+                    .tooltip(move |window, cx| {
+                        gpui_component::tooltip::Tooltip::new(full_key.clone()).build(window, cx)
+                    })
+                    .child(format!("{}#{}", key.repo, key.number)),
             )
             .children(pr.ci.map(|ci| ci_mark(ci, &key, p)))
             .children(folded.map(|hidden| {
@@ -461,8 +468,7 @@ impl PrListView {
                     &self.state,
                     p,
                 )
-            }))
-            .child(badges);
+            }));
         let age_label = age(&pr.updated_at, now_secs()).map(|a| {
             let stem = key.file_stem();
             let label = match a {
@@ -485,49 +491,76 @@ impl PrListView {
                 })
                 .child(label.to_string())
         });
-        if pr.is_draft {
+        // The job's state is an icon; its words are in the tooltip, with the
+        // reason when the review failed.
+        if let Some((icon, label, color, reason)) = status {
+            let tip = match reason {
+                Some(reason) => format!("{label}: {reason}"),
+                None => label.to_string(),
+            };
             let stem = key.file_stem();
             meta = meta.child(
-                kit::badge(p, Tone::Neutral, t!("list.draft").to_string())
-                    .debug_selector(move || format!("draft-{stem}")),
+                div()
+                    .id(SharedString::from(format!("status-{stem}")))
+                    .debug_selector(move || format!("status-{stem}"))
+                    .flex_none()
+                    .text_color(c(color))
+                    .tooltip(move |window, cx| {
+                        gpui_component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                    })
+                    .child(Icon::new(icon).size_3()),
             );
         }
-        if let Some((icon, label, color, reason)) = status {
-            let mut el = h_flex()
-                .id(SharedString::from(format!("status-{}", key.file_stem())))
-                .gap_1()
-                .child(Icon::new(icon).size_3());
-            if let Some(reason) = reason {
-                el = el.tooltip(move |window, cx| {
-                    gpui_component::tooltip::Tooltip::new(reason.clone()).build(window, cx)
-                });
-            }
-            meta = meta.child(el.text_color(c(color)).child(label));
-        }
+        meta = meta.child(badges.flex_none());
+        let draft = pr.is_draft.then(|| {
+            let stem = key.file_stem();
+            kit::badge(p, Tone::Neutral, t!("list.draft").to_string())
+                .flex_none()
+                .debug_selector(move || format!("draft-{stem}"))
+        });
+        // Actions sit at the right end with the reviewers: setting the clone is
+        // always there, a first review too, and a re-review on the selected row.
+        let mut actions = h_flex().flex_none().items_center().gap_1p5();
         if unconfigured {
             let entity = self.state.clone();
             let repo = key.repo_full_name();
-            meta = meta.child(t!("list.unconfigured").to_string()).child(
+            actions = actions.child(
                 Button::new(SharedString::from(format!("set-clone-{}", key.file_stem())))
                     .outline()
                     .xsmall()
-                    .label(t!("list.set_clone").to_string())
+                    .icon(IconName::FolderOpen)
+                    .tooltip(format!(
+                        "{} · {}",
+                        t!("list.unconfigured"),
+                        t!("list.set_clone")
+                    ))
                     .on_click(move |_, _, cx: &mut App| {
                         entity.update(cx, |s, cx| s.pick_clone_path(repo.clone(), cx));
                     }),
             );
         }
-        if can_rereview {
+        if can_rereview && (not_reviewed || selected) {
             let button = Button::new(SharedString::from(format!("rereview-{}", key.file_stem())))
                 .xsmall()
                 .on_click(move |_, _, cx: &mut App| {
                     rereview_entity.update(cx, |s, cx| s.rereview(&rereview_key, cx));
                 });
-            meta = meta.child(if not_reviewed {
-                button.primary().label(t!("list.review").to_string())
-            } else {
-                button.ghost().label(t!("list.rereview").to_string())
-            });
+            let stem = key.file_stem();
+            actions = actions.child(
+                div()
+                    .debug_selector(move || format!("rereview-{stem}"))
+                    .child(if not_reviewed {
+                        button.primary().label(t!("list.review").to_string())
+                    } else {
+                        button
+                            .ghost()
+                            .icon(IconName::RefreshCw)
+                            .tooltip(t!("list.rereview").to_string())
+                    }),
+            );
+        }
+        if !pr.reviewers.is_empty() {
+            actions = actions.child(reviewers(pr, selected, p));
         }
         div()
             .id(id.clone())
@@ -590,20 +623,27 @@ impl PrListView {
                                 .build(window, cx)
                             })
                     }))
+                    .children(draft)
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .text_size(text::MD)
-                            .line_clamp(2)
+                            .truncate()
                             .text_color(c(if pr.is_draft { p.muted } else { p.fg }))
                             .child(pr.title.clone()),
                     )
                     .children(age_label),
             )
-            .child(meta.mt_1().when(!pr.reviewers.is_empty(), |el| {
-                el.child(reviewers(pr, selected, p))
-            }))
+            .child(
+                h_flex()
+                    .mt_1()
+                    .h(px(META_HEIGHT))
+                    .items_center()
+                    .gap_2()
+                    .child(meta)
+                    .child(actions),
+            )
     }
 }
 
@@ -651,6 +691,9 @@ fn reviewer_mark(state: ReviewerState, p: &Palette) -> (Option<IconName>, u32, C
 const AVATAR: f32 = 18.;
 /// The badge's width, its 1.5 px ring included.
 const BADGE: f32 = 12.;
+/// The height of a row's second line: an extra-small button's, so a row is
+/// as tall with its Review / Re-review button as without it.
+const META_HEIGHT: f32 = 22.;
 
 fn reviewers(pr: &PrSummary, selected: bool, p: &'static Palette) -> impl IntoElement + use<> {
     let stem = pr.key.file_stem();
@@ -661,9 +704,8 @@ fn reviewers(pr: &PrSummary, selected: bool, p: &'static Palette) -> impl IntoEl
             let stem = stem.clone();
             move || format!("reviewers-{stem}")
         })
-        .flex_wrap()
-        .gap_x_2()
-        .gap_y_1()
+        .flex_none()
+        .gap_1p5()
         .children(pr.reviewers.iter().map(|r| {
             let (mark, color, label) = reviewer_mark(r.state, p);
             let tip = format!("{}: {label}", r.login);

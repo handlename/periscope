@@ -486,6 +486,105 @@ fn stacked(
     }
 }
 
+/// The size of a theme card's picture of the window.
+const THEME_CARD_WIDTH: f32 = 92.;
+const THEME_CARD_HEIGHT: f32 = 56.;
+/// The width of the list column in a theme card's picture.
+const THEME_CARD_LIST: f32 = 24.;
+
+/// A small picture of the window in `p`'s colors: a list column, two text
+/// lines, and an accent pill.
+fn window_picture(p: &Palette) -> gpui::Div {
+    h_flex()
+        .size_full()
+        .bg(c(p.bg))
+        .child(
+            v_flex()
+                .h_full()
+                .w(px(THEME_CARD_LIST))
+                .flex_none()
+                .gap_1()
+                .p_1()
+                .border_r_1()
+                .border_color(c(p.line))
+                .child(
+                    div()
+                        .h_1()
+                        .rounded(radius::SM)
+                        .bg(c(p.surface))
+                        .border_1()
+                        .border_color(c(p.line)),
+                )
+                .child(div().h_1().rounded(radius::SM).bg(c(p.line))),
+        )
+        .child(
+            v_flex()
+                .flex_1()
+                .gap_1()
+                .p_1p5()
+                .child(div().h_1().w_3_4().rounded(radius::SM).bg(c(p.fg)))
+                .child(div().h_1().w_1_2().rounded(radius::SM).bg(c(p.muted)))
+                .child(div().h_1().w_1_3().rounded(radius::SM).bg(c(p.accent))),
+        )
+}
+
+/// A theme choice: a picture of the window in that theme (half and half for
+/// System) above its name. The chosen card has an accent outline.
+fn theme_card(
+    p: &Palette,
+    appearance: Appearance,
+    id: &'static str,
+    label: String,
+    selected: bool,
+) -> gpui::Stateful<gpui::Div> {
+    use crate::theme::{DARK, LIGHT};
+    let picture = match appearance {
+        Appearance::Light => window_picture(&LIGHT),
+        Appearance::Dark => window_picture(&DARK),
+        // The light window's left half beside the dark window's right half.
+        Appearance::System => {
+            let half = |p: &Palette, right: bool| {
+                div().w_1_2().h_full().relative().overflow_hidden().child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .h_full()
+                        .w(px(THEME_CARD_WIDTH))
+                        .when(right, |d| d.right_0())
+                        .child(window_picture(p)),
+                )
+            };
+            h_flex()
+                .size_full()
+                .child(half(&LIGHT, false))
+                .child(half(&DARK, true))
+        }
+    };
+    v_flex()
+        .id(id)
+        .debug_selector(move || id.into())
+        .gap_1()
+        .items_center()
+        .cursor_pointer()
+        .child(
+            div()
+                .w(px(THEME_CARD_WIDTH))
+                .h(px(THEME_CARD_HEIGHT))
+                .overflow_hidden()
+                .rounded(radius::LG)
+                .border_2()
+                .border_color(c(if selected { p.accent } else { p.line }))
+                .child(picture),
+        )
+        .child(
+            div()
+                .text_size(text::SM)
+                .text_color(c(if selected { p.fg } else { p.muted }))
+                .when(selected, |d| d.font_weight(FontWeight::SEMIBOLD))
+                .child(label),
+        )
+}
+
 /// The width of a control beside its label.
 const CONTROL_WIDTH: f32 = 300.;
 /// The width of the category list.
@@ -587,7 +686,7 @@ impl Render for SettingsView {
                 .selected(selected)
                 .label(label)
         };
-        let appearance = h_flex().gap_1().children(
+        let appearance = h_flex().gap_2().children(
             [
                 (
                     Appearance::System,
@@ -606,14 +705,12 @@ impl Render for SettingsView {
                 ),
             ]
             .map(|(a, id, label)| {
-                div().debug_selector(move || id.into()).child(
-                    segment(id, label.to_string(), self.appearance == a).on_click(cx.listener(
-                        move |this, _, window, cx| {
-                            this.appearance = a;
-                            this.save(window, cx);
-                        },
-                    )),
-                )
+                theme_card(p, a, id, label.to_string(), self.appearance == a).on_click(cx.listener(
+                    move |this, _, window, cx| {
+                        this.appearance = a;
+                        this.save(window, cx);
+                    },
+                ))
             }),
         );
         let language = h_flex().gap_1().children(
