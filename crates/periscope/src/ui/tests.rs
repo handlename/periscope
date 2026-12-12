@@ -3677,3 +3677,25 @@ fn a_shortcut_row_copies_its_name_id_and_keys_from_its_menu(cx: &mut TestAppCont
         assert_eq!(copied.as_deref(), Some(expected));
     }
 }
+
+#[gpui::test]
+fn cmd_up_and_down_select_prs_from_any_pane(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let selected = |cx: &mut VisualTestContext| cx.update(|_, cx| state.read(cx).selected.clone());
+    let point =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| root.read(cx).note.read(cx).last_point);
+
+    // From the note, ⌘↑ selects the PR above without moving the point.
+    cx.simulate_keystrokes("cmd-3");
+    let at = point(cx);
+    cx.simulate_keystrokes("cmd-up");
+    assert_eq!(selected(cx), Some(key(2)));
+    // From the PR pane, ⌘↓ goes back down.
+    cx.simulate_keystrokes("cmd-4 cmd-down");
+    assert_eq!(selected(cx), Some(key(1)));
+    cx.simulate_keystrokes("cmd-3");
+    assert_eq!(point(cx), at);
+}
