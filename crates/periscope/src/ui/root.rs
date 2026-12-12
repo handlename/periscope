@@ -22,6 +22,7 @@ use crate::ui::kit;
 use crate::ui::note_pane::{NotePane, RevealPoint};
 use crate::ui::palette::CommandPalette;
 use crate::ui::pr_list::{PrListView, grouped, local_time};
+use crate::ui::pr_pane::FocusPoint;
 use crate::ui::pr_pane::{PrPane, PrTab};
 use crate::ui::settings_view::SettingsView;
 use gpui_component::diff::{DiffLineRange, DiffSide};
@@ -51,6 +52,7 @@ actions!(
         FocusQuestion,
         CommentOnPoint,
         OpenPoint,
+        OpenPointInEditor,
         FocusListPane,
         FocusAgentPane,
         FocusNotePane,
@@ -272,6 +274,15 @@ impl RootView {
         cx.set_global(PanesFocus(focus.clone()));
         let subscriptions = vec![
             cx.observe(&state, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&pr_pane, window, |this, _, FocusPoint(ix), window, cx| {
+                let ix = *ix;
+                this.note.update(cx, |n, cx| n.focus_point(ix, cx));
+                this.focus_pane(PaneFocus::Note, window, cx);
+                if let Some(target) = this.note.read(cx).focused_target(cx) {
+                    this.pr_pane.update(cx, |p, cx| p.mark(&target, cx));
+                }
+                cx.notify();
+            }),
             cx.subscribe(&note, |this, _, RevealPoint(target), cx| {
                 this.right_open = true;
                 this.pr_pane.update(cx, |p, cx| p.reveal(target, cx));
@@ -396,6 +407,23 @@ impl RootView {
             }
             _ => {}
         }
+    }
+
+    /// Opens the focused review point's file at its first line in the
+    /// editor. The file need not be in the diff: the PR's worktree has it.
+    pub fn open_point_in_editor(&mut self, cx: &mut Context<Self>) {
+        if self.pane_focus != PaneFocus::Note {
+            return;
+        }
+        let Some(target) = self.note.read(cx).focused_target(cx) else {
+            return;
+        };
+        let Some(key) = self.state.read(cx).selected.clone() else {
+            return;
+        };
+        self.state.update(cx, |s, cx| {
+            s.open_line_in_editor(&key, &target.path, target.start, false, cx)
+        });
     }
 
     /// Starts a draft review comment on the focused review point's lines,
@@ -969,6 +997,9 @@ impl Render for RootView {
                 this.focus_pane(PaneFocus::Pr, window, cx)
             }))
             .on_action(cx.listener(|this, _: &OpenPoint, window, cx| this.open_point(window, cx)))
+            .on_action(
+                cx.listener(|this, _: &OpenPointInEditor, _, cx| this.open_point_in_editor(cx)),
+            )
             .on_action(
                 cx.listener(|this, _: &CommentOnPoint, window, cx| {
                     this.comment_on_point(window, cx)

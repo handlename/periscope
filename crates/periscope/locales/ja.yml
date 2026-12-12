@@ -115,6 +115,7 @@ note:
   key_comment: コメント
   key_ask: Claude に質問
   key_open: 差分で開く
+  key_editor: エディタで開く
   open_in_diff: 差分でこの行を表示
   not_in_diff: "差分外"
   not_in_diff_tip: "この行は差分に含まれていません(この PR で変更のないファイルまたは行です)。"
@@ -299,6 +300,7 @@ cmd:
   select_previous: "ペイン: 前を選択（PR または指摘）"
   comment_on_point: "ノート: フォーカス中の指摘から下書きコメントを作る"
   open_point: "ノート: フォーカス中の指摘を差分で開く"
+  open_point_editor: "ノート: フォーカス中の指摘をエディタで開く"
   quote_review_point: "対話: 指摘を質問に引用"
   group_by_topic: "PR 一覧: トピック別にまとめる"
   group_by_repository: "PR 一覧: リポジトリ別にまとめる"

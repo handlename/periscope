@@ -4,7 +4,7 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, AppContext, Context, DismissEvent, ElementId, Entity, FontWeight,
-    InteractiveElement, IntoElement, ParentElement, Render, SharedString,
+    InteractiveElement, IntoElement, ParentElement, Pixels, Render, SharedString,
     StatefulInteractiveElement, Styled, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
@@ -22,7 +22,7 @@ use gpui_component::{ActiveTheme, Disableable, Icon, Selectable, Sizable, h_flex
 use periscope_core::diff::{DiffLine, LineKind, Side};
 use periscope_core::emoji::Completion;
 use periscope_core::find::DiffMatch;
-use periscope_core::note::PointTarget;
+use periscope_core::note::{PointTarget, Severity};
 use periscope_core::pr::PrKey;
 use periscope_core::prompt::FileChange;
 use periscope_core::suggestion;
@@ -32,7 +32,7 @@ use crate::app_state::{AppState, Draft, PrBody, ReplyTarget, ThreadsBody};
 use crate::github::DraftComment;
 use crate::icons::IconName;
 use crate::theme::{Palette, c, palette};
-use crate::theme::{radius, text};
+use crate::theme::{alpha, radius, text};
 use crate::ui::find::{self, FindBar, FindOp, Findable};
 use crate::ui::review_form::ReviewForm;
 use crate::ui::threads::{self, JumpToThread, ThreadsView};
@@ -64,6 +64,11 @@ pub struct PrPane {
     pub(crate) highlight: Option<(PrKey, DiffLineRange)>,
     /// Where the diff scrolls to once it is drawn.
     scroll_to: Option<(PrKey, DiffLinePosition)>,
+    /// The last new line of the range `scroll_to` starts, when the range is
+    /// to sit in the middle of the view rather than at its top.
+    center_end: Option<usize>,
+    /// The diff's height in its last frame, which centering divides.
+    diff_height: Rc<std::cell::Cell<Pixels>>,
     /// The diff line last clicked, which opens in the editor.
     pub(crate) line: Option<(PrKey, DiffLinePosition)>,
     /// The diff line the pointer is on, or was last on while in the diff.
@@ -107,6 +112,13 @@ const EDITOR_ID: &str = "draft-editor";
 const LINE_EDITOR_ID: &str = "diff-open-line";
 const FILE_COMMENT_ID: &str = "diff-comment-file";
 const INLINE_THREAD: &str = "inline-thread-";
+const POINT_MARKER: &str = "review-point-";
+
+/// Asks for the review point at this index among all of the note's to be
+/// focused in the note, from its marker in the diff's gutter.
+pub struct FocusPoint(pub usize);
+
+impl gpui::EventEmitter<FocusPoint> for PrPane {}
 
 fn side_of(side: DiffSide) -> Side {
     match side {
@@ -185,6 +197,8 @@ impl PrPane {
             diff_refreshes: HashMap::new(),
             highlight: None,
             scroll_to: None,
+            center_end: None,
+            diff_height: Rc::default(),
             line: None,
             hovered: None,
             dragged: None,
@@ -199,7 +213,8 @@ impl PrPane {
         }
     }
 
-    /// Shows the diff at a review point's lines on the new side and marks them.
+    /// Shows the diff at a review point's lines on the new side, in the
+    /// middle of the view, and marks them.
     pub fn reveal(&mut self, target: &PointTarget, cx: &mut Context<Self>) {
         let Some(key) = self.state.read(cx).selected.clone() else {
             return;
@@ -213,7 +228,26 @@ impl PrPane {
             key,
             DiffLinePosition::new(target.path.clone(), DiffSide::Modified, start),
         ));
+        self.center_end = Some(end);
         self.tab = PrTab::Diff;
+        cx.notify();
+    }
+
+    /// Marks a review point's lines on the new side without scrolling, as
+    /// clicking its marker in the gutter does.
+    pub fn mark(&mut self, target: &PointTarget, cx: &mut Context<Self>) {
+        let Some(key) = self.state.read(cx).selected.clone() else {
+            return;
+        };
+        self.highlight = Some((
+            key,
+            DiffLineRange::new(
+                target.path.clone(),
+                DiffSide::Modified,
+                target.start as usize,
+                target.end as usize,
+            ),
+        ));
         cx.notify();
     }
 
@@ -250,7 +284,65 @@ impl PrPane {
             DiffLineRange::new(path.clone(), side, start, end),
         ));
         self.scroll_to = Some((key, DiffLinePosition::new(path, side, end)));
+        self.center_end = None;
         self.set_tab(PrTab::Diff, cx);
+    }
+
+    /// A gutter marker for each review point of the note on `key` whose
+    /// lines the diff shows, at the first of them it shows, and each
+    /// point's severity by its index among the note's points.
+    fn point_markers(
+        &self,
+        diff: &Entity<DiffState>,
+        key: &PrKey,
+        cx: &App,
+    ) -> (Vec<DiffGutterMarker>, HashMap<usize, Severity>) {
+        let Some(note) = self
+            .state
+            .read(cx)
+            .records
+            .get(key)
+            .and_then(|r| r.note.as_ref())
+        else {
+            return Default::default();
+        };
+        let diff = diff.read(cx);
+        let mut points: Vec<(usize, &periscope_core::note::ReviewPoint, DiffLinePosition)> = note
+            .review_points
+            .iter()
+            .enumerate()
+            .filter_map(|(ix, r)| {
+                let t = r.target()?;
+                let at = (t.start..=t.end.max(t.start))
+                    .map(|l| DiffLinePosition::new(t.path.clone(), DiffSide::Modified, l as usize))
+                    .find(|at| diff.has_line(at))?;
+                Some((ix, r, at))
+            })
+            .collect();
+        points.sort_by_key(|(_, r, _)| r.severity);
+        let severities = points.iter().map(|(ix, r, _)| (*ix, r.severity)).collect();
+        let markers = points
+            .into_iter()
+            .map(|(ix, r, at)| {
+                DiffGutterMarker::new(SharedString::from(format!("{POINT_MARKER}{ix}")), at)
+                    .with_label(r.title.clone())
+            })
+            .collect();
+        (markers, severities)
+    }
+
+    /// How many code rows the diff shows below its pinned file header: its
+    /// height in the last frame, or the window's before it was first drawn,
+    /// over the row height the diff lays its lines out at.
+    fn visible_rows(&self, window: &Window, cx: &App) -> usize {
+        let height = match self.diff_height.get() {
+            h if h > px(0.) => h,
+            _ => window.viewport_size().height,
+        };
+        let font = window.rem_size() * (f32::from(cx.theme().mono_font_size) / 16.);
+        let row = font * 1.6;
+        // The pinned file header takes about two rows.
+        ((height / row).floor() as usize).saturating_sub(2)
     }
 
     pub fn set_tab(&mut self, tab: PrTab, cx: &mut Context<Self>) {
@@ -760,7 +852,8 @@ impl PrPane {
                     .as_ref()
                     .filter(|(k, _)| k == key)
                     .map(|(_, r)| {
-                        DiffDecoration::new(r.clone()).with_background(c(palette(cx).accent_soft))
+                        DiffDecoration::new(r.clone())
+                            .with_background(c(palette(cx).accent).opacity(alpha::SELECTED))
                     }),
             )
             .chain(self.line.as_ref().filter(|(k, _)| k == key).map(|(_, at)| {
@@ -817,6 +910,11 @@ impl PrPane {
                 .with_background(if current { strong } else { soft })
             })
             .collect();
+        // Each review point the diff shows is marked at its first shown line,
+        // the most severe first where points share a line. A lane holds one
+        // marker per line, so these go before the editor buttons.
+        let (point_markers, severities) = self.point_markers(diff, &key, cx);
+        let severities = Rc::new(severities);
         // Every line carries a button that opens it in the editor, shown
         // while the pointer is on the line's row.
         let open_markers: Vec<DiffGutterMarker> = match self.state.read(cx).bodies.get(&key) {
@@ -868,13 +966,23 @@ impl PrPane {
                             }),
                     )
             })
-            .gutter_markers(open_markers)
-            .render_gutter_marker(move |marker, _, _| {
+            .gutter_markers(point_markers.into_iter().chain(open_markers))
+            .render_gutter_marker(move |marker, _, cx| {
                 let at = marker.position().clone();
                 let (pane, key) = (open_pane.clone(), open_key.clone());
                 let ElementId::Name(id) = marker.id().clone() else {
                     unreachable!("markers are named")
                 };
+                if let Some(ix) = id
+                    .strip_prefix(POINT_MARKER)
+                    .and_then(|ix| ix.parse::<usize>().ok())
+                {
+                    let severity = severities.get(&ix).copied().unwrap_or(Severity::Nit);
+                    return point_marker(marker, ix, severity, palette(cx), move |cx| {
+                        pane.update(cx, |_, cx| cx.emit(FocusPoint(ix)))
+                    })
+                    .into_any_element();
+                }
                 div()
                     .debug_selector(move || id.to_string())
                     .opacity(0.)
@@ -893,6 +1001,7 @@ impl PrPane {
                                 })
                             }),
                     )
+                    .into_any_element()
             })
             .span_highlights(found)
             .annotations(annotations)
@@ -1592,6 +1701,13 @@ impl Render for PrPane {
                         None => self.diff_refreshes.remove(&key),
                     };
                     if let Some((_, position)) = self.scroll_to.take_if(|(k, _)| k == &key) {
+                        let position = match self.center_end.take() {
+                            Some(end) if position.side() == DiffSide::Modified => {
+                                let rows = self.visible_rows(window, cx);
+                                centered(&files, hide, position, end, rows)
+                            }
+                            _ => position,
+                        };
                         diff.update(cx, |d, cx| {
                             if d.has_line(&position) {
                                 d.scroll_to_line(position, cx)
@@ -1623,6 +1739,17 @@ impl Render for PrPane {
                         .debug_selector(|| "pr-diff".into())
                         .relative()
                         .size_full()
+                        .child({
+                            let height = self.diff_height.clone();
+                            gpui::canvas(
+                                move |bounds, _, _| height.set(bounds.size.height),
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full()
+                        })
                         .child(diff_view::render(
                             self.diff_element(&diff, &key, cx),
                             &diff,
@@ -1654,4 +1781,64 @@ impl Render for PrPane {
             .children(bar)
             .child(div().flex_1().min_h_0().child(content))
     }
+}
+
+/// The line to scroll to so that new lines from `position` to `end` sit in
+/// the middle of a view `rows` rows tall, read from the file's patch as the
+/// diff shows it.
+fn centered(
+    files: &[FileChange],
+    hide_whitespace: bool,
+    position: DiffLinePosition,
+    end: usize,
+    rows: usize,
+) -> DiffLinePosition {
+    let Some(patch) = files
+        .iter()
+        .find(|f| f.filename == position.path().as_ref())
+        .and_then(|f| f.patch.clone())
+    else {
+        return position;
+    };
+    let patch = if hide_whitespace {
+        periscope_core::diff::ignore_whitespace(&patch)
+    } else {
+        patch
+    };
+    let top = periscope_core::diff::centered_top(&patch, position.line() as u32, end as u32, rows);
+    DiffLinePosition::new(position.path().clone(), DiffSide::Modified, top as usize)
+}
+
+/// The marker of a review point in the diff's gutter: its severity's icon in
+/// its color, always shown. Clicking it runs `on_click`, which focuses the
+/// point in the note.
+fn point_marker(
+    marker: &DiffGutterMarker,
+    ix: usize,
+    severity: Severity,
+    p: &Palette,
+    on_click: impl Fn(&mut App) + 'static,
+) -> impl IntoElement {
+    let (fg, _) = crate::theme::severity_colors(p, severity);
+    let icon = match severity {
+        Severity::Must => IconName::CircleAlert,
+        Severity::Should => IconName::TriangleAlert,
+        Severity::Question => IconName::CircleQuestionMark,
+        Severity::Nit => IconName::Info,
+    };
+    let id = format!("{POINT_MARKER}{ix}");
+    div()
+        .debug_selector(move || id.clone())
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            Button::new(marker.id().clone())
+                .ghost()
+                .xsmall()
+                .icon(Icon::new(icon).text_color(fg))
+                .tooltip(marker.label().clone())
+                .on_click(move |_, _, cx| on_click(cx)),
+        )
 }

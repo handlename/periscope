@@ -143,7 +143,8 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.pane.selectPrevious` | In the PR list, the previous PR; in the note, the previous review point; nothing in the other panes | `up`, `k` | `Panes` (`k`: `Panes && !Input && !Settings`) |
 | `periscope.pane.selectNext` | In the PR list, the next PR; in the note, the next review point; nothing in the other panes | `down`, `j` | `Panes` (`j`: `Panes && !Input && !Settings`) |
 | `periscope.note.commentOnPoint` | Start a draft review comment from the focused review point | `c` | `Panes && !Input && !Settings` |
-| `periscope.note.openPoint` | Open the focused review point in the diff (from the PR list: move to the note) | `o`, `enter` | `Panes && !Input && !Settings` |
+| `periscope.note.openPoint` | Open the focused review point in the diff, its lines in the middle of the view (from the PR list: move to the note) | `o`, `enter` | `Panes && !Input && !Settings` |
+| `periscope.note.openPointInEditor` | Open the focused review point's file at its first line in the editor from Settings | `e` | `Panes && !Input && !Settings` |
 | `periscope.list.selectPrevious` | Previous PR, from any pane (a text field keeps the key for the start of its text) | `cmd-up` |  |
 | `periscope.list.selectNext` | Next PR, from any pane (a text field keeps the key for the end of its text) | `cmd-down` |  |
 | `periscope.list.groupByTopic` | Group the PR list by topic |  |  |

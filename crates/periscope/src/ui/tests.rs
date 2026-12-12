@@ -3843,3 +3843,86 @@ fn a_review_point_outside_the_diff_offers_no_comment(cx: &mut TestAppContext) {
     let highlight = cx.update(|_, cx| root.read(cx).pr_pane.read(cx).highlight.clone());
     assert!(highlight.is_none());
 }
+
+#[gpui::test]
+fn the_focused_review_point_opens_in_the_editor(cx: &mut TestAppContext) {
+    // Not even its lines need be in the diff; without the PR's worktree the
+    // editor reports that instead of starting.
+    let (root, cx) = setup_with(cx, state());
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("cmd-3");
+    cx.run_until_parked();
+    let at = bounds(cx, "point-editor".into()).expect("open in editor");
+    cx.simulate_click(at.center(), Modifiers::default());
+    cx.run_until_parked();
+    let error = cx.update(|_, cx| state.read(cx).editor_error.clone());
+    assert_eq!(error, Some(rust_i18n::t!("editor.no_worktree").to_string()));
+
+    cx.update(|_, cx| state.update(cx, |s, _| s.editor_error = None));
+    cx.simulate_keystrokes("e");
+    let error = cx.update(|_, cx| state.read(cx).editor_error.clone());
+    assert!(error.is_some(), "E opens it too");
+}
+
+#[gpui::test]
+fn review_points_are_marked_in_the_diff_gutter(cx: &mut TestAppContext) {
+    use crate::ui::root::PaneFocus;
+    // src/config.rs lines 28 to 48 are added, so the diff shows them all
+    // rather than folding them as unchanged.
+    let mut s = state();
+    if let Some(PrBody::Loaded { files, .. }) = s.bodies.get_mut(&key(1)) {
+        let mut f = files[0].clone();
+        f.filename = "src/config.rs".into();
+        let lines: String = (28..=48).map(|n| format!("+line {n}\n")).collect();
+        f.patch = Some(format!("@@ -27,0 +28,21 @@\n{lines}"));
+        files.push(f);
+    }
+    let (root, cx) = setup_with(cx, s);
+    cx.simulate_resize(size(px(1400.), px(2400.)));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.set_tab(PrTab::Diff, cx)));
+    cx.run_until_parked();
+    // The note's points at src/config.rs 30, 42 and 44 are all marked,
+    // without the pointer on their lines.
+    let points = cx.update(|_, cx| {
+        state.read(cx).records[&key(1)]
+            .note
+            .as_ref()
+            .unwrap()
+            .review_points
+            .clone()
+    });
+    let marked: Vec<usize> = (0..points.len())
+        .filter(|ix| bounds(cx, format!("review-point-{ix}")).is_some())
+        .collect();
+    let in_config: Vec<usize> = points
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.target().is_some_and(|t| t.path == "src/config.rs"))
+        .map(|(ix, _)| ix)
+        .collect();
+    assert!(!in_config.is_empty());
+    assert_eq!(marked, in_config);
+
+    // Clicking a marker focuses its point in the note and marks its lines.
+    let ix = *in_config.last().unwrap();
+    let at = bounds(cx, format!("review-point-{ix}")).unwrap();
+    cx.simulate_click(at.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(cx.update(|_, cx| root.read(cx).pane_focus), PaneFocus::Note);
+    let focused = cx.update(|_, cx| root.read(cx).note.read(cx).focused_target(cx));
+    assert_eq!(focused, points[ix].target());
+    let (_, range) = cx
+        .update(|_, cx| pane.read(cx).highlight.clone())
+        .expect("its lines are marked");
+    let t = points[ix].target().unwrap();
+    assert_eq!(
+        (range.start(), range.end()),
+        (t.start as usize, t.end as usize)
+    );
+}

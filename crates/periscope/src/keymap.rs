@@ -107,6 +107,10 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("periscope.pane.selectPrevious", "periscope::SelectPrevious"),
     ("periscope.note.commentOnPoint", "periscope::CommentOnPoint"),
     ("periscope.note.openPoint", "periscope::OpenPoint"),
+    (
+        "periscope.note.openPointInEditor",
+        "periscope::OpenPointInEditor",
+    ),
     ("periscope.note.previousStep", "periscope::PrevStep"),
     ("periscope.note.nextStep", "periscope::NextStep"),
 ];
@@ -188,6 +192,11 @@ pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
     ),
     (Some(PANES_NOT_TYPING), "enter", "periscope.note.openPoint"),
     (Some(PANES_NOT_TYPING), "o", "periscope.note.openPoint"),
+    (
+        Some(PANES_NOT_TYPING),
+        "e",
+        "periscope.note.openPointInEditor",
+    ),
     (Some("Panes"), "left", "periscope.note.previousStep"),
     (Some("Panes"), "right", "periscope.note.nextStep"),
     (Some("Settings"), "escape", "periscope.settings.close"),
