@@ -15,6 +15,7 @@ use periscope_core::quote::{Source, quote};
 use rust_i18n::t;
 
 use crate::app_state::{AppState, PrBody, ReviewDisplay};
+use crate::icons::IconName;
 use crate::theme::{Palette, c, palette, severity_colors};
 use crate::theme::{alpha, radius, text};
 use crate::ui::find::{self, FindBar, FindOp, Findable};
@@ -413,7 +414,13 @@ impl NotePane {
                                             point_keys(p, window, cx).into_any_element(),
                                         )
                                     });
-                                point_view(r, i, focus, p, &mono, cx)
+                                let in_diff = match state.bodies.get(&key) {
+                                    Some(PrBody::Loaded { files, .. }) => {
+                                        r.target().map(|t| t.in_diff(files))
+                                    }
+                                    _ => None,
+                                };
+                                point_view(r, i, in_diff, focus, p, &mono, cx)
                             },
                         ));
                 if let Some(d) = &note.diagram {
@@ -817,6 +824,7 @@ fn point_keys(p: &'static Palette, window: &Window, cx: &App) -> impl IntoElemen
 fn point_view(
     r: &ReviewPoint,
     ix: usize,
+    in_diff: Option<bool>,
     focus: Option<(FocusBounds, AnyElement)>,
     p: &Palette,
     mono: &SharedString,
@@ -843,6 +851,29 @@ fn point_view(
             .into_any_element(),
         None => location.into_any_element(),
     };
+    // Lines the diff does not show are marked, so that "open in the diff"
+    // is not expected to find them there.
+    let location = h_flex()
+        .gap_1()
+        .child(location)
+        .when(in_diff == Some(false), |el| {
+            el.child(
+                h_flex()
+                    .id(SharedString::from(format!("point-not-in-diff-{ix}")))
+                    .debug_selector(move || format!("point-not-in-diff-{ix}"))
+                    .gap_0p5()
+                    .text_size(text::XS)
+                    .text_color(c(p.muted))
+                    .child(gpui_component::Icon::new(IconName::EyeOff).xsmall())
+                    .child(t!("note.not_in_diff").to_string())
+                    .tooltip(|window, cx| {
+                        gpui_component::tooltip::Tooltip::new(
+                            t!("note.not_in_diff_tip").to_string(),
+                        )
+                        .build(window, cx)
+                    }),
+            )
+        });
     h_flex()
         .id(SharedString::from(format!("point-{ix}")))
         .debug_selector(move || format!("point-{}", severity_label(r.severity)))
