@@ -369,12 +369,14 @@ impl RootView {
         cx.notify();
     }
 
-    /// Up / down: the next review point in the note, the next PR elsewhere.
+    /// Up / down act on the active pane alone: the next PR in the PR list,
+    /// the next review point in the note, and nothing in the other panes
+    /// (the PR list's own commands select a PR from anywhere).
     pub fn select_next(&mut self, delta: isize, cx: &mut Context<Self>) {
-        if self.pane_focus == PaneFocus::Note {
-            self.note.update(cx, |n, cx| n.step_point(delta, cx));
-        } else {
-            self.select_relative(delta, cx);
+        match self.pane_focus {
+            PaneFocus::List => self.select_relative(delta, cx),
+            PaneFocus::Note => self.note.update(cx, |n, cx| n.step_point(delta, cx)),
+            PaneFocus::Agent | PaneFocus::Pr => {}
         }
     }
 
