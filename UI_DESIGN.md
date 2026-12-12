@@ -129,6 +129,14 @@ Every font size comes from the type scale in `theme::text`. No other size appear
 - Hovering a line shows a "+" button to add a draft comment. Draft comments have a dashed border in the should color
 - Threads appear below their line. The review submission form opens from a button to the right of the tabs
 
+### Settings
+
+- A floating panel (960px wide at most, 85% of the window's height) over the panes. Escape or a click outside closes it
+- Left: a search field and the categories (General, GitHub, Automatic reviews, Claude, Repositories, Tools). The selected category uses the list selection style (section 5). Typing in the search field lists every setting whose label or hint matches, grouped by category
+- Right: the category's title (`text::TITLE`), then one row per setting separated by `line` hairlines: the label (medium) and its hint (`kit::hint`) on the left, the control (300px) on the right. Wide controls (textareas, the repository list, models) sit under the label
+- Settings apply as they change: buttons, switches and menus save at once; a text field saves when it loses focus or on Return; a textarea when it loses focus. There is no Save button. A footer line (mono `text::XS`) shows the last result or a failure in the must color
+- Theme and Language are segmented outline buttons; on/off settings are gpui-component `Switch`es
+
 ## 4. Diagram
 
 Nodes are absolutely positioned elements; edges are drawn with canvas `PathBuilder` (plan D5-B). Coordinates use the scene's `w` / `h` as the base and scale to the pane width (minimum 640px wide; narrower panes scroll horizontally).

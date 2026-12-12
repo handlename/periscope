@@ -56,7 +56,7 @@ GitHub search leaves out repositories the token cannot read without an error, so
 
 ## First run
 
-Open **Settings** (⌘,) and fill in:
+Open **Settings** (⌘,) and fill in the settings below. They are grouped into categories, with a search field above them, and apply as you change them: a text field is saved when you leave it or press Return.
 
 - **Personal access token**: stored in the macOS Keychain (service `periscope`).
 - **Query**: a GitHub search query, for example `is:open review-requested:@me`. `is:pr` is added for you. periscope does not search with an empty query.

@@ -197,11 +197,11 @@ fn the_knowledge_profile_is_turned_off_without_touching_it(cx: &mut TestAppConte
     cx.update(|_, cx| state.read(cx).store.save_knowledge("- Knows Rust").unwrap());
     cx.update(|window, cx| root.update(cx, |r, cx| r.open_settings(window, cx)));
     let open = bounds(cx, "settings-floating".into()).unwrap();
+    let claude = bounds(cx, "settings-cat-claude".into()).expect("Claude category");
+    cx.simulate_click(claude.center(), Modifiers::default());
     let toggle = bounds(cx, "knowledge-profile".into()).expect("knowledge toggle");
     assert!(open.contains(&toggle.center()));
     cx.simulate_click(toggle.center(), Modifiers::default());
-    let save = bounds(cx, "settings-save".into()).expect("save button");
-    cx.simulate_click(save.center(), Modifiers::default());
     cx.run_until_parked();
     let store = cx.update(|_, cx| state.read(cx).store.clone());
     assert!(!store.load_settings().unwrap().knowledge_profile);
@@ -215,6 +215,8 @@ fn models_are_picked_from_a_menu_and_saved(cx: &mut TestAppContext) {
     let state = cx.update(|_, cx| root.read(cx).state.clone());
     cx.update(|window, cx| root.update(cx, |r, cx| r.open_settings(window, cx)));
     let open = bounds(cx, "settings-floating".into()).unwrap();
+    let claude = bounds(cx, "settings-cat-claude".into()).expect("Claude category");
+    cx.simulate_click(claude.center(), Modifiers::default());
     let menu = bounds(cx, "review-model-menu".into()).expect("model menu button");
     assert!(open.contains(&menu.center()));
     cx.simulate_click(menu.center(), Modifiers::default());
@@ -223,11 +225,6 @@ fn models_are_picked_from_a_menu_and_saved(cx: &mut TestAppContext) {
     cx.simulate_click(sonnet.center(), Modifiers::default());
     cx.run_until_parked();
     assert!(bounds(cx, "settings-floating".into()).is_some());
-
-    let save = bounds(cx, "settings-save".into()).expect("save button");
-    assert!(open.contains(&save.center()));
-    cx.simulate_click(save.center(), Modifiers::default());
-    cx.run_until_parked();
     let saved = cx.update(|_, cx| state.read(cx).store.load_settings().unwrap());
     assert_eq!(saved.review_model.as_deref(), Some("sonnet"));
     assert_eq!(saved.ask_model, None);
@@ -3287,4 +3284,35 @@ fn the_theme_follows_the_appearance_setting(cx: &mut TestAppContext) {
         };
         assert_eq!(cx.update(|_, cx| crate::theme::palette(cx).bg), expected);
     }
+}
+
+#[gpui::test]
+fn settings_search_finds_a_setting_in_another_category(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    cx.simulate_resize(size(px(1400.), px(2000.)));
+    cx.update(|window, cx| root.update(cx, |r, cx| r.open_settings(window, cx)));
+    assert!(
+        bounds(cx, "hide-whitespace".into()).is_some(),
+        "General opens first"
+    );
+    assert!(bounds(cx, "knowledge-profile".into()).is_none());
+    let view = cx.update(|_, cx| root.read(cx).settings.clone().unwrap());
+    cx.update(|window, cx| view.update(cx, |v, cx| v.search_for_test("knowledge", window, cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, "knowledge-profile".into()).is_some());
+    assert!(bounds(cx, "hide-whitespace".into()).is_none());
+}
+
+#[gpui::test]
+fn a_theme_choice_applies_without_a_save_button(cx: &mut TestAppContext) {
+    use periscope_core::settings::Appearance;
+    let (root, cx) = setup(cx);
+    cx.simulate_resize(size(px(1400.), px(2000.)));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|window, cx| root.update(cx, |r, cx| r.open_settings(window, cx)));
+    let dark = bounds(cx, "appearance-dark".into()).expect("Dark button");
+    cx.simulate_click(dark.center(), Modifiers::default());
+    cx.run_until_parked();
+    let store = cx.update(|_, cx| state.read(cx).store.clone());
+    assert_eq!(store.load_settings().unwrap().appearance, Appearance::Dark);
 }

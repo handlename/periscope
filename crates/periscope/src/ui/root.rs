@@ -156,6 +156,8 @@ pub fn set_menus(cx: &mut gpui::App) {
 /// The default width of each pane, left to right; double-clicking a divider
 /// restores the pane beside it that is not the note pane.
 pub const PANE_WIDTHS: [f32; 4] = [260., 340., 520., 600.];
+/// The width of the floating settings panel.
+const SETTINGS_WIDTH: f32 = 960.;
 /// The width of the command field in the title bar.
 const COMMAND_FIELD_WIDTH: f32 = 360.;
 const NOTE_PANE: usize = 2;
@@ -364,7 +366,9 @@ impl RootView {
     }
 
     fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.settings = None;
+        if let Some(settings) = self.settings.take() {
+            settings.update(cx, |s, cx| s.save(window, cx));
+        }
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -899,7 +903,8 @@ impl Render for RootView {
                                 .debug_selector(|| "settings-floating".into())
                                 .key_context("Settings")
                                 .occlude()
-                                .w(px(800.))
+                                .w(px(SETTINGS_WIDTH))
+                                .max_w(relative(0.92))
                                 .h(relative(0.85))
                                 .border_1()
                                 .border_color(c(p.line))
