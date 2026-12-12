@@ -69,6 +69,7 @@ list:
 menu:
   focus_list: PR List
   focus_agents: Agent Conversations
+  focus_question: Question to the Agent
   focus_note: Note
   focus_pr: PR Pane
   services: Services
@@ -290,6 +291,7 @@ cmd:
   close_settings: "periscope: Close settings"
   focus_list: "Pane: Focus the PR list"
   focus_agents: "Pane: Focus the agent conversations"
+  focus_question: "Conversation: Focus the question input"
   focus_note: "Pane: Focus the note"
   focus_pr: "Pane: Focus the PR pane"
   select_next: "Pane: Select next (PR or review point)"
