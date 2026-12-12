@@ -3,6 +3,7 @@ name = "periscope"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.16" }
