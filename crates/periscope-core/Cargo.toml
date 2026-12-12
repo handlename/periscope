@@ -3,6 +3,7 @@ name = "periscope-core"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [dependencies]
 emojis = "=0.9.1"

@@ -269,4 +269,4 @@ The icons are from [Lucide](https://lucide.dev) (ISC License), bundled by gpui-k
 
 ## License
 
-LICENSE_PLACEHOLDER
+periscope is released under the [MIT License](LICENSE).

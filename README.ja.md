@@ -271,4 +271,4 @@ claude mcp add --transport http periscope-dev http://127.0.0.1:47800/mcp
 
 ## ライセンス
 
-LICENSE_PLACEHOLDER
+periscope は [MIT License](LICENSE) で公開しています。
