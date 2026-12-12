@@ -232,7 +232,7 @@ In the Comments tab, a review thread shows the code it is on above its comments:
 
 The Diff tab shows each review thread under the line it is on, on the old or new side, with its comments and reactions; a thread whose line is gone from the diff (outdated) shows at the top of its file. A resolved thread starts folded. Click a thread's header to fold or unfold it, and **Reply** under it to answer there as in the Comments tab. In the Comments tab, a thread's location (`src/lib.rs:12`) opens the Diff tab at its lines, marks them and unfolds the thread there; an outdated thread has no link.
 
-The quote button at the right of a review point (or **Conversation: Quote the review point in the question** in the command palette, for the review point last clicked) adds it to the question to the agent with its severity, title, detail and location.
+**Conversation: Quote the review point in the question** (`?`, or the command palette) quotes the focused review point, or the one last clicked; it adds the point to the question to the agent with its severity, title, detail and location.
 
 Ask the agent in a question to comment on the diff (for example "leave the first two points as comments on their lines") and it adds draft comments to those lines. They show in the Diff tab like drafts you write, to edit, remove or send with the review you submit; nothing is posted until then. The answer lists the comments added and any it could not put on the diff, such as a line outside the PR's changes, with the comment's text.
 
