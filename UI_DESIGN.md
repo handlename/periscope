@@ -2,7 +2,9 @@
 
 Look-and-feel rules for periscope. The reference is the artifact "レビュー待ち PR ノート" (https://claude.ai/artifact/BRjERcu2vjcg3SfPoE5pRA). Anything not written here follows the artifact's look and behavior. Terms follow [GLOSSARY.md](GLOSSARY.md).
 
-`theme.rs` maps the tokens in this document onto the gpui-component `Theme`. When a value changes, change this document and `theme.rs` in the same change.
+This document is periscope's design system: the tokens (color, type, spacing, radius, opacity), the shared components in `ui::kit`, and the rules for using them. Section 8 is the short version to read before any UI change.
+
+`theme.rs` holds the tokens and maps them onto the gpui-component `Theme`. When a value changes, change this document and `theme.rs` in the same change.
 
 ## 1. Color tokens
 
@@ -61,15 +63,15 @@ Assign these seven colors to the gpui-component highlighter theme. A color with 
 
 Fonts are not bundled. If they are not installed, the fallback is used.
 
-| Element | Size |
-|---|---|
-| Body | 14px (line height 1.65) |
-| PR title (note heading) | 19px |
-| Section heading (uppercase, letter spacing 0.06em, `muted`) | 12px |
-| PR title in the list | 13px |
-| Metadata, buttons | 12px |
-| Code, diffs | 12px |
-| `owner/repo#n` in the list, group headings, badges | 11px |
+Every font size comes from the type scale in `theme::text`. No other size appears in UI code; when an element sits between two steps, it takes the step of the role it plays.
+
+| Token | Size | Used for |
+|---|---|---|
+| `text::XS` | 11px | Badges, `owner/repo#n` in the list, group headings, captions, diagram sublabels and edge labels |
+| `text::SM` | 12px | Metadata, buttons, section headings (uppercase, semibold, `muted`), code and diffs, locations |
+| `text::MD` | 13px | PR title in the list, diagram node labels, dialog headings |
+| `text::BASE` | 14px | Body (line height 1.65) |
+| `text::TITLE` | 19px | PR title at the top of the note, page titles |
 
 ## 3. Layout
 
@@ -181,7 +183,7 @@ Not adopted:
 
 ### gpui-kit / gpui-kit-design-guides
 
-- UI code never writes raw colors, spacing, or radii; it goes through the `theme.rs` tokens and the gpui-component `Theme`
+- UI code never writes raw colors, font sizes, radii, opacities, or off-scale spacing; it goes through the `theme.rs` tokens, the `ui::kit` components, and the gpui-component `Theme` (section 8)
 - In-app actions use `Button` (ghost / outline when it should read quietly). `Link` is only for external URLs such as GitHub
 - States (hover, focus, selected, disabled, loading, failed, destructive) look distinct (section 5)
 - Overlays (dialogs, popovers) close topmost-first on Escape and return focus to the element that opened them
@@ -197,3 +199,46 @@ Not adopted:
 - Japanese copy follows the same rule as English: name the object and the verb ("PR #123 を再レビュー", "レビューを送信")
 - Strings inside gpui-component follow the same locale (gpui-component uses the same mechanism)
 - Text that the agent writes (review notes, answers) and text from GitHub (PR descriptions, comments) is shown as is, not translated
+
+## 8. Design system
+
+The rules in this section apply to every change under `crates/periscope/src/ui/`. `cargo test` enforces the mechanical ones (`crates/periscope/tests/design_tokens.rs`).
+
+### Tokens
+
+| Kind | Where | Values |
+|---|---|---|
+| Color | `theme::palette(cx)` → `Palette` fields, `theme::c`, `theme::severity_colors` | Section 1 |
+| Type | `theme::text` | `XS` 11, `SM` 12, `MD` 13, `BASE` 14, `TITLE` 19 (section 2) |
+| Spacing | gpui's spacing methods (`gap_*`, `p*_*`, `m*_*`), steps of 4px | `0p5` 2px, `1` 4px, `1p5` 6px, `2` 8px, `3` 12px, `4` 16px, `6` 24px |
+| Radius | `theme::radius` | `SM` 4px (badges, chips, inline buttons), `MD` 6px (code excerpts, cards, diagram nodes), `LG` 8px (panels, overlays); `rounded_full()` for avatars and dots |
+| Opacity | `theme::alpha` | `TINT` 0.12, `SELECTED` 0.20, `SCRIM` 0.30, `DIMMED` 0.38, `SOFT_BORDER` 0.45, `DISABLED` 0.55, `SETTLED` 0.75 |
+
+Spacing guide: 4px between an icon and its label or inside a badge, 8px between items in a row and between stacked lines, 12px between a list row's parts and inside a card, 16px between groups in a pane, 24px inside panels.
+
+Sizes that are layout, not style (pane widths, the 72px severity column, the diagram's stroke widths) stay as `px(...)` next to the code that uses them, named as a `const` when used more than once.
+
+### Components (`ui::kit`)
+
+| Function | Use it for |
+|---|---|
+| `badge(p, Tone, label)` | A state or count: severity, "draft", "resolved". `Tone::Severity(s)`, `Ok`, `Accent`, `Neutral` |
+| `section_heading(p, title)` | The heading above a group inside a pane (Focus, Review points, Threads) |
+| `group_heading(p, title)` | The heading of a list group (PR list groups) |
+| `panel(p)` | A top-level panel in a pane |
+| `block(p)` | A bordered block inside a panel: code excerpt, card, preview |
+| `meta_row(p)` | A row of secondary facts |
+| `error_line(p, message)` | A one-line failure in the must color |
+| `hint(p, message)` | An empty state or footer note |
+
+Actions are gpui-component `Button`s (section 6), inputs are gpui-component inputs, and Markdown goes through `ui::markdown`. Each kit function returns a styled element, so callers can still add an id, a `debug_selector`, or handlers.
+
+### Rules
+
+1. Never write a raw color (`rgb(...)`, `0x...`, `gpui::black()`), font size (`text_size(px(...))`, `text_xs()`), radius (`rounded(px(...))`, `rounded_lg()`), or opacity (`.opacity(0.4)`) in `ui/`. Use the tokens above.
+2. Use only the spacing steps above. A gap that needs a value off the scale means the layout wants a different structure, not a new step.
+3. Before styling a `div` by hand, look for a kit function. If the same styled element appears in two places, add it to `ui::kit` and use it in both.
+4. A new token or component is a design-system change: add it to `theme.rs` or `ui::kit`, document it in this file in the same change, and say why in the PR.
+5. A value that is derived rather than chosen (a font size computed from an avatar's size) may stay raw with a `// design-token: allow <reason>` comment on its line.
+6. `tests/design_tokens.rs` has a baseline of files that still hold violations from before the design system. The counts only go down: when a change fixes one, lower the count (and remove the entry at zero).
+

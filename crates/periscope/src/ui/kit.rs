@@ -1,0 +1,131 @@
+//! The shared building blocks of the periscope UI (UI_DESIGN.md section 8).
+//!
+//! Each function returns a styled element that callers may extend, e.g. with
+//! a `debug_selector` or a click handler. Reach for these before styling a
+//! `div` by hand: a heading, badge, panel, or error line that looks the same
+//! everywhere is the point of the design system. Actions stay gpui-component
+//! `Button`s.
+
+use gpui::{Div, FontWeight, IntoElement, ParentElement, Styled, div};
+use gpui_component::{h_flex, v_flex};
+use periscope_core::note::Severity;
+
+use crate::theme::{Palette, c, radius, severity_colors, text};
+
+/// The colors a badge is drawn in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    /// A review severity: its color on its soft background.
+    Severity(Severity),
+    /// Success, approval, added: `ok` on the nit soft background.
+    Ok,
+    /// Selection and in-progress: `accent` on `accent_soft`.
+    Accent,
+    /// Neutral state such as "draft": `muted` text with a `line` border and
+    /// no fill.
+    Neutral,
+}
+
+impl Tone {
+    /// (text, background, border) colors.
+    fn colors(self, p: &Palette) -> (gpui::Hsla, Option<gpui::Hsla>, Option<gpui::Hsla>) {
+        match self {
+            Tone::Severity(s) => {
+                let (fg, soft) = severity_colors(p, s);
+                (fg, Some(soft), None)
+            }
+            Tone::Ok => (c(p.ok), Some(c(p.severity[3].1)), None),
+            Tone::Accent => (c(p.accent), Some(c(p.accent_soft)), None),
+            Tone::Neutral => (c(p.muted), None, Some(c(p.line))),
+        }
+    }
+}
+
+/// A small label for a state or count: severity, "draft", "resolved".
+/// `XS` text with an `SM` radius.
+pub fn badge(p: &Palette, tone: Tone, label: impl IntoElement) -> Div {
+    let (fg, bg, border) = tone.colors(p);
+    let mut el = div()
+        .flex_none()
+        .px_1p5()
+        .rounded(radius::SM)
+        .text_size(text::XS)
+        .text_color(fg)
+        .child(label);
+    if let Some(bg) = bg {
+        el = el.bg(bg);
+    }
+    if let Some(border) = border {
+        el = el.border_1().border_color(border);
+    }
+    el
+}
+
+/// The heading above a group of content inside a pane: `SM`, semibold,
+/// uppercase, `muted`. Space above separates it from the previous group.
+pub fn section_heading(p: &Palette, title: impl Into<String>) -> Div {
+    div()
+        .mt_4()
+        .mb_2()
+        .text_size(text::SM)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(c(p.muted))
+        .child(title.into().to_uppercase())
+}
+
+/// The heading of a list group (PR list groups, file groups): `XS`,
+/// semibold, uppercase, `muted`.
+pub fn group_heading(p: &Palette, title: impl Into<String>) -> Div {
+    div()
+        .text_size(text::XS)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(c(p.muted))
+        .child(title.into().to_uppercase())
+}
+
+/// A top-level panel inside a pane: `surface`, `line` border, `LG` radius,
+/// 24px padding.
+pub fn panel(p: &Palette) -> Div {
+    v_flex()
+        .p_6()
+        .bg(c(p.surface))
+        .border_1()
+        .border_color(c(p.line))
+        .rounded(radius::LG)
+}
+
+/// A bordered block inside a panel, such as a code excerpt or a card:
+/// `line` border, `MD` radius, clipped content.
+pub fn block(p: &Palette) -> Div {
+    v_flex()
+        .border_1()
+        .border_color(c(p.line))
+        .rounded(radius::MD)
+        .overflow_hidden()
+}
+
+/// A row of secondary facts: `SM`, `muted`, items 8px apart.
+pub fn meta_row(p: &Palette) -> Div {
+    h_flex()
+        .flex_wrap()
+        .gap_2()
+        .text_size(text::SM)
+        .text_color(c(p.muted))
+}
+
+/// A one-line failure message in the must color, `SM` text.
+pub fn error_line(p: &Palette, message: impl Into<String>) -> Div {
+    div()
+        .text_size(text::SM)
+        .text_color(c(p.severity[0].0))
+        .child(message.into())
+}
+
+/// A quiet explanatory line, such as an empty state or a footer note:
+/// `SM`, `muted`.
+pub fn hint(p: &Palette, message: impl Into<String>) -> Div {
+    div()
+        .text_size(text::SM)
+        .text_color(c(p.muted))
+        .child(message.into())
+}
