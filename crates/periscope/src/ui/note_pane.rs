@@ -7,7 +7,6 @@ use gpui::{
     div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::checkbox::Checkbox;
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{ActiveTheme, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::note::{CodeExcerpt, Effort, PointTarget, ReviewNote, ReviewPoint, Severity};
@@ -410,8 +409,7 @@ impl NotePane {
                                 ),
                             )
                         })
-                        .child(section(t!("note.review_points").into(), p))
-                        .child(self.filters(note, p, cx))
+                        .child(self.points_heading(note, p, cx))
                         .children(self.visible_points(note).into_iter().enumerate().map(
                             |(i, r)| {
                                 let focus =
@@ -631,20 +629,53 @@ impl NotePane {
             .into_any_element()
     }
 
-    fn filters(&self, note: &ReviewNote, p: &Palette, cx: &Context<Self>) -> impl IntoElement {
-        h_flex().gap_3().mb_2().children(SEVERITIES.map(|s| {
+    /// The review points' heading with the severity filters in it:
+    /// `REVIEW POINTS · MUST 1 · SHOULD 2 …`. A click toggles a severity; one
+    /// that is on is in its color, one that is off is `muted` and dimmed.
+    fn points_heading(
+        &self,
+        note: &ReviewNote,
+        p: &'static Palette,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        let mut row = h_flex()
+            .debug_selector(|| "points-heading".into())
+            .flex_wrap()
+            .gap_x_2()
+            .gap_y_1()
+            .mt_4()
+            .mb_2()
+            .child(kit::section_heading(p, t!("note.review_points")));
+        for s in SEVERITIES {
             let n = note
                 .review_points
                 .iter()
                 .filter(|r| r.severity == s)
                 .count();
+            let on = self.shown.contains(&s);
             let (fg, _) = severity_colors(p, s);
-            Checkbox::new(SharedString::from(format!("filter-{}", severity_label(s))))
-                .checked(self.shown.contains(&s))
-                .label(format!("{} ({n})", severity_label(s)))
-                .text_color(fg)
-                .on_click(cx.listener(move |this, on: &bool, _, cx| this.set_shown(s, *on, cx)))
-        }))
+            let label = severity_label(s);
+            let id = format!("filter-{label}");
+            row = row.child(kit::section_heading(p, "·")).child(
+                kit::section_heading(p, format!("{label} {n}"))
+                    .id(SharedString::from(id.clone()))
+                    .debug_selector(move || id)
+                    .cursor_pointer()
+                    .text_color(if on { fg } else { c(p.muted) })
+                    .when(!on, |d| d.opacity(alpha::DIMMED))
+                    .hover(|d| d.opacity(1.))
+                    .tooltip(move |window, cx| {
+                        gpui_component::tooltip::Tooltip::new(if on {
+                            t!("note.filter_hide").to_string()
+                        } else {
+                            t!("note.filter_show").to_string()
+                        })
+                        .build(window, cx)
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_shown(s, !on, cx))),
+            );
+        }
+        row
     }
 
     fn diagram_view(

@@ -109,6 +109,8 @@ menu:
 code:
   copy: コードをコピー
 note:
+  filter_hide: この指摘を隠す
+  filter_show: この指摘を表示
   key_comment: コメント
   key_ask: Claude に質問
   key_open: 差分で開く

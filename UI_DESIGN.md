@@ -123,7 +123,7 @@ Every font size comes from the type scale in `theme::text`. No other size appear
 - Above the title, a mono `XS` `muted` line: `owner/repo#n · author → base · head` (short SHA, with the author's avatar)
 - Under the title, facts as `kit::fact_chip`s (hairline `line` outline, mono `XS`, `muted`), wrapping. Only parts that carry a state are colored: the file count with `+n` in `ok` and `−n` in the must color, CI as `● CI passed` in `ok` / must / should for passed / failed / running, then the review state and the effort
 - Focus: an `accent_soft` box with an `accent` border at `alpha::SOFT_BORDER`
-- Review points: the severity as an uppercase mono word in its color, with no fill (`kit::severity_tag`, in a 72px column); on the right the title (semibold), location (mono `text::SM`, `muted`), detail, and code excerpt. Per-severity filters (checkboxes) at the top
+- Review points: the severity as an uppercase mono word in its color, with no fill (`kit::severity_tag`, in a 72px column); on the right the title (semibold), location (mono `text::SM`, `muted`), detail, and code excerpt. The severity filters sit in the section heading: `REVIEW POINTS · MUST 1 · SHOULD 2 …` (mono uppercase). A click toggles a severity; one that is on is in its color, one that is off is `muted` at `alpha::DIMMED`
 - Code excerpt: a bordered block with the path as its header. The target line has `accent` rules above and below
 - On failure: the panel shows the reason and a re-review button
 - A footer note: "Notes written by Claude Code from the diff. Use the points as starting places and decide on them yourself."
