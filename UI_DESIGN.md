@@ -69,8 +69,8 @@ Every font size comes from the type scale in `theme::text`. No other size appear
 
 | Token | Size | Used for |
 |---|---|---|
-| `text::XS` | 11px | Badges, `owner/repo#n` in the list, group headings, captions, diagram sublabels and edge labels |
-| `text::SM` | 12px | Metadata, buttons, section headings (uppercase, semibold, `muted`), code and diffs, locations |
+| `text::XS` | 11px | Badges, `owner/repo#n` in the list, group and section headings, severity tags, captions, diagram sublabels and edge labels |
+| `text::SM` | 12px | Metadata, buttons, code and diffs, locations |
 | `text::MD` | 13px | PR title in the list, diagram node labels, dialog headings |
 | `text::BASE` | 14px | Body (line height 1.65) |
 | `text::LG` | 15px | PR title in the right pane's sticky header |
@@ -113,10 +113,10 @@ Every font size comes from the type scale in `theme::text`. No other size appear
 
 ### Center pane: note
 
-- A panel (`surface`, `line` border, 8px radius, 24px padding)
+- A flat panel (`kit::panel`): no fill or border, sitting on the pane's `bg`. Groups are separated by section headings and hairlines, not boxes
 - Facts: author, base, head (short SHA), file count and +/-, CI, review_state, effort, laid out in a row (`muted`, values in `fg`)
-- Focus: highlighted with an `accent_soft` background
-- Review points: a severity badge on the left (72px wide, 4px radius, soft background with colored text); on the right the title (bold), location (mono `text::SM`, `muted`), detail, and code excerpt. Per-severity filters (checkboxes) at the top
+- Focus: an `accent_soft` box with an `accent` border at `alpha::SOFT_BORDER`
+- Review points: the severity as an uppercase mono word in its color, with no fill (`kit::severity_tag`, in a 72px column); on the right the title (semibold), location (mono `text::SM`, `muted`), detail, and code excerpt. Per-severity filters (checkboxes) at the top
 - Code excerpt: a bordered block with the path as its header. The target line has `accent` rules above and below
 - On failure: the panel shows the reason and a re-review button
 - A footer note: "Notes written by Claude Code from the diff. Use the points as starting places and decide on them yourself."
@@ -233,7 +233,8 @@ Sizes that are layout, not style (pane widths, the 72px severity column, the dia
 | `badge(p, Tone, label)` | A state or count: severity, "draft", "resolved". `Tone::Severity(s)`, `Ok`, `Accent`, `Neutral` |
 | `section_heading(p, title)` | The heading above a group inside a pane (Focus, Review points, Threads, Questions); the caller sets the space around it |
 | `group_heading(p, title)` | The heading of a list group (PR list groups) |
-| `panel(p)` | A top-level panel in a pane |
+| `panel(p)` | A top-level group in a pane: flat, no fill or border |
+| `severity_tag(p, severity)` | A review point's severity as a colored uppercase word, no fill |
 | `block(p)` | A bordered block inside a panel: code excerpt, card, preview |
 | `meta_row(p)` | A row of secondary facts |
 | `count_tag(p, severity, n)` | A compact severity count such as `M2` in dense rows (PR list), where a full badge would crowd the title |

@@ -18,9 +18,9 @@ use rust_i18n::t;
 use crate::app_state::{AppState, PrBody, ReviewDisplay};
 use crate::icons::IconName;
 use crate::theme::{Palette, c, palette, severity_colors};
-use crate::theme::{radius, text};
+use crate::theme::{alpha, radius, text};
 use crate::ui::find::{self, FindBar, FindOp, Findable};
-use crate::ui::kit::{self, Tone};
+use crate::ui::kit;
 use crate::ui::pr_list::severity_label;
 use crate::ui::root::OpenSettings;
 use crate::ui::{call_tree, diagram};
@@ -271,6 +271,8 @@ impl NotePane {
                     .child(
                         div()
                             .bg(c(p.accent_soft))
+                            .border_1()
+                            .border_color(c(p.accent).opacity(alpha::SOFT_BORDER))
                             .rounded(radius::MD)
                             .p_3()
                             .child(md("note-focus", &note.focus)),
@@ -651,15 +653,20 @@ fn point_view(
         .border_t_1()
         .border_color(c(p.line))
         .child(
-            kit::badge(p, Tone::Severity(r.severity), severity_label(r.severity))
+            kit::severity_tag(p, r.severity)
                 .w(px(SEVERITY_COLUMN))
-                .text_center(),
+                .pt_0p5()
+                .font_family(mono.clone()),
         )
         .child(
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .child(div().font_weight(FontWeight::BOLD).child(r.title.clone()))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(r.title.clone()),
+                )
                 .child(location)
                 .child(md(format!("point-detail-{ix}"), &r.detail))
                 .children(r.code.as_ref().map(|code| excerpt(code, p, mono))),
