@@ -768,21 +768,47 @@ impl NotePane {
     }
 }
 
-/// The keys of the focused review point, shown inside it.
-fn point_keys(p: &Palette, window: &Window, cx: &App) -> impl IntoElement {
+/// What can be done with the focused review point, shown inside it: each
+/// with its key, and each runs when clicked.
+fn point_keys(p: &'static Palette, window: &Window, cx: &App) -> impl IntoElement {
     use crate::ui::root::{CommentOnPoint, OpenPoint, QuoteReviewPoint};
-    let hint = |action: &dyn gpui::Action, label: String| {
-        crate::ui::root::panes_binding(action, window, cx).map(|kbd| kit::key_hint(p, kbd, label))
+    let item = |id: &'static str, action: Box<dyn gpui::Action>, label: String| {
+        let kbd = crate::ui::root::panes_binding(action.as_ref(), window, cx);
+        h_flex()
+            .id(id)
+            .debug_selector(move || id.into())
+            .gap_1()
+            .px_1()
+            .rounded(radius::SM)
+            .cursor_pointer()
+            .text_size(text::XS)
+            .text_color(c(p.muted))
+            .hover(|s| s.bg(c(p.bg)).text_color(c(p.fg)))
+            .children(kbd)
+            .child(label)
+            .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
     };
     h_flex()
         .debug_selector(|| "point-keys".into())
         .mt_1p5()
         .flex_wrap()
-        .gap_x_3()
+        .gap_x_2()
         .gap_y_1()
-        .children(hint(&CommentOnPoint, t!("note.key_comment").to_string()))
-        .children(hint(&QuoteReviewPoint, t!("note.key_ask").to_string()))
-        .children(hint(&OpenPoint, t!("note.key_open").to_string()))
+        .child(item(
+            "point-comment",
+            Box::new(CommentOnPoint),
+            t!("note.key_comment").to_string(),
+        ))
+        .child(item(
+            "point-ask",
+            Box::new(QuoteReviewPoint),
+            t!("note.key_ask").to_string(),
+        ))
+        .child(item(
+            "point-open",
+            Box::new(OpenPoint),
+            t!("note.key_open").to_string(),
+        ))
 }
 
 /// `focus` is set when the keyboard is on the point: the cell that records

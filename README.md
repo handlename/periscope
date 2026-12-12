@@ -86,7 +86,7 @@ The bundle identifier is `me.handlena.periscope` (it was `net.handlename.perisco
 | ⌘, | Open Settings; in Settings, close it |
 | Esc | Close settings (clicking outside them does too) |
 | ⌘1 / ⌘2 / ⌘3 / ⌘4 | Move the keyboard to the PR list / agent conversations / note / PR pane. The pane's name at its top is underlined; a click in a pane moves it there too |
-| ↑ / ↓ (or K / J) | In the PR list, previous / next PR; in the note, previous / next review point (the focused point is outlined and shows its keys); nothing in the other panes |
+| ↑ / ↓ (or K / J) | In the PR list, previous / next PR; in the note, previous / next review point (the focused point is outlined and shows its actions with their keys; each can also be clicked); nothing in the other panes |
 | C | In the note: start a draft review comment on the focused point's lines, written in with the point |
 | ? | In the note: quote the focused point into the question to the agent |
 | O / Enter | In the note: open the focused point's lines in the diff. From the PR list, Enter moves to the note |

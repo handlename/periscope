@@ -3720,3 +3720,49 @@ fn up_and_down_select_prs_only_in_the_pr_list(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("cmd-1 up");
     assert_eq!(selected(cx), Some(key(2)));
 }
+
+#[gpui::test]
+fn the_focused_review_point_runs_its_actions_when_clicked(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("cmd-3");
+    cx.run_until_parked();
+    let click = |cx: &mut VisualTestContext, id: &str| {
+        let at = bounds(cx, id.into()).unwrap_or_else(|| panic!("{id}"));
+        cx.simulate_click(at.center(), Modifiers::default());
+        cx.run_until_parked();
+    };
+
+    // Ask Claude quotes the point into the question.
+    click(cx, "point-ask");
+    let question = cx.update(|_, cx| {
+        let agents = root.read(cx).agents.read(cx);
+        agents.question.read(cx).input.read(cx).value().to_string()
+    });
+    assert!(question.starts_with("Review point (must)"), "{question}");
+
+    // Open in the diff marks the point's lines there.
+    cx.simulate_keystrokes("cmd-3");
+    click(cx, "point-open");
+    let highlight = cx.update(|_, cx| root.read(cx).pr_pane.read(cx).highlight.clone());
+    let (_, range) = highlight.expect("the point's lines are marked");
+    assert_eq!(range.path().as_str(), "src/config.rs");
+
+    // Comment starts a draft comment with the point.
+    cx.simulate_keystrokes("cmd-3");
+    click(cx, "point-comment");
+    let draft = cx.update(|_, cx| {
+        let pr = root.read(cx).pr_pane.read(cx);
+        pr.editor
+            .as_ref()
+            .map(|e| e.input.read(cx).value().to_string())
+    });
+    assert!(
+        draft
+            .as_deref()
+            .is_some_and(|d| d.starts_with("**mtime is read after the file**")),
+        "{draft:?}"
+    );
+}
