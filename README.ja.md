@@ -6,7 +6,7 @@ periscope は GitHub の検索クエリに当てはまる Pull Request を巡回
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="doc/images/screenshot-dark.png">
-  <img alt="periscope のウィンドウ。左に PR 一覧、中央に一次レビューのノート、右に PR の差分" src="doc/images/screenshot-light.png">
+  <img alt="periscope のウィンドウ。PR 一覧、指摘について Claude Code に質問している対話、一次レビューのノート、PR の差分" src="doc/images/screenshot-light.png">
 </picture>
 
 [English README](README.md)

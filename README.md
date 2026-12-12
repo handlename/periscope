@@ -6,7 +6,7 @@ periscope watches a GitHub search query for pull requests, has Claude Code write
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="doc/images/screenshot-dark.png">
-  <img alt="The periscope window: the PR list on the left, the first-pass review note in the middle and the PR's diff on the right" src="doc/images/screenshot-light.png">
+  <img alt="The periscope window: the PR list, a question to Claude Code about a review point, the first-pass review note and the PR's diff" src="doc/images/screenshot-light.png">
 </picture>
 
 [日本語版 README](README.ja.md)
