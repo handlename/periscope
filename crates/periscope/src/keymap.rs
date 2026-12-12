@@ -85,6 +85,10 @@ pub const COMMANDS: &[(&str, &str)] = &[
         "periscope.conversation.quoteReviewPoint",
         "periscope::QuoteReviewPoint",
     ),
+    (
+        "periscope.conversation.focusInput",
+        "periscope::FocusQuestion",
+    ),
     ("periscope.pane.findNext", "periscope::FindNext"),
     ("periscope.pane.findPrevious", "periscope::FindPrevious"),
     (
@@ -163,6 +167,8 @@ pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
         "periscope.draft.addSingleComment",
     ),
     (None, "cmd->", "periscope.conversation.addSelection"),
+    // Zed's key for moving to the agent panel.
+    (None, "cmd-?", "periscope.conversation.focusInput"),
     (None, "cmd-g", "periscope.pane.findNext"),
     (None, "shift-cmd-g", "periscope.pane.findPrevious"),
     (Some("Panes"), "up", "periscope.pane.selectPrevious"),
@@ -181,6 +187,8 @@ pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
     (Some("Panes"), "left", "periscope.note.previousStep"),
     (Some("Panes"), "right", "periscope.note.nextStep"),
     (Some("Settings"), "escape", "periscope.settings.close"),
+    // The key that opens Settings closes it again.
+    (Some("Settings"), "cmd-,", "periscope.settings.close"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -427,14 +435,19 @@ pub fn merge(user: Option<&str>) -> (Vec<Binding>, Vec<String>) {
 }
 
 /// Pairs of bindings that share keys but run different commands, by their
-/// indexes in `bindings`. Which one a key press reaches depends on where the
-/// keyboard is, so the editor flags both.
+/// indexes in `bindings`, where keymap.json made at least one of them. Which
+/// one a key press reaches depends on where the keyboard is, so the editor
+/// flags both. Two defaults that share keys do so on purpose, in different
+/// contexts (`cmd-,` opens Settings and, inside it, closes it).
 pub fn conflicts(bindings: &[Binding]) -> Vec<(usize, usize)> {
     let keys: Vec<String> = bindings.iter().map(|b| normalize_keys(&b.keys)).collect();
     let mut pairs = Vec::new();
     for i in 0..bindings.len() {
         for j in i + 1..bindings.len() {
-            if keys[i] == keys[j] && bindings[i].command() != bindings[j].command() {
+            if keys[i] == keys[j]
+                && bindings[i].command() != bindings[j].command()
+                && (bindings[i].user || bindings[j].user)
+            {
                 pairs.push((i, j));
             }
         }

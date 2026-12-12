@@ -2,9 +2,9 @@ use std::path::{Path, PathBuf};
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, PathPromptOptions, Render, SharedString, StatefulInteractiveElement, Styled,
-    Subscription, WeakEntity, Window, div, px,
+    AnyElement, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
+    InteractiveElement, IntoElement, ParentElement, PathPromptOptions, Render, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, WeakEntity, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
@@ -57,6 +57,9 @@ pub struct SettingsView {
     category: Category,
     search: Entity<InputState>,
     keybindings: Entity<KeybindingsView>,
+    /// Holds the keyboard while no field inside has it, so the `Settings`
+    /// key context (Esc, ⌘, to close) applies as soon as the view opens.
+    focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -197,6 +200,7 @@ impl SettingsView {
             category: Category::General,
             search,
             keybindings,
+            focus: cx.focus_handle(),
             _subscriptions: subscriptions,
         };
         for r in &settings.repos {
@@ -620,6 +624,12 @@ fn row(e: Entry, p: &Palette) -> impl IntoElement {
     row.py_3().border_b_1().border_color(c(p.line))
 }
 
+impl Focusable for SettingsView {
+    fn focus_handle(&self, _: &gpui::App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
 impl Render for SettingsView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
@@ -1000,6 +1010,7 @@ impl Render for SettingsView {
         v_flex()
             .id("settings-view")
             .debug_selector(|| "settings-view".into())
+            .track_focus(&self.focus)
             .size_full()
             .bg(c(p.bg))
             .text_size(text::MD)

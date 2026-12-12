@@ -83,7 +83,7 @@ The bundle identifier is `me.handlena.periscope` (it was `net.handlename.perisco
 | Keys | Action |
 |---|---|
 | ⌘K | Command palette |
-| ⌘, | Settings |
+| ⌘, | Open Settings; in Settings, close it |
 | Esc | Close settings (clicking outside them does too) |
 | ⌘1 / ⌘2 / ⌘3 / ⌘4 | Move the keyboard to the PR list / agent conversations / note / PR pane. The pane's name at its top is underlined; a click in a pane moves it there too |
 | ↑ / ↓ (or K / J) | Previous / next PR; in the note, previous / next review point (the focused point is outlined and shows its keys) |
@@ -99,6 +99,7 @@ The bundle identifier is `me.handlena.periscope` (it was `net.handlename.perisco
 | ⌘F | Find in the pane last clicked (note, PR or agent conversations); Enter / ⇧Enter or ⌘G / ⇧⌘G move between matches, Esc closes the find bar |
 | ⌘\\ | Show or hide the PR pane |
 | ⌥⌘\\ | Show or hide the agent conversations pane |
+| ⌘? | Move the keyboard to the question to the agent, opening the agent conversations pane if it is hidden |
 | ⌘> | Quote the text or diff lines selected in the pane last clicked into the question to the agent. Code selected in the diff is quoted with the lines it was dragged across |
 | ⌃P / ⌃N | In a text field: move the cursor up / down a line (keymap.json can rebind them in the `Input` context) |
 | ⇧⌘P | Switch the draft comment between writing and preview |
@@ -116,7 +117,7 @@ The bundle identifier is `me.handlena.periscope` (it was `net.handlename.perisco
 
 ### Changing the shortcuts
 
-Settings › Keyboard shortcuts lists every command with its keys, context and source, after Zed's keymap editor. Type to filter by command, ID or context, or press the keyboard button and then the keys to find what they run. Double-click a row (or use its pencil) and press the new keys to record them; two strokes pressed in quick succession make a sequence, and Esc stops recording. The panel warns when the keys already run another command. The other row buttons add another binding, remove one, or put a command back to its defaults. Rows whose keys also run another command are flagged and can be listed alone with the Conflicts filter. Changes are written to `keymap.json` and take effect at once; "Open keymap.json" opens the file in the editor from Settings. Saving from the page rewrites the file with one section per context; if the file cannot be read, the page shows why and leaves it alone until it is fixed.
+Settings › Keyboard shortcuts lists every command with its ID, keys, context and source, after Zed's keymap editor. Type to filter by command, ID or context, or press the keyboard button and then the keys to find what they run. Double-click a row (or use its pencil) and press the new keys to record them; two strokes pressed in quick succession make a sequence, and Esc stops recording. The panel warns when the keys already run another command. The other row buttons add another binding, remove one, or put a command back to its defaults. Rows whose keys also run another command (where one of the two comes from keymap.json) are flagged and can be listed alone with the Conflicts filter. Changes are written to `keymap.json` and take effect at once; "Open keymap.json" opens the file in the editor from Settings. Saving from the page rewrites the file with one section per context; if the file cannot be read, the page shows why and leaves it alone until it is fixed.
 
 The page writes the same file you can edit by hand: put a `keymap.json` next to `settings.json` (in `~/.config/periscope`, or `$XDG_CONFIG_HOME/periscope`). It is a list of sections in the same shape as Zed's keymap. Each section has an optional `context` and a `bindings` object that maps keystrokes to command IDs:
 
@@ -134,6 +135,7 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.view.showCommands` | Command palette | `cmd-k` |  |
 | `periscope.settings.open` | Open Settings | `cmd-,` |  |
 | `periscope.settings.close` | Close Settings | `escape` | `Settings` |
+| `periscope.settings.close` | Close Settings | `cmd-,` | `Settings` |
 | `periscope.pane.focusList` | Move the keyboard to the PR list | `cmd-1` |  |
 | `periscope.pane.focusAgents` | Move the keyboard to the agent conversations | `cmd-2` |  |
 | `periscope.pane.focusNote` | Move the keyboard to the note | `cmd-3` |  |
@@ -158,6 +160,7 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.draft.addReviewComment` | Add the comment being written to the review | `cmd-enter` | `DraftEditor` |
 | `periscope.draft.addSingleComment` | Post the comment being written now, on its own | `shift-cmd-enter` | `DraftEditor` |
 | `periscope.conversation.addSelection` | Quote the selection in the pane last clicked into the question to the agent | `cmd->` |  |
+| `periscope.conversation.focusInput` | Move the keyboard to the question to the agent, opening the agent conversations pane | `cmd-?` |  |
 | `periscope.conversation.quoteReviewPoint` | Quote the focused (or last clicked) review point in the note, or the first shown, into the question to the agent | `?` | `Panes && !Input && !Settings` |
 | `periscope.pane.findNext` | Next match | `cmd-g` |  |
 | `periscope.pane.findPrevious` | Previous match | `shift-cmd-g` |  |

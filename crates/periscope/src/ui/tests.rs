@@ -3571,6 +3571,65 @@ fn settings_search_finds_the_shortcuts_page(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_focus_question_command_opens_the_pane_and_focuses_the_input(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let (state, agents) = cx.update(|_, cx| {
+        let r = root.read(cx);
+        (r.state.clone(), r.agents.clone())
+    });
+    cx.update(|_, cx| {
+        state.update(cx, |s, cx| {
+            let mut settings = s.settings.clone();
+            settings.agent_pane = false;
+            s.save_settings(settings, cx).unwrap();
+            s.select(key(1), cx);
+        })
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| window.dispatch_action(Box::new(crate::ui::root::FocusQuestion), cx));
+    cx.run_until_parked();
+    assert!(
+        cx.update(|_, cx| state.read(cx).settings.agent_pane),
+        "the pane opens"
+    );
+    let focused = cx.update(|window, cx| {
+        let input = agents.read(cx).question.read(cx).input.clone();
+        gpui::Focusable::focus_handle(input.read(cx), cx).is_focused(window)
+    });
+    assert!(focused, "the question input has the keyboard");
+    assert!(
+        crate::keymap::merge(None)
+            .0
+            .iter()
+            .any(|b| b.keys == "cmd-?" && b.command() == "periscope.conversation.focusInput")
+    );
+}
+
+#[gpui::test]
+fn the_settings_keys_close_settings_as_soon_as_it_opens(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    assert!(
+        crate::keymap::merge(None)
+            .0
+            .iter()
+            .any(|b| b.keys == "cmd-,"
+                && b.context.as_deref() == Some("Settings")
+                && b.command() == "periscope.settings.close")
+    );
+    for keys in ["escape", "cmd-,"] {
+        cx.update(|window, cx| root.update(cx, |r, cx| r.open_settings(window, cx)));
+        cx.run_until_parked();
+        assert!(bounds(cx, "settings-floating".into()).is_some());
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+        assert!(
+            bounds(cx, "settings-floating".into()).is_none(),
+            "{keys} closes Settings"
+        );
+    }
+}
+
+#[gpui::test]
 fn the_question_input_grows_with_its_text(cx: &mut TestAppContext) {
     let (root, cx) = setup(cx);
     let (state, agents) = cx.update(|_, cx| {
