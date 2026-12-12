@@ -156,6 +156,9 @@ root:
   hide_pr: Hide PR pane
   show_pr: Show PR pane
 settings:
+  cat_keys: "Keyboard shortcuts"
+  keys_hint: "The keys of every command, searchable and editable. Saved to keymap.json."
+  keys_open: "Show shortcuts"
   cat_general: "General"
   cat_github: "GitHub"
   cat_reviews: "Automatic reviews"
@@ -277,6 +280,14 @@ ci:
   failed: CI failed
   running: CI running
 cmd:
+  hide: "periscope: Hide"
+  hide_others: "periscope: Hide others"
+  show_all: "periscope: Show all"
+  open_help: "Help: periscope README"
+  minimize: "Window: Minimize"
+  zoom: "Window: Zoom"
+  show_commands: "View: Command palette"
+  close_settings: "periscope: Close settings"
   focus_list: "Pane: Focus the PR list"
   focus_agents: "Pane: Focus the agent conversations"
   focus_note: "Pane: Focus the note"
@@ -358,3 +369,38 @@ pane:
   agents: Agent
   note: Note
   pr: PR
+
+keys:
+  filter_placeholder: "Filter by command, ID or context"
+  search_keys: "Search by keys"
+  search_keys_recording: "Press keys…"
+  all: "All"
+  customized: "Customized"
+  conflicts: "Conflicts"
+  open_file: "Open keymap.json"
+  col_command: "Command"
+  col_keys: "Keys"
+  col_context: "Context"
+  col_source: "Source"
+  source_user: "User"
+  everywhere: "everywhere"
+  edit: "Edit keys"
+  add: "Add keys"
+  remove: "Remove keys"
+  reset: "Reset to default"
+  record_placeholder: "Click here, then press the keys"
+  recording: "Recording: press the keys. Esc stops."
+  clear: "Clear"
+  cancel: "Cancel"
+  save: "Save"
+  label_keys: "Keys"
+  label_context: "Context"
+  context_placeholder: "Empty: everywhere"
+  replaces: "Replaces %{command} (same keys and context)."
+  also_bound: "Also bound to %{command} (%{context})."
+  conflict: "These keys also run another command"
+  no_keys: "Press the keys first."
+  bad_context: "The context cannot be read: %{reason}"
+  unreadable: "keymap.json could not be read, so editing here is off: %{reason}"
+  saved: "Saved to keymap.json."
+  no_match: "No commands match."

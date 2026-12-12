@@ -102,6 +102,11 @@ impl Store {
         }
     }
 
+    /// Replaces keymap.json with `text`, as the keybinding editor saves it.
+    pub fn save_keymap(&self, text: &str) -> Result<(), StoreError> {
+        write_atomic(&self.keymap_path(), text.as_bytes())
+    }
+
     pub fn save_settings(&self, settings: &Settings) -> Result<(), StoreError> {
         write_json(&self.settings_path(), settings)
     }

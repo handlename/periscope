@@ -156,6 +156,9 @@ root:
   hide_pr: PR ペインを隠す
   show_pr: PR ペインを表示
 settings:
+  cat_keys: "キーボードショートカット"
+  keys_hint: "コマンドごとのキーを検索・変更できます。keymap.json に保存されます。"
+  keys_open: "ショートカットを表示"
   cat_general: "一般"
   cat_github: "GitHub"
   cat_reviews: "自動レビュー"
@@ -277,6 +280,14 @@ ci:
   failed: CI 失敗
   running: CI 実行中
 cmd:
+  hide: "periscope: 隠す"
+  hide_others: "periscope: ほかを隠す"
+  show_all: "periscope: すべて表示"
+  open_help: "ヘルプ: periscope の README"
+  minimize: "ウインドウ: しまう"
+  zoom: "ウインドウ: 拡大/縮小"
+  show_commands: "表示: コマンドパレット"
+  close_settings: "periscope: 設定を閉じる"
   focus_list: "ペイン: PR 一覧にフォーカス"
   focus_agents: "ペイン: エージェントとの対話にフォーカス"
   focus_note: "ペイン: ノートにフォーカス"
@@ -358,3 +369,38 @@ pane:
   agents: エージェント
   note: ノート
   pr: PR
+
+keys:
+  filter_placeholder: "コマンド名・ID・コンテキストで絞り込み"
+  search_keys: "キーで検索"
+  search_keys_recording: "キーを押してください…"
+  all: "すべて"
+  customized: "変更済み"
+  conflicts: "競合"
+  open_file: "keymap.json を開く"
+  col_command: "コマンド"
+  col_keys: "キー"
+  col_context: "コンテキスト"
+  col_source: "設定元"
+  source_user: "ユーザー"
+  everywhere: "どこでも"
+  edit: "キーを変更"
+  add: "キーを追加"
+  remove: "キーを外す"
+  reset: "デフォルトに戻す"
+  record_placeholder: "ここをクリックしてキーを押してください"
+  recording: "記録中: キーを押してください。Esc で止めます。"
+  clear: "クリア"
+  cancel: "キャンセル"
+  save: "保存"
+  label_keys: "キー"
+  label_context: "コンテキスト"
+  context_placeholder: "空欄: どこでも"
+  replaces: "%{command} を置き換えます（キーとコンテキストが同じ）。"
+  also_bound: "%{command} にも割り当てられています（%{context}）。"
+  conflict: "このキーは別のコマンドにも割り当てられています"
+  no_keys: "先にキーを押してください。"
+  bad_context: "コンテキストを読めません: %{reason}"
+  unreadable: "keymap.json を読めないため、ここでの編集は止めています: %{reason}"
+  saved: "keymap.json に保存しました。"
+  no_match: "一致するコマンドはありません。"

@@ -116,7 +116,9 @@ The bundle identifier is `me.handlena.periscope` (it was `net.handlename.perisco
 
 ### Changing the shortcuts
 
-Put a `keymap.json` next to `settings.json` (in `~/.config/periscope`, or `$XDG_CONFIG_HOME/periscope`). It is a list of sections in the same shape as Zed's keymap. Each section has an optional `context` and a `bindings` object that maps keystrokes to command IDs:
+Settings › Keyboard shortcuts lists every command with its keys, context and source, after Zed's keymap editor. Type to filter by command, ID or context, or press the keyboard button and then the keys to find what they run. Double-click a row (or use its pencil) and press the new keys to record them; two strokes pressed in quick succession make a sequence, and Esc stops recording. The panel warns when the keys already run another command. The other row buttons add another binding, remove one, or put a command back to its defaults. Rows whose keys also run another command are flagged and can be listed alone with the Conflicts filter. Changes are written to `keymap.json` and take effect at once; "Open keymap.json" opens the file in the editor from Settings. Saving from the page rewrites the file with one section per context; if the file cannot be read, the page shows why and leaves it alone until it is fixed.
+
+The page writes the same file you can edit by hand: put a `keymap.json` next to `settings.json` (in `~/.config/periscope`, or `$XDG_CONFIG_HOME/periscope`). It is a list of sections in the same shape as Zed's keymap. Each section has an optional `context` and a `bindings` object that maps keystrokes to command IDs:
 
 ```json
 [
@@ -125,7 +127,7 @@ Put a `keymap.json` next to `settings.json` (in `~/.config/periscope`, or `$XDG_
 ]
 ```
 
-An entry replaces the default with the same keystroke and context; `null` removes the default. Modifiers are `cmd`, `ctrl`, `alt`, `shift` and `fn`, joined with `-`; a space separates the keystrokes of a sequence. Entries that cannot be used (an unknown command, an unreadable keystroke or context) are skipped and listed at the top of the PR list. The file is read at start-up.
+An entry replaces the default with the same keystroke and context; `null` removes the default. Modifiers are `cmd`, `ctrl`, `alt`, `shift` and `fn`, joined with `-`; a space separates the keystrokes of a sequence. Entries that cannot be used (an unknown command, an unreadable keystroke or context) are skipped and listed at the top of the PR list. The file is read at start-up and whenever Settings saves it.
 
 | Command ID | Command | Default | Context |
 |---|---|---|---|

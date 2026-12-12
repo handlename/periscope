@@ -5,6 +5,7 @@ pub mod details;
 pub mod diagram;
 pub mod diff_view;
 pub mod find;
+pub mod keybindings;
 pub mod kit;
 pub mod mermaid;
 pub mod note_pane;

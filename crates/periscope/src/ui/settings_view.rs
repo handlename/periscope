@@ -22,6 +22,7 @@ use crate::app_state::AppState;
 use crate::keychain;
 use crate::theme::{Palette, c, palette};
 use crate::theme::{radius, text};
+use crate::ui::keybindings::KeybindingsView;
 use crate::ui::kit;
 
 struct RepoRow {
@@ -55,6 +56,7 @@ pub struct SettingsView {
     message: Option<(bool, String)>,
     category: Category,
     search: Entity<InputState>,
+    keybindings: Entity<KeybindingsView>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -136,6 +138,7 @@ impl SettingsView {
         });
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder(t!("settings.search_placeholder")));
+        let keybindings = cx.new(|cx| KeybindingsView::new(state.clone(), window, cx));
         let mut subscriptions = vec![round];
         subscriptions.push(cx.subscribe_in(&search, window, |_, _, event, _, cx| {
             if let InputEvent::Change = event {
@@ -193,6 +196,7 @@ impl SettingsView {
             message: None,
             category: Category::General,
             search,
+            keybindings,
             _subscriptions: subscriptions,
         };
         for r in &settings.repos {
@@ -401,16 +405,18 @@ pub enum Category {
     Reviews,
     Claude,
     Repositories,
+    Keybindings,
     Tools,
 }
 
 impl Category {
-    pub const ALL: [Category; 6] = [
+    pub const ALL: [Category; 7] = [
         Category::General,
         Category::GitHub,
         Category::Reviews,
         Category::Claude,
         Category::Repositories,
+        Category::Keybindings,
         Category::Tools,
     ];
 
@@ -421,6 +427,7 @@ impl Category {
             Category::Reviews => "reviews",
             Category::Claude => "claude",
             Category::Repositories => "repositories",
+            Category::Keybindings => "keys",
             Category::Tools => "tools",
         }
     }
@@ -432,6 +439,7 @@ impl Category {
             Category::Reviews => t!("settings.cat_reviews"),
             Category::Claude => t!("settings.cat_claude"),
             Category::Repositories => t!("settings.repos"),
+            Category::Keybindings => t!("settings.cat_keys"),
             Category::Tools => t!("settings.tools"),
         }
         .to_string()
@@ -873,6 +881,22 @@ impl Render for SettingsView {
                             ),
                     ),
             ),
+            entry(
+                Keybindings,
+                t!("settings.cat_keys"),
+                Some(t!("settings.keys_hint").to_string()),
+                div().debug_selector(|| "settings-keys-open".into()).child(
+                    Button::new("settings-keys-open")
+                        .small()
+                        .outline()
+                        .label(t!("settings.keys_open").to_string())
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.category = Category::Keybindings;
+                            this.search.update(cx, |s, cx| s.set_value("", window, cx));
+                            cx.notify();
+                        })),
+                ),
+            ),
             stacked(
                 Tools,
                 t!("settings.tools"),
@@ -924,7 +948,11 @@ impl Render for SettingsView {
                     .mb_2()
                     .child(self.category.label()),
             );
-            content = content.children(shown.into_iter().map(|e| row(e, p)));
+            if self.category == Category::Keybindings {
+                content = content.child(self.keybindings.clone());
+            } else {
+                content = content.children(shown.into_iter().map(|e| row(e, p)));
+            }
         }
         let nav = v_flex()
             .flex_none()
@@ -1001,6 +1029,10 @@ impl Render for SettingsView {
 
 #[cfg(test)]
 impl SettingsView {
+    pub fn keybindings_for_test(&self) -> Entity<KeybindingsView> {
+        self.keybindings.clone()
+    }
+
     pub fn search_for_test(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.search
             .update(cx, |s, cx| s.set_value(query.to_string(), window, cx));
