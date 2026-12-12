@@ -3604,3 +3604,27 @@ fn the_focus_question_command_opens_the_pane_and_focuses_the_input(cx: &mut Test
             .any(|b| b.keys == "cmd-?" && b.command() == "periscope.conversation.focusInput")
     );
 }
+
+#[gpui::test]
+fn the_settings_keys_close_settings_as_soon_as_it_opens(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    assert!(
+        crate::keymap::merge(None)
+            .0
+            .iter()
+            .any(|b| b.keys == "cmd-,"
+                && b.context.as_deref() == Some("Settings")
+                && b.command() == "periscope.settings.close")
+    );
+    for keys in ["escape", "cmd-,"] {
+        cx.update(|window, cx| root.update(cx, |r, cx| r.open_settings(window, cx)));
+        cx.run_until_parked();
+        assert!(bounds(cx, "settings-floating".into()).is_some());
+        cx.simulate_keystrokes(keys);
+        cx.run_until_parked();
+        assert!(
+            bounds(cx, "settings-floating".into()).is_none(),
+            "{keys} closes Settings"
+        );
+    }
+}
