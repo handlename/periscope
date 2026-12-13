@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="sky-dark" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#090b16"/>
+      <stop offset="0.58" stop-color="#12162b"/>
+      <stop offset="1" stop-color="#0b0d1b"/>
+    </linearGradient>
+    <linearGradient id="wave-stroke-dark" x1="0" y1="0.5" x2="1" y2="0.5">
+      <stop offset="0" stop-color="#22b5c8"/>
+      <stop offset="0.5" stop-color="#28bfd2"/>
+      <stop offset="1" stop-color="#20aac0"/>
+    </linearGradient>
+    <linearGradient id="brass-body-dark" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#f7da78"/>
+      <stop offset="0.52" stop-color="#e4b752"/>
+      <stop offset="1" stop-color="#c99435"/>
+    </linearGradient>
+    <linearGradient id="brass-collar-dark" x1="0.25" y1="0" x2="0.75" y2="1">
+      <stop offset="0" stop-color="#fae082"/>
+      <stop offset="0.55" stop-color="#e5b852"/>
+      <stop offset="1" stop-color="#cc9738"/>
+    </linearGradient>
+    <linearGradient id="lens-cyan-dark" x1="0.8" y1="0.1" x2="0.2" y2="0.9">
+      <stop offset="0" stop-color="#58f5ff"/>
+      <stop offset="0.55" stop-color="#1fd5ea"/>
+      <stop offset="1" stop-color="#0ea8c8"/>
+    </linearGradient>
+    <linearGradient id="star-fill-dark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#dff9ff"/>
+    </linearGradient>
+  </defs>
+
+  <g id="background">
+    <rect width="1024" height="1024" fill="url(#sky-dark)"/>
+  </g>
+
+  <g id="waves" fill="none" stroke="url(#wave-stroke-dark)" stroke-width="34" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M -24 624 C 86 624 184 662 276 724"/>
+    <path d="M -24 836 C 92 750 194 726 296 728 C 430 730 546 832 716 832 C 846 832 948 796 1048 734"/>
+  </g>
+
+  <g id="periscope">
+    <path
+      d="M 332 684
+         L 332 448
+         C 332 318 440 214 570 214
+         A 160 180 0 0 0 568 444
+         C 548 446 544 458 544 478
+         L 544 740
+         C 472 714 402 696 332 684 Z"
+      fill="url(#brass-body-dark)"/>
+    <path
+      fill-rule="evenodd"
+      d="M 690 174
+         A 134 156 0 1 0 690 486
+         A 134 156 0 1 0 690 174 Z
+         M 704 208
+         A 94 122 0 1 1 704 452
+         A 94 122 0 1 1 704 208 Z"
+      fill="url(#brass-collar-dark)"/>
+    <ellipse cx="710" cy="330" rx="68" ry="98" fill="url(#lens-cyan-dark)"/>
+  </g>
+
+  <g id="stars" fill="url(#star-fill-dark)">
+    <path d="M 204 158 C 204 208 228 232 278 232 C 228 232 204 256 204 306 C 204 256 180 232 130 232 C 180 232 204 208 204 158 Z"/>
+    <path d="M 290 124 C 290 149 303 162 328 162 C 303 162 290 175 290 200 C 290 175 277 162 252 162 C 277 162 290 149 290 124 Z"/>
+  </g>
+</svg>

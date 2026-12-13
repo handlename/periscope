@@ -1,11 +1,7 @@
 # App icon
 
-`periscope.svg` is the source of the app icon, drawn for this project. `periscope-1024.png` is rendered from it, because the release runner has no SVG renderer:
+`periscope.icon` is the Icon Composer bundle (layered SVGs plus default/dark appearance settings). `packaging/bundle.sh` compiles it with `actool` into `Assets.car` (for macOS 26 Liquid Glass) and a fallback `periscope.icns` (for macOS 14–15).
 
-```sh
-rsvg-convert -w 1024 -h 1024 packaging/icon/periscope.svg -o packaging/icon/periscope-1024.png
-```
+`periscope.svg` and `periscope-dark.svg` are the standalone full-bleed vector sources, with `periscope-1024.png` and `periscope-dark-1024.png` rendered from them (`layers/` holds the individual layer SVGs).
 
-`packaging/bundle.sh` scales the PNG into an iconset with `sips` and turns it into `periscope.icns` with `iconutil`.
-
-The binary also embeds `periscope-1024.png` and sets it as the Dock icon at launch (`crates/periscope/src/dock_icon.rs`). Without that, the Dock can keep showing an icon it cached for the bundle identifier before the bundle had one, and `cargo run` builds, which have no bundle, show a generic icon.
+For unbundled `cargo run` builds, the binary embeds `periscope-1024.png` and sets it as the Dock icon at launch (`crates/periscope/src/dock_icon.rs`); bundled `.app` builds use `Assets.car` / `periscope.icns` directly.
