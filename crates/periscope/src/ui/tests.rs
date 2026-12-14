@@ -27,7 +27,7 @@ use crate::ui::pr_pane::PrTab;
 use crate::ui::question::{LogOwner, QuestionStatus, question_status};
 use crate::ui::root::{
     ApproveReview, GroupByCreatedNewest, GroupByCreatedOldest, GroupByRepository, RefreshList,
-    RefreshPr, RequestChanges, RootView, ShowComments, ShowDiff, ToggleReviewForm,
+    RefreshPr, RequestChanges, RootView, ShowComments, ShowDiff, ToggleChecks, ToggleReviewForm,
 };
 
 const NOTE: &str = include_str!(concat!(
@@ -1082,6 +1082,54 @@ fn comments_tab_shows_resolved_and_replies(cx: &mut TestAppContext) {
     issue_reply.assert();
     reaction.assert();
     assert!(cx.update(|_, cx| state.read(cx).thread_errors.is_empty()));
+}
+
+#[gpui::test]
+fn the_ci_bar_unfolds_the_workflows_and_their_jobs(cx: &mut TestAppContext) {
+    use periscope_core::checks::{Check, CheckState};
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    assert!(
+        bounds(cx, "ci-summary".into()).is_none(),
+        "no checks, no line"
+    );
+
+    let job = |name: &str, state| Check {
+        name: name.into(),
+        state,
+        url: Some(format!("https://example.com/{name}")),
+        workflow: Some("CI".into()),
+        workflow_url: Some("https://example.com/run".into()),
+    };
+    cx.update(|_, cx| {
+        state.update(cx, |s, cx| {
+            s.checks.insert(
+                key(1),
+                vec![
+                    job("build", CheckState::Passed),
+                    job("test", CheckState::Failed),
+                ],
+            );
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    assert!(bounds(cx, "ci-bar".into()).is_some());
+    assert!(bounds(cx, "ci-checks".into()).is_none(), "folded at first");
+
+    let summary = bounds(cx, "ci-summary".into()).expect("the CI line");
+    cx.simulate_click(summary.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(bounds(cx, "ci-checks".into()).is_some());
+
+    cx.dispatch_action(ToggleChecks);
+    cx.run_until_parked();
+    assert!(
+        bounds(cx, "ci-checks".into()).is_none(),
+        "the command folds it"
+    );
 }
 
 #[gpui::test]
