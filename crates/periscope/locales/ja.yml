@@ -182,7 +182,7 @@ settings:
   knowledge_updating: プロファイルを更新中…
   knowledge_failed: "前回のプロファイル更新に失敗しました: %{reason}"
   external_commands: Bash などのコマンド実行をエージェントに許可する
-  external_commands_hint: "オフ: エージェントはワークツリーを読むだけです (Read, Grep, Glob)。オン: Bash も使えるようになり、どのコマンドを実行できるかは Claude Code 側の設定 (~/.claude/settings.json の permissions とサンドボックス) が決めます。periscope はワークツリーが変更されていないかの確認をしなくなります。PR 内の Claude Code 設定・hooks・MCP サーバー・CLAUDE.md は引き続き読み込みません。PR の内容がエージェントを誘導しうるため、信頼できるコマンドだけを許可してください。"
+  external_commands_hint: "オフ: エージェントはワークツリーを読むだけです (Read, Grep, Glob)。オン: Bash も使えるようになり、どのコマンドを実行できるかは Claude Code 側の設定 (~/.claude/settings.json の permissions のルール、defaultMode、サンドボックス) が決めます。defaultMode が \"auto\" の場合、ルールにないコマンドも Claude Code の分類器が許可すれば実行されます。periscope はワークツリーが変更されていないかの確認をしなくなります。PR 内の Claude Code 設定・hooks・MCP サーバー・CLAUDE.md は引き続き読み込みません。PR の内容がエージェントを誘導しうるため、信頼できるコマンドだけを許可してください。"
   hide_whitespace: 空白の変更を隠す
   usage_limit: 自動レビューを止める利用率
   five_hour: 5 時間枠

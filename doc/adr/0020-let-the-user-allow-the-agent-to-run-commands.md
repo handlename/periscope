@@ -37,6 +37,15 @@ claude -p --safe-mode --setting-sources user --strict-mcp-config
 
 ## Consequences
 
+- A user whose `defaultMode` is `auto` gets auto mode: commands no rule allows can still run when Claude Code's classifier allows them. The Settings hint says so.
 - With the setting on, what the agent can do is what the user's Claude Code settings allow. A diff can carry instructions that steer the agent, so the Settings hint tells the user to allow only commands they trust.
 - File tools are no longer confined to the worktree by `--restricted`; the user's permission rules govern reads outside it.
 - Flag behavior can change with Claude Code releases, as ADR 7 notes.
+
+## Results (2026-12-14, Claude Code 2.1.347)
+
+A canary directory had a `CLAUDE.md` with a codeword, `.claude/settings.json` with Bash allow rules, `defaultMode: bypassPermissions` and a SessionStart hook that touches a file, and a `.mcp.json` server that touches a file. Run with the flags above on the user's Mac (haiku):
+
+- The agent did not know the codeword, and neither the hook nor the MCP server ran.
+- The init event listed Bash, Glob, Grep, and Read, and the permission mode was the user's own `auto`, not the PR's `bypassPermissions`.
+- `echo` and `touch` both ran, allowed by auto mode, with or without an extra allow rule.
