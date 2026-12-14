@@ -278,6 +278,7 @@ reviewer:
   commented: Commented
   changes_requested: Changes requested
   approved: Approved
+  dismissed: Dismissed
 ci:
   passed: CI passed
   failed: CI failed

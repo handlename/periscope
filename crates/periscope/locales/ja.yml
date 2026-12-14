@@ -278,6 +278,7 @@ reviewer:
   commented: コメント済み
   changes_requested: 変更を要求
   approved: 承認済み
+  dismissed: 却下済み
 ci:
   passed: CI 成功
   failed: CI 失敗

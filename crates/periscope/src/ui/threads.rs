@@ -18,7 +18,9 @@ use periscope_core::thread::CommentThread;
 use rust_i18n::t;
 
 use crate::app_state::{AppState, ReplyTarget, ThreadsBody};
-use crate::github::{Reaction, ReactionGroup, ReactionTarget, Reactions};
+use crate::github::{
+    IssueComment, PrReview, Reaction, ReactionGroup, ReactionTarget, Reactions, ReviewVerdict,
+};
 use crate::icons::IconName;
 use crate::theme::{Palette, c, palette};
 use crate::theme::{alpha, radius, text};
@@ -193,6 +195,33 @@ fn comment_view(
     folding: &Folding,
     p: &'static Palette,
 ) -> impl IntoElement {
+    said_view(
+        format!("comment-{id}"),
+        None,
+        author,
+        created_at,
+        body,
+        original,
+        reactions,
+        folding,
+        p,
+    )
+}
+
+/// What someone said: who, when, an optional `tag` after the time (a
+/// review's verdict), and the body rendered as the element `body_id`.
+#[allow(clippy::too_many_arguments)]
+fn said_view(
+    body_id: String,
+    tag: Option<AnyElement>,
+    author: &str,
+    created_at: &str,
+    body: &str,
+    original: &[DiffLine],
+    reactions: AnyElement,
+    folding: &Folding,
+    p: &'static Palette,
+) -> impl IntoElement {
     v_flex()
         .gap_1()
         .child(
@@ -210,10 +239,11 @@ fn comment_view(
                     div()
                         .text_color(c(p.muted))
                         .child(crate::ui::pr_list::github_time(created_at)),
-                ),
+                )
+                .children(tag),
         )
         .child(body_view(
-            &format!("comment-{id}"),
+            &body_id,
             body,
             original,
             folding,
@@ -478,13 +508,14 @@ impl Render for ThreadsView {
         let error = state.thread_errors.get(&key).cloned();
         let body = state.threads.get(&key).cloned();
         let has_pat = state.has_pat;
-        let (review, resolved, issue, reactions) = match body {
+        let (review, resolved, issue, reviews, reactions) = match body {
             Some(ThreadsBody::Loaded {
                 review,
                 resolved,
                 issue,
+                reviews,
                 reactions,
-            }) => (review, resolved, issue, reactions),
+            }) => (review, resolved, issue, reviews, reactions),
             Some(ThreadsBody::Failed(reason)) => {
                 return root.child(
                     div()
@@ -596,7 +627,8 @@ impl Render for ThreadsView {
             items.push(card.into_any_element());
         }
         items.push(section(t!("threads.conversation").to_string(), p).into_any_element());
-        if issue.is_empty() {
+        let said = conversation(&issue, &reviews);
+        if said.is_empty() {
             items.push(
                 div()
                     .text_color(c(p.muted))
@@ -604,39 +636,108 @@ impl Render for ThreadsView {
                     .into_any_element(),
             );
         }
-        for comment in issue {
-            let id = comment.id;
-            items.push(
-                v_flex()
-                    .id(SharedString::from(format!("issue-{id}")))
-                    .gap_2()
-                    .p_3()
-                    .rounded(radius::MD)
-                    .border_1()
-                    .border_color(c(p.line))
-                    .bg(c(p.surface))
-                    .child(comment_view(
-                        id,
-                        &comment.author,
-                        &comment.created_at,
-                        &comment.body,
-                        &[],
-                        reaction_row(
-                            &key,
-                            ReactionTarget::IssueComment(id),
-                            &reactions,
-                            &state_entity,
-                            p,
-                        ),
-                        &folding,
-                        p,
-                    ))
-                    .child(self.reply_box(ReplyTarget::Issue(comment.clone()), cx))
-                    .into_any_element(),
-            );
+        let card = |selector: String| {
+            v_flex()
+                .id(SharedString::from(selector.clone()))
+                .debug_selector(move || selector)
+                .gap_2()
+                .p_3()
+                .rounded(radius::MD)
+                .border_1()
+                .border_color(c(p.line))
+                .bg(c(p.surface))
+        };
+        for entry in said {
+            match entry {
+                Said::Comment(comment) => {
+                    let id = comment.id;
+                    items.push(
+                        card(format!("issue-{id}"))
+                            .child(comment_view(
+                                id,
+                                &comment.author,
+                                &comment.created_at,
+                                &comment.body,
+                                &[],
+                                reaction_row(
+                                    &key,
+                                    ReactionTarget::IssueComment(id),
+                                    &reactions,
+                                    &state_entity,
+                                    p,
+                                ),
+                                &folding,
+                                p,
+                            ))
+                            .child(self.reply_box(ReplyTarget::Issue(comment.clone()), cx))
+                            .into_any_element(),
+                    );
+                }
+                Said::Review(review) => {
+                    let id = review.id;
+                    items.push(
+                        card(format!("review-{id}"))
+                            .child(said_view(
+                                format!("review-body-{id}"),
+                                Some(verdict_badge(review.verdict, p).into_any_element()),
+                                &review.author,
+                                &review.submitted_at,
+                                &review.body,
+                                &[],
+                                div().into_any_element(),
+                                &folding,
+                                p,
+                            ))
+                            .into_any_element(),
+                    );
+                }
+            }
         }
         root.children(items)
     }
+}
+
+/// One entry of the conversation: a comment, or a submitted review.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Said<'a> {
+    Comment(&'a IssueComment),
+    Review(&'a PrReview),
+}
+
+impl Said<'_> {
+    fn at(&self) -> &str {
+        match self {
+            Said::Comment(c) => &c.created_at,
+            Said::Review(r) => &r.submitted_at,
+        }
+    }
+}
+
+/// The comments and reviews in the order they were written, as GitHub's
+/// conversation lists them. GitHub's timestamps sort as text.
+fn conversation<'a>(issue: &'a [IssueComment], reviews: &'a [PrReview]) -> Vec<Said<'a>> {
+    let mut said: Vec<Said> = issue
+        .iter()
+        .map(Said::Comment)
+        .chain(reviews.iter().map(Said::Review))
+        .collect();
+    said.sort_by(|a, b| a.at().cmp(b.at()));
+    said
+}
+
+/// A review's verdict as a badge: approved in the ok color, changes
+/// requested in the must color, the rest neutral.
+fn verdict_badge(verdict: ReviewVerdict, p: &Palette) -> gpui::Div {
+    let (tone, label) = match verdict {
+        ReviewVerdict::Approved => (Tone::Ok, t!("reviewer.approved")),
+        ReviewVerdict::ChangesRequested => (
+            Tone::Severity(periscope_core::note::Severity::Must),
+            t!("reviewer.changes_requested"),
+        ),
+        ReviewVerdict::Commented => (Tone::Neutral, t!("reviewer.commented")),
+        ReviewVerdict::Dismissed => (Tone::Neutral, t!("reviewer.dismissed")),
+    };
+    kit::badge(p, tone, label.to_string())
 }
 
 /// Where a thread sits: `path:line`, or `path:start-end` for a range.
@@ -723,6 +824,36 @@ mod tests {
             .map(|(t, r)| (t.root.id, *r))
             .collect();
         assert_eq!(order, [(2, false), (3, false), (1, true)]);
+    }
+
+    #[test]
+    fn the_conversation_lists_comments_and_reviews_by_time() {
+        let comment = |id, at: &str| IssueComment {
+            id,
+            author: "dev".into(),
+            body: String::new(),
+            created_at: at.into(),
+        };
+        let review = |id, at: &str| PrReview {
+            id,
+            author: "lead".into(),
+            verdict: ReviewVerdict::Approved,
+            body: String::new(),
+            submitted_at: at.into(),
+        };
+        let issue = [
+            comment(1, "2026-12-08T01:00:00Z"),
+            comment(2, "2026-12-08T03:00:00Z"),
+        ];
+        let reviews = [review(9, "2026-12-08T02:00:00Z")];
+        let order: Vec<_> = conversation(&issue, &reviews)
+            .iter()
+            .map(|s| match s {
+                Said::Comment(c) => c.id,
+                Said::Review(r) => r.id,
+            })
+            .collect();
+        assert_eq!(order, [1, 9, 2]);
     }
 
     #[test]

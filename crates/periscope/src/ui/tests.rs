@@ -894,6 +894,22 @@ fn thread_mocks(server: &mut mockito::Server) -> Vec<mockito::Mock> {
                     .to_string(),
             )
             .create(),
+        server
+            .mock("GET", "/repos/acme/app/pulls/1/reviews")
+            .match_query(mockito::Matcher::Any)
+            .with_body(
+                serde_json::json!([
+                    { "id": 51, "user": { "login": "lead" }, "state": "CHANGES_REQUESTED",
+                      "body": "Needs a test.", "submitted_at": "2026-12-08T00:30:00Z" },
+                    // Only carries line comments: left to the threads.
+                    { "id": 52, "user": { "login": "dev" }, "state": "COMMENTED",
+                      "body": "", "submitted_at": "2026-12-08T00:40:00Z" },
+                    { "id": 53, "user": { "login": "lead" }, "state": "APPROVED",
+                      "body": "", "submitted_at": "2026-12-08T02:00:00Z" }
+                ])
+                .to_string(),
+            )
+            .create(),
     ]
 }
 
@@ -946,6 +962,16 @@ fn comments_tab_shows_resolved_and_replies(cx: &mut TestAppContext) {
     let open = bounds(cx, "thread-12".into()).unwrap();
     let done = bounds(cx, "thread-11-resolved".into()).unwrap();
     assert!(open.top() < done.top(), "unresolved threads come first");
+
+    // Reviews with a verdict sit in the conversation in the order written.
+    let changes = bounds(cx, "review-51".into()).expect("a change request");
+    let comment = bounds(cx, "issue-21".into()).expect("a comment");
+    let approval = bounds(cx, "review-53".into()).expect("an approval");
+    assert!(
+        bounds(cx, "review-52".into()).is_none(),
+        "only line comments"
+    );
+    assert!(changes.top() < comment.top() && comment.top() < approval.top());
 
     let threads = cx.update(|_, cx| root.read(cx).pr_pane.read(cx).threads.clone());
     let send = |cx: &mut VisualTestContext, target: ReplyTarget, text: &'static str| {
@@ -2340,6 +2366,8 @@ fn reactions_show_who_reacted_and_toggle(cx: &mut TestAppContext) {
         .expect(1)
         .create();
     let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    // Tall enough that the conversation, under the reviews, is in view.
+    cx.simulate_resize(size(px(1400.), px(1400.)));
     let state = cx.update(|_, cx| root.read(cx).state.clone());
     cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
     cx.dispatch_action(ShowComments);
@@ -2579,6 +2607,11 @@ fn review_threads_show_under_their_lines_in_the_diff(cx: &mut TestAppContext) {
         .match_query(mockito::Matcher::Any)
         .with_body("[]")
         .create();
+    let _reviews = server
+        .mock("GET", "/repos/acme/app/pulls/1/reviews")
+        .match_query(mockito::Matcher::Any)
+        .with_body("[]")
+        .create();
     let (root, cx) = setup_with(cx, state_with_github(server.url()));
     // Tall enough that the last thread is in view under the pane labels.
     cx.simulate_resize(size(px(1400.), px(1000.)));
@@ -2643,6 +2676,11 @@ fn a_thread_in_the_comments_tab_jumps_to_its_lines(cx: &mut TestAppContext) {
         .create();
     let _issue = server
         .mock("GET", "/repos/acme/app/issues/1/comments")
+        .match_query(mockito::Matcher::Any)
+        .with_body("[]")
+        .create();
+    let _reviews = server
+        .mock("GET", "/repos/acme/app/pulls/1/reviews")
         .match_query(mockito::Matcher::Any)
         .with_body("[]")
         .create();

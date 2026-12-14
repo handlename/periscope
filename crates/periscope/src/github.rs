@@ -118,6 +118,39 @@ pub struct IssueComment {
     pub created_at: String,
 }
 
+/// What a submitted review said of the PR.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReviewVerdict {
+    Approved,
+    ChangesRequested,
+    Commented,
+    /// An approval or change request that was dismissed later.
+    Dismissed,
+}
+
+impl ReviewVerdict {
+    /// GitHub's review `state`; a pending review is not submitted yet.
+    fn from_state(state: &str) -> Option<Self> {
+        match state {
+            "APPROVED" => Some(Self::Approved),
+            "CHANGES_REQUESTED" => Some(Self::ChangesRequested),
+            "COMMENTED" => Some(Self::Commented),
+            "DISMISSED" => Some(Self::Dismissed),
+            _ => None,
+        }
+    }
+}
+
+/// A submitted review, as the conversation shows it: its verdict and summary.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrReview {
+    pub id: u64,
+    pub author: String,
+    pub verdict: ReviewVerdict,
+    pub body: String,
+    pub submitted_at: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum Reaction {
     #[serde(rename = "+1")]
@@ -567,6 +600,32 @@ impl GitHubClient {
                     author: str_of(&c["user"]["login"]),
                     body: str_of(&c["body"]),
                     created_at: str_of(&c["created_at"]),
+                })
+            })
+            .collect())
+    }
+
+    /// The PR's submitted reviews, oldest first. A review that only carries
+    /// line comments (commented, with no summary) is left out: its comments
+    /// show as review threads.
+    pub fn pr_reviews(&self, key: &PrKey) -> Result<Vec<PrReview>, GitHubError> {
+        let url = self.repo_url(key, &format!("pulls/{}/reviews", key.number));
+        Ok(self
+            .get_pages(&url, usize::MAX)?
+            .iter()
+            .filter_map(|r| {
+                let verdict = ReviewVerdict::from_state(r["state"].as_str()?)?;
+                let body = str_of(&r["body"]);
+                if verdict == ReviewVerdict::Commented && body.trim().is_empty() {
+                    return None;
+                }
+                crate::images::remember(r["body_html"].as_str().unwrap_or_default());
+                Some(PrReview {
+                    id: r["id"].as_u64()?,
+                    author: r["user"]["login"].as_str().unwrap_or("ghost").to_string(),
+                    verdict,
+                    body,
+                    submitted_at: str_of(&r["submitted_at"]),
                 })
             })
             .collect())
