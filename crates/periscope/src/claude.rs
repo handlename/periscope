@@ -88,7 +88,7 @@ fn parse_or_exit<T>(
 impl AgentRunner for ClaudeCodeRunner {
     fn review(&self, req: &ReviewRequest) -> Result<ReviewOutcome, AgentError> {
         let out = self.run(
-            &claude_review_args(&req.schema, req.model.as_deref()),
+            &claude_review_args(&req.schema, req.model.as_deref(), req.external_commands),
             Some(&req.cwd),
             req.prompt.clone().into_bytes(),
             req.timeout,
@@ -99,7 +99,7 @@ impl AgentRunner for ClaudeCodeRunner {
 
     fn ask(&self, req: &AskRequest) -> Result<Answer, AgentError> {
         let out = self.run(
-            &claude_ask_args(&req.session_id, req.model.as_deref()),
+            &claude_ask_args(&req.session_id, req.model.as_deref(), req.external_commands),
             Some(&req.cwd),
             req.question.clone().into_bytes(),
             req.timeout,
@@ -171,6 +171,7 @@ mod tests {
                 model: None,
                 timeout: Duration::from_secs(10),
                 log: Some(dir.path().join("logs/review.log")),
+                external_commands: false,
             })
             .unwrap();
         assert_eq!(outcome.session_id, "s9");
@@ -200,6 +201,7 @@ mod tests {
                 model: Some("sonnet".into()),
                 timeout: Duration::from_secs(10),
                 log: None,
+                external_commands: false,
             })
             .unwrap();
         assert_eq!(answer.markdown, "Because.");
@@ -218,6 +220,7 @@ mod tests {
             model: None,
             timeout: Duration::from_secs(10),
             log: None,
+            external_commands: false,
         };
         let runner = ClaudeCodeRunner::new(Some(stub(dir.path(), "not json", 0)), "/usr/bin:/bin");
         assert!(matches!(
@@ -243,6 +246,7 @@ mod tests {
             model: None,
             timeout: Duration::from_secs(1),
             log: None,
+            external_commands: false,
         };
         assert!(matches!(runner.ask(&req), Err(AgentError::NotFound(_))));
         assert_eq!(runner.version(), None);

@@ -6,6 +6,8 @@ Date: 2026-12-07
 
 Accepted
 
+Amended by [20. Let the user allow the agent to run commands](0020-let-the-user-allow-the-agent-to-run-commands.md)
+
 ## Context
 
 The spec allows Read, Grep, Glob, and read-only Bash such as `git log`, `git diff`, and `git show`. Those git commands can still write files (`--output=<file>`, `-o`, aliases, `-c core.pager=...`), so a deny list would have to enumerate every write path, and one gap breaks AC-8.
