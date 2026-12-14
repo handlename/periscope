@@ -88,7 +88,10 @@ menu:
   prev_step: 図解の前のステップ
   next_step: 図解の次のステップ
   pr: PR
-  open_review: レビューを送信…
+  open_review: レビューフォームを表示/隠す
+  review_comment: コメントとしてレビューを送信
+  review_approve: 承認
+  review_request_changes: 変更を依頼
   open_github: GitHub で開く
   window: ウインドウ
   minimize: しまう
@@ -244,6 +247,7 @@ question:
   since: "head %{head} のレビュー以降"
 review:
   open: "レビューを送信 (%{n})"
+  toggle_tip: レビューフォームを表示/隠す
   title: レビューを送信
   drafts: "下書き %{n} 件"
   outdated: "下書き %{n} 件は古い head で書かれました。新しい head があり、下書きはその head に対して送信されます。"
@@ -251,7 +255,6 @@ review:
   comment: コメント
   approve: 承認
   request_changes: 変更を依頼
-  close: 閉じる
   sending: 送信中…
   failed: 送信に失敗しました。下書きは残っています
   sent: レビューを送信しました。
@@ -322,7 +325,11 @@ cmd:
   open_editor: "PR: worktree をエディタで開く"
   open_line: "差分: 行をエディタで開く"
   open_github: "PR: GitHub で開く"
-  open_review: "PR: レビューを送信…"
+  open_review: "レビュー: レビューフォームを表示/隠す"
+  review_comment: "レビュー: コメントとして送信"
+  review_approve: "レビュー: 承認"
+  review_request_changes: "レビュー: 変更を依頼"
+  discard_draft: "下書き: 書きかけのコメントを破棄"
   description: "PR ペイン: 説明を表示"
   diff: "PR ペイン: 差分を表示"
   comments: "PR ペイン: コメントを表示"

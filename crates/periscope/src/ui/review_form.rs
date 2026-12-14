@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use gpui::{
-    AppContext, Context, DismissEvent, Entity, EventEmitter, FontWeight, InteractiveElement,
-    IntoElement, ParentElement, Render, SharedString, Styled, Window, div,
+    AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    Render, SharedString, Styled, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Textarea, TextareaState};
@@ -28,8 +28,6 @@ pub struct ReviewForm {
     /// The `<details>` sections in the drafts whose folding was flipped.
     details: details::Toggled,
 }
-
-impl EventEmitter<DismissEvent> for ReviewForm {}
 
 impl ReviewForm {
     pub fn new(
@@ -236,15 +234,7 @@ impl Render for ReviewForm {
                         "review-request-changes",
                         t!("review.request_changes").to_string(),
                         ReviewEvent::RequestChanges,
-                    ))
-                    .child(div().flex_1())
-                    .child(
-                        Button::new("review-close")
-                            .ghost()
-                            .small()
-                            .label(t!("review.close").to_string())
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(DismissEvent))),
-                    ),
+                    )),
             )
     }
 }

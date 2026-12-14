@@ -45,12 +45,16 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.list.refresh` | Refresh the PR list | `shift-cmd-r` |  |
 | `periscope.pr.refresh` | Fetch the open PR again | `alt-cmd-r` |  |
 | `periscope.review.start` | Review the selected PR | `cmd-r` |  |
-| `periscope.review.openForm` | Open the review form |  |  |
+| `periscope.review.toggleForm` | Show or hide the review form of the selected PR |  |  |
+| `periscope.review.comment` | Submit the review as a comment, with the summary in the review form |  |  |
+| `periscope.review.approve` | Approve the PR, with the summary in the review form |  |  |
+| `periscope.review.requestChanges` | Request changes, with the summary in the review form |  |  |
 | `periscope.pr.openInEditor` | Open the worktree in the editor | `cmd-o` |  |
 | `periscope.pane.find` | Find in the pane last clicked | `cmd-f` |  |
 | `periscope.draft.togglePreview` | Switch the draft comment between writing and preview | `shift-cmd-p` |  |
 | `periscope.draft.addReviewComment` | Add the comment being written to the review | `cmd-enter` | `DraftEditor` |
 | `periscope.draft.addSingleComment` | Post the comment being written now, on its own | `shift-cmd-enter` | `DraftEditor` |
+| `periscope.draft.discard` | Close the comment being written, dropping its text |  |  |
 | `periscope.conversation.addSelection` | Quote the selection in the pane last clicked into the question to the agent | `cmd->` |  |
 | `periscope.conversation.focusInput` | Move the keyboard to the question to the agent, opening the agent conversations pane | `cmd-?` |  |
 | `periscope.conversation.quoteReviewPoint` | Quote the focused (or last clicked) review point in the note, or the first shown, into the question to the agent | `?` | `Panes && !Input && !Settings` |
@@ -88,7 +92,7 @@ The action names used before command IDs still work in keymap.json but are depre
 | `periscope::SelectNextPr` | `periscope.list.selectNext` |
 | `periscope::RefreshList` | `periscope.list.refresh` |
 | `periscope::Rereview` | `periscope.review.start` |
-| `periscope::OpenReviewForm` | `periscope.review.openForm` |
+| `periscope::ToggleReviewForm` | `periscope.review.toggleForm` |
 | `periscope::OpenInEditor` | `periscope.pr.openInEditor` |
 | `periscope::OpenOnGitHub` | `periscope.pr.openOnGitHub` |
 | `periscope::ShowDescription` | `periscope.pr.showDescription` |

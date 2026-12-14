@@ -123,7 +123,17 @@ pub fn commands() -> Vec<(String, Box<dyn Action>)> {
         (t!("cmd.find_next").into(), Box::new(FindNext)),
         (t!("cmd.find_previous").into(), Box::new(FindPrevious)),
         (t!("cmd.open_github").into(), Box::new(OpenOnGitHub)),
-        (t!("cmd.open_review").into(), Box::new(OpenReviewForm)),
+        (t!("cmd.open_review").into(), Box::new(ToggleReviewForm)),
+        (
+            t!("cmd.review_comment").into(),
+            Box::new(SubmitReviewComment),
+        ),
+        (t!("cmd.review_approve").into(), Box::new(ApproveReview)),
+        (
+            t!("cmd.review_request_changes").into(),
+            Box::new(RequestChanges),
+        ),
+        (t!("cmd.discard_draft").into(), Box::new(DiscardDraft)),
         (t!("cmd.description").into(), Box::new(ShowDescription)),
         (t!("cmd.diff").into(), Box::new(ShowDiff)),
         (t!("cmd.comments").into(), Box::new(ShowComments)),

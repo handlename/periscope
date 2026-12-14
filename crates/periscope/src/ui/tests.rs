@@ -26,8 +26,8 @@ use crate::store::Store;
 use crate::ui::pr_pane::PrTab;
 use crate::ui::question::{LogOwner, QuestionStatus, question_status};
 use crate::ui::root::{
-    GroupByCreatedNewest, GroupByCreatedOldest, GroupByRepository, RefreshList, RefreshPr,
-    RootView, ShowComments, ShowDiff,
+    ApproveReview, GroupByCreatedNewest, GroupByCreatedOldest, GroupByRepository, RefreshList,
+    RefreshPr, RequestChanges, RootView, ShowComments, ShowDiff, ToggleReviewForm,
 };
 
 const NOTE: &str = include_str!(concat!(
@@ -598,6 +598,80 @@ fn draft_shown_in_diff_and_submitted(cx: &mut TestAppContext) {
         );
     });
     assert_eq!(cx.update(|_, cx| body.read(cx).value().to_string()), "");
+}
+
+#[gpui::test]
+fn the_review_button_toggles_the_form_and_commands_submit(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let _detail = pr_detail_mock(&mut server);
+    let approve = server
+        .mock("POST", "/repos/acme/app/pulls/1/reviews")
+        .match_body(mockito::Matcher::PartialJson(serde_json::json!({
+            "event": "APPROVE",
+            "body": "LGTM"
+        })))
+        .with_body("{}")
+        .create();
+    let _threads = thread_mocks(&mut server);
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+
+    let click = |cx: &mut VisualTestContext| {
+        let button = bounds(cx, "open-review".into()).expect("review button");
+        cx.simulate_click(button.center(), Modifiers::default());
+        cx.run_until_parked();
+    };
+    click(cx);
+    assert!(bounds(cx, "review-form".into()).is_some());
+    click(cx);
+    assert!(
+        bounds(cx, "review-form".into()).is_none(),
+        "pressed again, it closes"
+    );
+
+    cx.dispatch_action(ToggleReviewForm);
+    cx.run_until_parked();
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    let form = cx.update(|_, cx| pane.read(cx).review_form.clone().unwrap());
+    let body = cx.update(|_, cx| form.read(cx).body.clone());
+    cx.update(|window, cx| body.update(cx, |b, cx| b.set_value("LGTM", window, cx)));
+    cx.dispatch_action(ApproveReview);
+    cx.run_until_parked();
+    approve.assert();
+    assert_eq!(
+        cx.update(|_, cx| state.read(cx).submits.get(&key(1)).cloned()),
+        Some(SubmitState::Sent)
+    );
+}
+
+#[gpui::test]
+fn a_review_command_opens_the_form_to_show_its_outcome(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let _detail = pr_detail_mock(&mut server);
+    let request = server
+        .mock("POST", "/repos/acme/app/pulls/1/reviews")
+        .match_body(mockito::Matcher::PartialJson(
+            serde_json::json!({ "event": "REQUEST_CHANGES" }),
+        ))
+        .with_status(422)
+        .with_body(r#"{"message":"Body is required"}"#)
+        .create();
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, "review-form".into()).is_none());
+
+    cx.dispatch_action(RequestChanges);
+    cx.run_until_parked();
+    request.assert();
+    assert!(bounds(cx, "review-form".into()).is_some());
+    assert!(matches!(
+        cx.update(|_, cx| state.read(cx).submits.get(&key(1)).cloned()),
+        Some(SubmitState::Failed(_))
+    ));
 }
 
 #[gpui::test]
