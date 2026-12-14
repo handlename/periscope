@@ -14,6 +14,8 @@ pub struct ReviewRequest {
     pub timeout: Duration,
     /// Where the session's stream is written as it arrives.
     pub log: Option<PathBuf>,
+    /// Whether the agent may run commands, as Claude Code's own settings allow.
+    pub external_commands: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -30,6 +32,7 @@ pub struct AskRequest {
     pub model: Option<String>,
     pub timeout: Duration,
     pub log: Option<PathBuf>,
+    pub external_commands: bool,
 }
 
 /// A knowledge profile update: no PR, no session and no tools.
@@ -79,43 +82,82 @@ pub trait AgentRunner: Send + Sync {
     fn profile(&self, req: &ProfileRequest) -> Result<String, AgentError>;
 }
 
+/// The tools the agent always has, pre-approved.
+const READ_TOOLS: &str = "Read,Grep,Glob";
+
 /// Flags that keep the agent read-only and ignore the PR's own Claude Code config.
 /// The prompt goes on stdin because `--tools` takes a variable number of values.
-fn isolation_args(model: Option<&str>) -> Vec<String> {
-    let mut args: Vec<String> = [
-        "-p",
-        "--restricted",
-        "--strict-mcp-config",
-        "--settings",
-        r#"{"disableAllHooks":true}"#,
-        "--tools",
-        "Read,Grep,Glob",
-        "--allowedTools",
-        "Read,Grep,Glob",
-        "--permission-mode",
-        "dontAsk",
-        "--disable-slash-commands",
-        // One JSON event per line, so a running session can be followed in its log.
-        "--output-format",
-        "stream-json",
-        "--verbose",
-    ]
-    .map(String::from)
-    .to_vec();
+///
+/// With `external_commands` the agent also gets Bash, and periscope leaves
+/// which commands run to the user's own Claude Code settings (ADR 20):
+/// `--restricted` gives way to `--safe-mode --setting-sources user`, which
+/// still ignores the PR's settings, hooks, MCP servers, skills and
+/// `CLAUDE.md`, and no permission mode is forced.
+fn isolation_args(model: Option<&str>, external_commands: bool) -> Vec<String> {
+    let mut args: Vec<String> = vec!["-p".into()];
+    if external_commands {
+        args.extend(
+            [
+                "--safe-mode",
+                "--setting-sources",
+                "user",
+                "--strict-mcp-config",
+                "--tools",
+                "Read,Grep,Glob,Bash",
+                "--allowedTools",
+                READ_TOOLS,
+            ]
+            .map(String::from),
+        );
+    } else {
+        args.extend(
+            [
+                "--restricted",
+                "--strict-mcp-config",
+                "--settings",
+                r#"{"disableAllHooks":true}"#,
+                "--tools",
+                READ_TOOLS,
+                "--allowedTools",
+                READ_TOOLS,
+                "--permission-mode",
+                "dontAsk",
+            ]
+            .map(String::from),
+        );
+    }
+    args.extend(
+        [
+            "--disable-slash-commands",
+            // One JSON event per line, so a running session can be followed in its log.
+            "--output-format",
+            "stream-json",
+            "--verbose",
+        ]
+        .map(String::from),
+    );
     if let Some(model) = model {
         args.extend(["--model".to_string(), model.to_string()]);
     }
     args
 }
 
-pub fn claude_review_args(schema: &str, model: Option<&str>) -> Vec<String> {
-    let mut args = isolation_args(model);
+pub fn claude_review_args(
+    schema: &str,
+    model: Option<&str>,
+    external_commands: bool,
+) -> Vec<String> {
+    let mut args = isolation_args(model, external_commands);
     args.extend(["--json-schema".to_string(), schema.to_string()]);
     args
 }
 
-pub fn claude_ask_args(session_id: &str, model: Option<&str>) -> Vec<String> {
-    let mut args = isolation_args(model);
+pub fn claude_ask_args(
+    session_id: &str,
+    model: Option<&str>,
+    external_commands: bool,
+) -> Vec<String> {
+    let mut args = isolation_args(model, external_commands);
     args.extend(["--resume".to_string(), session_id.to_string()]);
     args
 }
@@ -253,7 +295,7 @@ mod tests {
 
     #[test]
     fn review_args_are_isolated() {
-        let args = claude_review_args("{\"type\":\"object\"}", None);
+        let args = claude_review_args("{\"type\":\"object\"}", None, false);
         assert_isolated(&args);
         assert_eq!(
             args.last().map(String::as_str),
@@ -264,9 +306,36 @@ mod tests {
 
     #[test]
     fn ask_args_are_isolated() {
-        let args = claude_ask_args("s1", None);
+        let args = claude_ask_args("s1", None, false);
         assert_isolated(&args);
         assert!(!args.contains(&"--json-schema".to_string()));
+    }
+
+    #[test]
+    fn external_commands_leave_permissions_to_claude_code() {
+        for args in [
+            claude_review_args("{}", None, true),
+            claude_ask_args("s1", None, true),
+        ] {
+            let pos = |flag: &str| args.iter().position(|a| a == flag);
+            let value = |flag: &str| pos(flag).map(|i| args[i + 1].as_str());
+            for flag in [
+                "-p",
+                "--safe-mode",
+                "--strict-mcp-config",
+                "--disable-slash-commands",
+            ] {
+                assert!(pos(flag).is_some(), "missing {flag}");
+            }
+            // Only the user's settings: never the PR's project or local ones.
+            assert_eq!(value("--setting-sources"), Some("user"));
+            assert_eq!(value("--tools"), Some("Read,Grep,Glob,Bash"));
+            // Bash is not pre-approved: the user's rules decide.
+            assert_eq!(value("--allowedTools"), Some("Read,Grep,Glob"));
+            assert!(pos("--restricted").is_none());
+            assert!(pos("--permission-mode").is_none());
+            assert!(!args.iter().any(|a| a.contains("bypassPermissions")));
+        }
     }
 
     #[test]
@@ -304,21 +373,21 @@ mod tests {
 
     #[test]
     fn ask_args_include_resume() {
-        let args = claude_ask_args("abc-123", None);
+        let args = claude_ask_args("abc-123", None, false);
         let i = args.iter().position(|a| a == "--resume").unwrap();
         assert_eq!(args[i + 1], "abc-123");
     }
 
     #[test]
     fn a_model_is_passed_only_when_set() {
-        let args = claude_ask_args("s1", Some("sonnet"));
+        let args = claude_ask_args("s1", Some("sonnet"), false);
         let i = args.iter().position(|a| a == "--model").unwrap();
         assert_eq!(args[i + 1], "sonnet");
-        let args = claude_review_args("{}", Some("claude-opus-5-5"));
+        let args = claude_review_args("{}", Some("claude-opus-5-5"), false);
         assert_isolated(&args);
         assert_eq!(args.last().map(String::as_str), Some("{}"));
         assert!(args.contains(&"claude-opus-5-5".to_string()));
-        assert!(!claude_review_args("{}", None).contains(&"--model".to_string()));
+        assert!(!claude_review_args("{}", None, false).contains(&"--model".to_string()));
     }
 
     fn stdout(fields: &str) -> String {
