@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
+use periscope_core::checks::{Check, CheckState};
 use periscope_core::diff::Side;
 use periscope_core::permalink::Permalink;
 use periscope_core::poll::FetchedList;
@@ -478,6 +479,61 @@ impl GitHubClient {
             review_state: pr["reviewDecision"].as_str().map(str::to_string),
             open_threads,
         })
+    }
+
+    /// The checks on the PR's head commit (the first 100): GitHub Actions
+    /// jobs with their workflow run, and commit statuses.
+    pub fn pr_checks(&self, key: &PrKey) -> Result<Vec<Check>, GitHubError> {
+        const GQL: &str = "query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
+        __typename
+        ... on CheckRun {
+          name status conclusion detailsUrl
+          checkSuite { workflowRun { url workflow { name } } }
+        }
+        ... on StatusContext { context state targetUrl }
+      } } } } } }
+    }
+  }
+}";
+        let data = self.graphql(
+            GQL,
+            json!({ "owner": key.owner, "name": key.repo, "number": key.number }),
+        )?;
+        let pr = &data["repository"]["pullRequest"];
+        if pr.is_null() {
+            return Err(GitHubError::Decode(format!("{key} was not found")));
+        }
+        let url = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_string);
+        Ok(
+            nodes(&pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"])
+                .filter_map(|n| match n["__typename"].as_str()? {
+                    "CheckRun" => {
+                        let run = &n["checkSuite"]["workflowRun"];
+                        Some(Check {
+                            name: str_of(&n["name"]),
+                            state: CheckState::of_run(
+                                n["status"].as_str().unwrap_or_default(),
+                                n["conclusion"].as_str(),
+                            ),
+                            url: url(&n["detailsUrl"]),
+                            workflow: run["workflow"]["name"].as_str().map(str::to_string),
+                            workflow_url: url(&run["url"]),
+                        })
+                    }
+                    "StatusContext" => Some(Check {
+                        name: str_of(&n["context"]),
+                        state: CheckState::of_status(n["state"].as_str().unwrap_or_default()),
+                        url: url(&n["targetUrl"]),
+                        workflow: None,
+                        workflow_url: None,
+                    }),
+                    _ => None,
+                })
+                .collect(),
+        )
     }
 
     /// The REST ids of the first comments of resolved review threads (the first
@@ -1332,6 +1388,60 @@ mod tests {
         assert_eq!(
             (t.path.as_str(), t.line, t.author.as_str(), t.replies),
             ("b.rs", None, "ghost", 2)
+        );
+    }
+
+    #[test]
+    fn checks_read_jobs_with_their_workflow_and_statuses() {
+        let mut server = mockito::Server::new();
+        let _m = server
+            .mock("POST", "/graphql")
+            .match_body(mockito::Matcher::Regex("statusCheckRollup".into()))
+            .with_body(
+                json!({ "data": { "repository": { "pullRequest": { "commits": { "nodes": [{ "commit": {
+                    "statusCheckRollup": { "contexts": { "nodes": [
+                        { "__typename": "CheckRun", "name": "test", "status": "COMPLETED",
+                          "conclusion": "FAILURE", "detailsUrl": "https://example.com/job/1",
+                          "checkSuite": { "workflowRun": { "url": "https://example.com/run/1",
+                                                           "workflow": { "name": "CI" } } } },
+                        { "__typename": "CheckRun", "name": "lint", "status": "IN_PROGRESS",
+                          "conclusion": null, "detailsUrl": "https://example.com/job/2",
+                          "checkSuite": { "workflowRun": null } },
+                        { "__typename": "StatusContext", "context": "deploy", "state": "SUCCESS",
+                          "targetUrl": "" }
+                    ] } }
+                } }] } } } } })
+                .to_string(),
+            )
+            .create();
+        let checks = GitHubClient::new(server.url(), "t")
+            .pr_checks(&key())
+            .unwrap();
+        assert_eq!(
+            checks,
+            [
+                Check {
+                    name: "test".into(),
+                    state: CheckState::Failed,
+                    url: Some("https://example.com/job/1".into()),
+                    workflow: Some("CI".into()),
+                    workflow_url: Some("https://example.com/run/1".into()),
+                },
+                Check {
+                    name: "lint".into(),
+                    state: CheckState::Running,
+                    url: Some("https://example.com/job/2".into()),
+                    workflow: None,
+                    workflow_url: None,
+                },
+                Check {
+                    name: "deploy".into(),
+                    state: CheckState::Passed,
+                    url: None,
+                    workflow: None,
+                    workflow_url: None,
+                },
+            ]
         );
     }
 

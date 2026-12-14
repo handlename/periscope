@@ -81,6 +81,7 @@ actions!(
         OpenOnGitHub,
         OpenReviewForm,
         ToggleFileTree,
+        ToggleChecks,
         ToggleHideWhitespace,
         Minimize,
         Zoom,
@@ -133,6 +134,7 @@ pub fn set_menus(cx: &mut gpui::App) {
             item("menu.toggle_agents", Box::new(ToggleAgentPane)),
             item("menu.toggle_pr", Box::new(ToggleRightPane)),
             item("menu.toggle_files", Box::new(ToggleFileTree)),
+            item("menu.toggle_checks", Box::new(ToggleChecks)),
             MenuItem::separator(),
             item("pr.description", Box::new(ShowDescription)),
             item("pr.diff", Box::new(ShowDiff)),
@@ -1125,6 +1127,9 @@ impl Render for RootView {
             )
             .on_action(cx.listener(|this, _: &ToggleFileTree, _, cx| {
                 this.pr_pane.update(cx, |p, cx| p.toggle_files(cx))
+            }))
+            .on_action(cx.listener(|this, _: &ToggleChecks, _, cx| {
+                this.pr_pane.update(cx, |p, cx| p.toggle_checks(cx))
             }))
             .on_action(|_: &Minimize, window, _| window.minimize_window())
             .on_action(|_: &Zoom, window, _| window.zoom_window())

@@ -66,6 +66,7 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.view.togglePrPane` | Show or hide the PR pane | `cmd-\` |  |
 | `periscope.view.toggleAgentPane` | Show or hide the agent conversations pane | `alt-cmd-\` |  |
 | `periscope.view.toggleFileTree` | Show or hide the file list |  |  |
+| `periscope.view.toggleChecks` | Show or hide the CI checks under the PR's title |  |  |
 | `periscope.view.toggleHideWhitespace` | Show or hide whitespace changes in the diff |  |  |
 | `periscope.app.hide` | Hide periscope | `cmd-h` |  |
 | `periscope.app.hideOthers` | Hide the other apps | `alt-cmd-h` |  |

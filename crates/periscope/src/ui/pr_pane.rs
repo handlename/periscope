@@ -5,7 +5,7 @@ use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, AppContext, Context, DismissEvent, ElementId, Entity, FontWeight,
     InteractiveElement, IntoElement, ParentElement, Pixels, Render, SharedString,
-    StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+    StatefulInteractiveElement, Styled, Subscription, Window, div, px, relative,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::diff::{
@@ -19,6 +19,7 @@ use gpui_component::link::Link;
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::tab::{Tab, TabBar};
 use gpui_component::{ActiveTheme, Disableable, Icon, Selectable, Sizable, h_flex, v_flex};
+use periscope_core::checks::{CheckState, Tally, group};
 use periscope_core::diff::{DiffLine, LineKind, Side};
 use periscope_core::emoji::Completion;
 use periscope_core::find::DiffMatch;
@@ -36,7 +37,7 @@ use crate::theme::{alpha, radius, text};
 use crate::ui::find::{self, FindBar, FindOp, Findable};
 use crate::ui::review_form::ReviewForm;
 use crate::ui::threads::{self, JumpToThread, ThreadsView};
-use crate::ui::{details, diff_view};
+use crate::ui::{details, diff_view, kit};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrTab {
@@ -49,6 +50,8 @@ pub struct PrPane {
     state: Entity<AppState>,
     pub tab: PrTab,
     show_files: bool,
+    /// Whether the CI checks are listed under their bar.
+    show_checks: bool,
     /// The stacks opened under the PR's header, by their bottom PR.
     open_stacks: HashSet<PrKey>,
     /// Folders folded shut in the diff's file tree.
@@ -189,6 +192,7 @@ impl PrPane {
             state,
             tab: PrTab::Description,
             show_files: true,
+            show_checks: false,
             open_stacks: HashSet::new(),
             collapsed_dirs: HashSet::new(),
             files_filter,
@@ -748,6 +752,130 @@ impl PrPane {
                         })),
                 )
                 .children(rows),
+        )
+    }
+
+    pub fn toggle_checks(&mut self, cx: &mut Context<Self>) {
+        self.show_checks = !self.show_checks;
+        cx.notify();
+    }
+
+    /// The CI line: a bar of the checks' states and their counts, which
+    /// unfolds the workflows and their jobs, each linking to its page. None
+    /// for a PR without checks.
+    fn checks_view(&self, key: &PrKey, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let checks = self.state.read(cx).checks.get(key)?;
+        if checks.is_empty() {
+            return None;
+        }
+        let p = palette(cx);
+        let tally = Tally::of(checks);
+        let total = tally.total() as f32;
+        let bar = h_flex()
+            .debug_selector(|| "ci-bar".into())
+            .flex_none()
+            .w(px(CI_BAR_WIDTH))
+            .h(px(CI_BAR_HEIGHT))
+            .gap_0p5()
+            .children(tally.segments().into_iter().map(|(state, n)| {
+                div()
+                    .h_full()
+                    .w(relative(n as f32 / total))
+                    .rounded_full()
+                    .bg(c(check_color(state, p)))
+            }));
+        let counts: Vec<String> = tally
+            .segments()
+            .into_iter()
+            .map(|(state, n)| match state {
+                CheckState::Failed => t!("ci.n_failed", n = n),
+                CheckState::Running => t!("ci.n_running", n = n),
+                CheckState::Passed => t!("ci.n_passed", n = n),
+                CheckState::Skipped => t!("ci.n_skipped", n = n),
+            })
+            .map(|s| s.to_string())
+            .collect();
+        let open = self.show_checks;
+        let summary = h_flex()
+            .id("ci-summary")
+            .debug_selector(|| "ci-summary".into())
+            .gap_2()
+            .py_0p5()
+            .cursor_pointer()
+            .text_size(text::SM)
+            .text_color(c(p.muted))
+            .hover(|el| el.text_color(c(p.fg)))
+            .child(
+                Icon::new(if open {
+                    IconName::ChevronDown
+                } else {
+                    IconName::ChevronRight
+                })
+                .size_3(),
+            )
+            .child(t!("ci.checks").to_string())
+            .child(bar)
+            .child(counts.join(" · "))
+            .tooltip(|window, cx| {
+                gpui_component::tooltip::Tooltip::new(t!("ci.toggle_tip").to_string())
+                    .action(&crate::ui::root::ToggleChecks, None)
+                    .build(window, cx)
+            })
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_checks(cx)));
+        let list = open.then(|| {
+            let row = |id: String, state: CheckState, name: String, url: Option<String>| {
+                h_flex()
+                    .gap_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_color(c(check_color(state, p)))
+                            .child(Icon::new(check_icon(state)).size_3()),
+                    )
+                    .child(match url {
+                        Some(url) => Link::new(SharedString::from(id))
+                            .href(url)
+                            .child(name)
+                            .into_any_element(),
+                        None => div().text_color(c(p.fg)).child(name).into_any_element(),
+                    })
+            };
+            kit::block(p)
+                .id("ci-checks")
+                .debug_selector(|| "ci-checks".into())
+                .max_h(px(CI_LIST_HEIGHT))
+                .overflow_y_scroll()
+                .p_2()
+                .gap_1()
+                .text_size(text::SM)
+                .children(group(checks).into_iter().enumerate().map(|(gi, g)| {
+                    let jobs = (g.checks.len() > 1 || g.checks[0].workflow.is_some()).then(|| {
+                        v_flex()
+                            .pl_4()
+                            .gap_0p5()
+                            .children(g.checks.iter().enumerate().map(|(ci, check)| {
+                                row(
+                                    format!("ci-check-{gi}-{ci}"),
+                                    check.state,
+                                    check.name.clone(),
+                                    check.url.clone(),
+                                )
+                            }))
+                    });
+                    v_flex()
+                        .gap_0p5()
+                        .child(row(format!("ci-group-{gi}"), g.state, g.name, g.url))
+                        .children(jobs)
+                }))
+        });
+        Some(
+            v_flex()
+                .gap_1()
+                .pb_2()
+                .child(summary)
+                .children(list)
+                .into_any_element(),
         )
     }
 
@@ -1589,6 +1717,7 @@ impl Render for PrPane {
                         )
                     }),
             )
+            .when_some(self.checks_view(&key, cx), |el, checks| el.child(checks))
             .when_some(self.stack_line(&key, cx), |el, line| el.child(line))
             .child(
                 h_flex().justify_between().child(tabs).child(
@@ -1780,6 +1909,30 @@ impl Render for PrPane {
             .children(form)
             .children(bar)
             .child(div().flex_1().min_h_0().child(content))
+    }
+}
+
+/// The CI bar's size, and the most the unfolded check list takes before it
+/// scrolls.
+const CI_BAR_WIDTH: f32 = 120.;
+const CI_BAR_HEIGHT: f32 = 6.;
+const CI_LIST_HEIGHT: f32 = 240.;
+
+fn check_color(state: CheckState, p: &Palette) -> u32 {
+    match state {
+        CheckState::Failed => p.severity[0].0,
+        CheckState::Running => p.severity[1].0,
+        CheckState::Passed => p.ok,
+        CheckState::Skipped => p.muted,
+    }
+}
+
+fn check_icon(state: CheckState) -> IconName {
+    match state {
+        CheckState::Failed => IconName::X,
+        CheckState::Running => IconName::CircleDot,
+        CheckState::Passed => IconName::Check,
+        CheckState::Skipped => IconName::Circle,
     }
 }
 

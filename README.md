@@ -140,6 +140,8 @@ In the note's call tree, the location of a function the PR's diff shows is a lin
 
 ### The PR pane
 
+Under the PR's title, the **Checks** line shows the head commit's CI as a bar of its checks colored by state (failed, running, passed, skipped) with their counts, as GitHub's checks summary does. Click it (or run *PR pane: Show or hide the CI checks*) to list the workflows and their jobs, failed first; each workflow and job links to its run or log on GitHub, and a commit status from another service links to its page. While CI runs, the checks are fetched again with each poll. If the token cannot read a job's workflow run, the job is listed on its own.
+
 The Diff tab's file list is a tree of folders, a folder holding only one folder shown joined with it (`src/ui`); clicking a folder folds or unfolds it, clicking a file scrolls to it. The box above it narrows the list to the paths containing its text, case ignored, keeping their folders; Esc clears it.
 
 The Diff tab shows each review thread under the line it is on, on the old or new side, with its comments and reactions; a thread whose line is gone from the diff (outdated) shows at the top of its file. A resolved thread starts folded. Click a thread's header to fold or unfold it, and **Reply** under it to answer there as in the Comments tab. In the Comments tab, a thread's location (`src/lib.rs:12`) opens the Diff tab at its lines, marks them and unfolds the thread there; an outdated thread has no link.

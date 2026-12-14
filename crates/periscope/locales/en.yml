@@ -84,6 +84,7 @@ menu:
   paste: Paste
   select_all: Select All
   toggle_files: Show or hide the file list
+  toggle_checks: Show or hide the CI checks
   go: Go
   prev_step: Previous diagram step
   next_step: Next diagram step
@@ -282,6 +283,12 @@ ci:
   passed: CI passed
   failed: CI failed
   running: CI running
+  checks: Checks
+  n_failed: "%{n} failed"
+  n_running: "%{n} running"
+  n_passed: "%{n} passed"
+  n_skipped: "%{n} skipped"
+  toggle_tip: Show or hide the workflows and jobs
 cmd:
   hide: "periscope: Hide"
   hide_others: "periscope: Hide others"
@@ -327,6 +334,7 @@ cmd:
   diff: "PR pane: Show diff"
   comments: "PR pane: Show comments"
   toggle_files: "PR pane: Show or hide the file list"
+  toggle_checks: "PR pane: Show or hide the CI checks"
   toggle_whitespace: "PR pane: Show or hide whitespace changes in the diff"
   prev_step: "Note: Previous diagram step"
   next_step: "Note: Next diagram step"

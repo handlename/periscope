@@ -84,6 +84,7 @@ menu:
   paste: ペースト
   select_all: すべてを選択
   toggle_files: ファイル一覧の表示を切り替え
+  toggle_checks: CI チェックの表示を切り替え
   go: 移動
   prev_step: 図解の前のステップ
   next_step: 図解の次のステップ
@@ -282,6 +283,12 @@ ci:
   passed: CI 成功
   failed: CI 失敗
   running: CI 実行中
+  checks: チェック
+  n_failed: "失敗 %{n}"
+  n_running: "実行中 %{n}"
+  n_passed: "成功 %{n}"
+  n_skipped: "スキップ %{n}"
+  toggle_tip: ワークフローとジョブの表示を切り替え
 cmd:
   hide: "periscope: 隠す"
   hide_others: "periscope: ほかを隠す"
@@ -327,6 +334,7 @@ cmd:
   diff: "PR ペイン: 差分を表示"
   comments: "PR ペイン: コメントを表示"
   toggle_files: "PR ペイン: ファイル一覧の表示を切り替え"
+  toggle_checks: "PR ペイン: CI チェックの表示を切り替え"
   toggle_whitespace: "PR ペイン: 差分の空白の変更の表示を切り替え"
   prev_step: "ノート: 図解の前のステップ"
   next_step: "ノート: 図解の次のステップ"

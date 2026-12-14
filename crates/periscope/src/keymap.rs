@@ -38,6 +38,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
         "periscope::ToggleAgentPane",
     ),
     ("periscope.view.toggleFileTree", "periscope::ToggleFileTree"),
+    ("periscope.view.toggleChecks", "periscope::ToggleChecks"),
     (
         "periscope.view.toggleHideWhitespace",
         "periscope::ToggleHideWhitespace",
