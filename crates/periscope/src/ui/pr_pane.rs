@@ -3,9 +3,9 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, App, AppContext, Context, DismissEvent, ElementId, Entity, FontWeight,
-    InteractiveElement, IntoElement, ParentElement, Pixels, Render, SharedString,
-    StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+    AnyElement, App, AppContext, Context, ElementId, Entity, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, Pixels, Render, SharedString, StatefulInteractiveElement, Styled,
+    Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::diff::{
@@ -29,7 +29,7 @@ use periscope_core::suggestion;
 use rust_i18n::t;
 
 use crate::app_state::{AppState, Draft, PrBody, ReplyTarget, ThreadsBody};
-use crate::github::DraftComment;
+use crate::github::{DraftComment, ReviewEvent};
 use crate::icons::IconName;
 use crate::theme::{Palette, c, palette};
 use crate::theme::{alpha, radius, text};
@@ -86,7 +86,6 @@ pub struct PrPane {
     /// thread starts folded, others open.
     pub(crate) thread_folds: HashSet<u64>,
     pub find: FindBar,
-    _form_subscription: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -204,7 +203,6 @@ impl PrPane {
             dragged: None,
             editor: None,
             review_form: None,
-            _form_subscription: None,
             threads,
             details: details::Toggled::new(),
             thread_folds: HashSet::new(),
@@ -756,17 +754,53 @@ impl PrPane {
         cx.notify();
     }
 
+    /// The review form of the selected PR, if it is open.
+    fn open_form(&self, cx: &App) -> Option<Entity<ReviewForm>> {
+        let selected = self.state.read(cx).selected.as_ref()?;
+        self.review_form
+            .clone()
+            .filter(|f| f.read(cx).key() == selected)
+    }
+
+    /// Opens the selected PR's review form, or closes it when it is open.
+    pub fn toggle_review_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.open_form(cx).is_some() {
+            self.review_form = None;
+            cx.notify();
+        } else {
+            self.open_review_form(window, cx);
+        }
+    }
+
+    /// Submits the selected PR's review as `event`, with the summary written
+    /// in its form. Opens the form first, so the outcome shows.
+    pub fn submit_review(
+        &mut self,
+        event: ReviewEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.open_form(cx).is_none() {
+            self.open_review_form(window, cx);
+        }
+        if let Some(form) = self.open_form(cx) {
+            form.update(cx, |f, cx| f.submit(event, cx));
+        }
+    }
+
+    /// Closes the draft comment editor, dropping what was written in it.
+    pub fn discard_editor(&mut self, cx: &mut Context<Self>) {
+        if self.editor.take().is_some() {
+            cx.notify();
+        }
+    }
+
     pub fn open_review_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(key) = self.state.read(cx).selected.clone() else {
             return;
         };
         let state = self.state.clone();
         let form = cx.new(|cx| ReviewForm::new(state, key, window, cx));
-        self._form_subscription = Some(cx.subscribe(&form, |this, _, _: &DismissEvent, cx| {
-            this.review_form = None;
-            this._form_subscription = None;
-            cx.notify();
-        }));
         self.review_form = Some(form);
         cx.notify();
     }
@@ -1286,10 +1320,7 @@ fn draft_editor(
                         .xsmall()
                         .label(t!("draft.cancel").to_string())
                         .on_click(move |_, _, cx: &mut App| {
-                            cancel.update(cx, |this, cx| {
-                                this.editor = None;
-                                cx.notify();
-                            });
+                            cancel.update(cx, |this, cx| this.discard_editor(cx));
                         }),
                 ),
         )
@@ -1492,6 +1523,7 @@ impl Render for PrPane {
         let refreshing = state.refreshing.contains(&key);
         let refresh_error = state.refresh_errors.get(&key).cloned();
         let url = key.html_url();
+        let form_open = self.open_form(cx).is_some();
         let tabs = TabBar::new("pr-tabs")
             .underline()
             .selected_index(match self.tab {
@@ -1611,13 +1643,30 @@ impl Render for PrPane {
                             )
                         })
                         .child(
-                            Button::new("open-review")
-                                .outline()
-                                .xsmall()
-                                .label(t!("review.open", n = drafts).to_string())
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.open_review_form(window, cx)
-                                })),
+                            div().debug_selector(|| "open-review".into()).child(
+                                Button::new("open-review")
+                                    .outline()
+                                    .xsmall()
+                                    .label(t!("review.open", n = drafts).to_string())
+                                    .icon(if form_open {
+                                        IconName::ChevronUp
+                                    } else {
+                                        IconName::ChevronDown
+                                    })
+                                    // On: the accent outline and fill, as Zed tints a
+                                    // toggled button.
+                                    .when(form_open, |b| b.primary())
+                                    .selected(form_open)
+                                    .toggled(form_open)
+                                    .tooltip_with_action(
+                                        t!("review.toggle_tip").to_string(),
+                                        &crate::ui::root::ToggleReviewForm,
+                                        None,
+                                    )
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.toggle_review_form(window, cx)
+                                    })),
+                            ),
                         ),
                 ),
             );

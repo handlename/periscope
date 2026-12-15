@@ -14,6 +14,7 @@ use gpui_component::{
 use rust_i18n::t;
 
 use crate::app_state::AppState;
+use crate::github::ReviewEvent;
 use crate::theme::{c, palette};
 use crate::theme::{radius, text};
 use crate::ui::agent_pane::AgentPane;
@@ -79,7 +80,11 @@ actions!(
         Quit,
         ToggleCommandPalette,
         OpenOnGitHub,
-        OpenReviewForm,
+        ToggleReviewForm,
+        SubmitReviewComment,
+        ApproveReview,
+        RequestChanges,
+        DiscardDraft,
         ToggleFileTree,
         ToggleHideWhitespace,
         Minimize,
@@ -153,7 +158,10 @@ pub fn set_menus(cx: &mut gpui::App) {
         ]),
         Menu::new(t!("menu.pr").to_string()).items([
             item("menu.review", Box::new(Rereview)),
-            item("menu.open_review", Box::new(OpenReviewForm)),
+            item("menu.open_review", Box::new(ToggleReviewForm)),
+            item("menu.review_comment", Box::new(SubmitReviewComment)),
+            item("menu.review_approve", Box::new(ApproveReview)),
+            item("menu.review_request_changes", Box::new(RequestChanges)),
             MenuItem::separator(),
             item("menu.open_editor", Box::new(OpenInEditor)),
             item("menu.open_github", Box::new(OpenOnGitHub)),
@@ -1114,9 +1122,27 @@ impl Render for RootView {
                     cx.open_url(&key.html_url());
                 }
             }))
-            .on_action(cx.listener(|this, _: &OpenReviewForm, window, cx| {
+            .on_action(cx.listener(|this, _: &ToggleReviewForm, window, cx| {
                 this.pr_pane
-                    .update(cx, |p, cx| p.open_review_form(window, cx))
+                    .update(cx, |p, cx| p.toggle_review_form(window, cx))
+            }))
+            .on_action(cx.listener(|this, _: &SubmitReviewComment, window, cx| {
+                this.pr_pane.update(cx, |p, cx| {
+                    p.submit_review(ReviewEvent::Comment, window, cx)
+                })
+            }))
+            .on_action(cx.listener(|this, _: &ApproveReview, window, cx| {
+                this.pr_pane.update(cx, |p, cx| {
+                    p.submit_review(ReviewEvent::Approve, window, cx)
+                })
+            }))
+            .on_action(cx.listener(|this, _: &RequestChanges, window, cx| {
+                this.pr_pane.update(cx, |p, cx| {
+                    p.submit_review(ReviewEvent::RequestChanges, window, cx)
+                })
+            }))
+            .on_action(cx.listener(|this, _: &DiscardDraft, _, cx| {
+                this.pr_pane.update(cx, |p, cx| p.discard_editor(cx))
             }))
             .on_action(
                 cx.listener(|this, _: &ToggleHideWhitespace, _, cx| {
