@@ -47,6 +47,9 @@ pub struct Settings {
     pub knowledge_profile: bool,
     /// Light or dark colors, or whichever macOS uses.
     pub appearance: Appearance,
+    /// Whether the agent gets Bash, with Claude Code's own permission
+    /// settings deciding which commands run (ADR 20).
+    pub allow_external_commands: bool,
 }
 
 impl Default for Settings {
@@ -68,6 +71,7 @@ impl Default for Settings {
             hide_whitespace: false,
             knowledge_profile: true,
             appearance: Appearance::System,
+            allow_external_commands: false,
         }
     }
 }

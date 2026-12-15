@@ -185,6 +185,8 @@ settings:
   knowledge_hint: "After every 3 answered questions, Claude updates this profile, and first-pass reviews and answers use it to explain at your level. Edit it freely; it is saved as knowledge.md beside settings.json. It waits while automatic reviews are paused."
   knowledge_updating: Updating the profile…
   knowledge_failed: "The last profile update failed: %{reason}"
+  external_commands: Let the agent run commands such as Bash
+  external_commands_hint: "Off: the agent can only read the worktree (Read, Grep, Glob). On: it also gets Bash, and Claude Code's own settings (permission rules, defaultMode and sandbox in ~/.claude/settings.json) decide which commands run. With defaultMode \"auto\", commands no rule allows can still run when Claude Code's classifier allows them. Periscope stops checking that the worktree stays unchanged. The PR's own Claude Code settings, hooks, MCP servers and CLAUDE.md are still ignored. The PR's content can steer the agent, so allow only commands you trust."
   hide_whitespace: Hide whitespace changes
   usage_limit: Pause automatic reviews at
   five_hour: 5-hour usage

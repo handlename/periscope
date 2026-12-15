@@ -127,8 +127,9 @@ impl Jobs {
             model: settings.review_model.clone(),
             timeout: REVIEW_TIMEOUT,
             log: Some(self.store.new_log_path(key, "review")),
+            external_commands: settings.allow_external_commands,
         });
-        self.ensure_untouched(&wt, &before)?;
+        self.ensure_untouched(&wt, &before, settings)?;
         result
             .map(|o| JobOutcome::Reviewed(Box::new(o)))
             .map_err(|e| e.to_string())
@@ -167,8 +168,9 @@ impl Jobs {
             model: settings.ask_model.clone(),
             timeout: ASK_TIMEOUT,
             log: Some(self.store.new_log_path(key, &format!("ask-{question_id}"))),
+            external_commands: settings.allow_external_commands,
         });
-        self.ensure_untouched(&wt, &before)?;
+        self.ensure_untouched(&wt, &before, settings)?;
         let answer = result.map_err(|e| e.to_string())?;
         Ok(JobOutcome::Answered(self.take_comments(key, answer)))
     }
@@ -287,8 +289,11 @@ impl Jobs {
 
     /// The runtime check of ADR 7: a job that left any file behind fails. Files
     /// that were there before the agent ran are not its doing.
-    fn ensure_untouched(&self, wt: &Path, before: &str) -> Result<(), String> {
-        if self.status(wt)? == before {
+    /// Commands the user lets the agent run may write build output and the
+    /// like, so the check applies only while the agent can only read. The
+    /// next job cleans the worktree either way.
+    fn ensure_untouched(&self, wt: &Path, before: &str, settings: &Settings) -> Result<(), String> {
+        if settings.allow_external_commands || self.status(wt)? == before {
             Ok(())
         } else {
             Err("the agent changed files in the worktree".into())
@@ -330,6 +335,8 @@ mod tests {
     #[derive(Default)]
     struct FakeRunner {
         dirty: bool,
+        /// `external_commands` of each review.
+        commands: Mutex<Vec<bool>>,
         /// What `ask` answers instead of echoing the question.
         answer: Option<String>,
         prompts: Mutex<Vec<String>>,
@@ -339,6 +346,7 @@ mod tests {
     impl AgentRunner for FakeRunner {
         fn review(&self, req: &ReviewRequest) -> Result<ReviewOutcome, AgentError> {
             self.prompts.lock().unwrap().push(req.prompt.clone());
+            self.commands.lock().unwrap().push(req.external_commands);
             if self.dirty {
                 std::fs::write(req.cwd.join("pwned.txt"), "x").unwrap();
             }
@@ -495,6 +503,21 @@ mod tests {
             matches!(result, Err(ref m) if m.contains("changed files")),
             "{result:?}"
         );
+    }
+
+    #[test]
+    fn allowed_commands_may_change_the_worktree() {
+        let mut e = env(FakeRunner {
+            dirty: true,
+            ..FakeRunner::default()
+        });
+        e.settings.allow_external_commands = true;
+        mock_pr(&mut e.server, &e.head, "open");
+        let result = e
+            .jobs
+            .run(&review_job(&e.head), &e.settings, &PrRecord::default());
+        assert!(matches!(result, Ok(JobOutcome::Reviewed(_))), "{result:?}");
+        assert_eq!(*e.runner.commands.lock().unwrap(), [true]);
     }
 
     #[test]

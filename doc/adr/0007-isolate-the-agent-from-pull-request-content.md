@@ -6,6 +6,8 @@ Date: 2026-12-07
 
 Accepted
 
+Amended by [20. Let the user allow the agent to run commands](0020-let-the-user-allow-the-agent-to-run-commands.md)
+
 ## Context
 
 The worktree holds the PR author's content. Claude Code reads project settings (`.claude/settings.json` hooks and permissions), `.mcp.json`, skills and commands, and `CLAUDE.md` from the working directory. Any of these could run code on the reviewer's machine or write files (spec AC-8).

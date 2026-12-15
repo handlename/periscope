@@ -49,6 +49,7 @@ pub struct SettingsView {
     appearance: Appearance,
     hide_whitespace: bool,
     knowledge_profile: bool,
+    allow_external_commands: bool,
     knowledge: Entity<TextareaState>,
     /// The profile as the view loaded or last saved it, so a save leaves an
     /// update made in the meantime alone unless the user edited the text.
@@ -194,6 +195,7 @@ impl SettingsView {
             appearance: settings.appearance,
             hide_whitespace: settings.hide_whitespace,
             knowledge_profile: settings.knowledge_profile,
+            allow_external_commands: settings.allow_external_commands,
             knowledge,
             knowledge_loaded,
             message: None,
@@ -306,6 +308,7 @@ impl SettingsView {
         settings.appearance = self.appearance;
         settings.hide_whitespace = self.hide_whitespace;
         settings.knowledge_profile = self.knowledge_profile;
+        settings.allow_external_commands = self.allow_external_commands;
 
         let pat = self.pat.read(cx).value().trim().to_string();
         if !pat.is_empty() {
@@ -855,6 +858,19 @@ impl Render for SettingsView {
                         .checked(self.knowledge_profile)
                         .on_click(cx.listener(|this, on: &bool, window, cx| {
                             this.knowledge_profile = *on;
+                            this.save(window, cx);
+                        })),
+                ),
+            ),
+            entry(
+                Claude,
+                t!("settings.external_commands"),
+                Some(t!("settings.external_commands_hint").to_string()),
+                div().debug_selector(|| "external-commands".into()).child(
+                    Switch::new("external-commands")
+                        .checked(self.allow_external_commands)
+                        .on_click(cx.listener(|this, on: &bool, window, cx| {
+                            this.allow_external_commands = *on;
                             this.save(window, cx);
                         })),
                 ),
