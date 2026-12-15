@@ -11,6 +11,7 @@ pub use gpui_kit_assets::IconName;
 gpui_kit_assets::icon_assets!(
     pub ExtraIcons,
     [
+        ArrowUpRight,
         Circle,
         CircleDot,
         CircleQuestionMark,

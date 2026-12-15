@@ -124,6 +124,7 @@ Every font size comes from the type scale in `theme::text`. No other size appear
 - Under the title, facts as `kit::fact_chip`s (hairline `line` outline, mono `XS`, `muted`), wrapping. Only parts that carry a state are colored: the file count with `+n` in `ok` and `−n` in the must color, CI as `● CI passed` in `ok` / must / should for passed / failed / running, then the review state and the effort
 - Focus: an `accent_soft` box with an `accent` border at `alpha::SOFT_BORDER`
 - Review points: the severity as an uppercase mono word in its color, with no fill (`kit::severity_tag`, in a 72px column); on the right the title (semibold), location (mono `text::SM`, `muted`), detail, and code excerpt. The severity filters sit in the section heading: `REVIEW POINTS · MUST 1 · SHOULD 2 …` (mono uppercase). A click toggles a severity; one that is on is in its color, one that is off is `muted` at `alpha::DIMMED`
+- Call tree: one box per function, colored by its change. A location whose file is in the diff is an `accent` link to its lines; lines the diff does not show get `kit::not_in_diff_tag`. Each box with a location ends its header with a ghost `xsmall` `ArrowUpRight` button that opens it in the editor (as Zed's "open file" icon buttons)
 - Code excerpt: a bordered block with the path as its header. The target line has `accent` rules above and below
 - On failure: the panel shows the reason and a re-review button
 - A footer note: "Notes written by Claude Code from the diff. Use the points as starting places and decide on them yourself."
@@ -260,6 +261,7 @@ Sizes that are layout, not style (pane widths, the 72px severity column, the dia
 | `error_line(p, message)` | A one-line failure in the must color |
 | `scrim()` | The backdrop color behind a modal overlay |
 | `hint(p, message)` | An empty state or footer note |
+| `not_in_diff_tag(p, id)` | "not in the diff" (`EyeOff`, `XS`, `muted`, with a tooltip) next to a location the PR's diff does not show: review points and call tree functions |
 
 Multi-line text fields grow with their text: create the `TextareaState` with `.auto_grow(min_rows, ui::GROWN_ROWS)` and give the `Textarea` no fixed height.
 

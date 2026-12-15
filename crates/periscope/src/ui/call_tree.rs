@@ -9,12 +9,16 @@ use gpui::{
     AnyElement, App, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
     SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
-use gpui_component::{Icon, IconName, h_flex, v_flex};
+use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::{Icon, Sizable, h_flex, v_flex};
 use periscope_core::note::{CallChange, CallNode, PointTarget, call_rows};
 use rust_i18n::t;
 
+use crate::icons::IconName;
 use crate::theme::{Palette, c};
 use crate::theme::{alpha, radius, text};
+use crate::ui::kit;
+use crate::ui::note_pane::InDiff;
 
 /// The width of each level of indentation, and where in it the line runs.
 const INDENT: f32 = 22.;
@@ -87,6 +91,19 @@ fn connector(p: &Palette, own: bool, runs_on: bool) -> impl IntoElement {
         })
 }
 
+/// Runs on a click.
+type ClickFn = Box<dyn Fn(&mut Window, &mut App)>;
+
+/// What a function's box can do with its location.
+struct Place {
+    /// Shows its lines in the diff; `None` when the diff has no such file.
+    open: Option<ClickFn>,
+    /// Opens it in the editor, which reads the PR's worktree.
+    edit: ClickFn,
+    /// The diff does not show its lines.
+    not_in_diff: bool,
+}
+
 fn node_box(
     n: &CallNode,
     children: usize,
@@ -94,9 +111,8 @@ fn node_box(
     p: &Palette,
     mono: &SharedString,
     on_toggle: impl Fn(&mut Window, &mut App) + 'static,
-    on_open: Option<impl Fn(&mut Window, &mut App) + 'static>,
+    place: Option<Place>,
 ) -> impl IntoElement {
-    let openable = on_open.is_some();
     let (fg, soft) = change_colors(p, n.change);
     let toggle = (children > 0).then(|| {
         h_flex()
@@ -118,6 +134,65 @@ fn node_box(
                 d.text_size(text::XS).child(format!("+{children}"))
             })
             .on_click(move |_, window, cx| on_toggle(window, cx))
+    });
+    let (open, edit, not_in_diff) = match place {
+        Some(Place {
+            open,
+            edit,
+            not_in_diff,
+        }) => (open, Some(edit), not_in_diff),
+        None => (None, None, false),
+    };
+    // Like Zed's "open file" buttons: a small ghost icon button at the end
+    // of the header, explained in its tooltip.
+    let edit = edit.map(|edit| {
+        let id = format!("call-editor-{}", n.id);
+        div()
+            .flex_none()
+            .debug_selector({
+                let id = id.clone();
+                move || id
+            })
+            .child(
+                Button::new(SharedString::from(id))
+                    .ghost()
+                    .xsmall()
+                    .icon(Icon::new(IconName::ArrowUpRight))
+                    .tooltip(t!("note.key_editor").to_string())
+                    .on_click(move |_, window, cx| edit(window, cx)),
+            )
+    });
+    let location = n.location.clone().map(|l| {
+        let location = div()
+            .font_family(mono.clone())
+            .text_size(text::XS)
+            .text_color(c(p.muted))
+            .child(l);
+        let location = match open {
+            Some(open) => {
+                let id = format!("call-open-{}", n.id);
+                div()
+                    .id(SharedString::from(id.clone()))
+                    .debug_selector(move || id)
+                    .cursor_pointer()
+                    .hover(|s| s.underline())
+                    .tooltip(|window, cx| {
+                        gpui_component::tooltip::Tooltip::new(t!("note.open_in_diff").to_string())
+                            .build(window, cx)
+                    })
+                    .on_click(move |_, window, cx| open(window, cx))
+                    .child(location.text_color(c(p.accent)))
+                    .into_any_element()
+            }
+            None => location.into_any_element(),
+        };
+        // Lines the diff does not show are marked, as review points are.
+        h_flex().gap_1().child(location).when(not_in_diff, |el| {
+            let id = format!("call-not-in-diff-{}", n.id);
+            el.child(
+                kit::not_in_diff_tag(p, SharedString::from(id.clone())).debug_selector(move || id),
+            )
+        })
     });
     v_flex()
         .debug_selector({
@@ -150,61 +225,42 @@ fn node_box(
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(n.name.clone()),
                 )
-                .child(badge(p, n.change)),
+                .child(badge(p, n.change))
+                .children(edit),
         )
-        .children(n.location.clone().map(|l| {
-            let location = div()
-                .font_family(mono.clone())
-                .text_size(text::XS)
-                .text_color(c(p.muted))
-                .child(l);
-            match on_open {
-                Some(open) => {
-                    let id = format!("call-open-{}", n.id);
-                    div()
-                        .id(SharedString::from(id.clone()))
-                        .debug_selector(move || id)
-                        .cursor_pointer()
-                        .hover(|s| s.underline())
-                        .tooltip(|window, cx| {
-                            gpui_component::tooltip::Tooltip::new(
-                                t!("note.open_in_diff").to_string(),
-                            )
-                            .build(window, cx)
-                        })
-                        .on_click(move |_, window, cx| open(window, cx))
-                        .child(location.text_color(c(p.accent)))
-                        .into_any_element()
-                }
-                None => location.into_any_element(),
-            }
-        }))
+        .children(location)
         .children(
             n.note
                 .clone()
                 .map(|note| div().text_size(text::SM).child(note)),
         )
         .when(n.change != CallChange::Existing, |d| d.bg(soft))
-        .when(!openable, |d| d.opacity(alpha::DISABLED))
 }
 
 /// Folds or unfolds the node with the given id.
 pub type ToggleFn = dyn Fn(&String, &mut Window, &mut App);
 
-/// Shows a function's lines in the diff.
+/// Shows a function's lines in the diff, or opens them in the editor.
 pub type OpenFn = dyn Fn(&PointTarget, &mut Window, &mut App);
 
+/// Where a function is, and how much of it the PR's diff shows (`None`
+/// while the PR's files are loading).
+pub type Places = HashMap<String, (PointTarget, Option<InDiff>)>;
+
 /// The tree as rows; `toggle` folds or unfolds the node with the given id.
-/// The nodes in `targets` open their lines with `open`; the others are
-/// greyed out.
+/// A node in `places` opens its lines in the diff with `open` when the diff
+/// has its file, is marked when the diff does not show its lines, and opens
+/// in the editor with `edit` in any case.
+#[allow(clippy::too_many_arguments)]
 pub fn render(
     nodes: &[CallNode],
     collapsed: &HashSet<String>,
-    targets: &HashMap<String, PointTarget>,
+    places: &Places,
     p: &Palette,
     mono: &SharedString,
     toggle: Rc<ToggleFn>,
     open: Rc<OpenFn>,
+    edit: Rc<OpenFn>,
 ) -> AnyElement {
     v_flex()
         .debug_selector(|| "call-tree".into())
@@ -212,9 +268,21 @@ pub fn render(
         .children(call_rows(nodes, collapsed).into_iter().map(|row| {
             let id = row.node.id.clone();
             let toggle = toggle.clone();
-            let on_open = targets.get(&row.node.id).cloned().map(|target| {
-                let open = open.clone();
-                move |window: &mut Window, cx: &mut App| open(&target, window, cx)
+            let place = places.get(&row.node.id).cloned().map(|(target, in_diff)| {
+                let open = in_diff.is_some_and(|d| d.file).then(|| {
+                    let open = open.clone();
+                    let target = target.clone();
+                    Box::new(move |window: &mut Window, cx: &mut App| open(&target, window, cx))
+                        as ClickFn
+                });
+                let edit = edit.clone();
+                Place {
+                    open,
+                    not_in_diff: in_diff.is_some_and(|d| !d.lines),
+                    edit: Box::new(move |window: &mut Window, cx: &mut App| {
+                        edit(&target, window, cx)
+                    }),
+                }
             });
             h_flex()
                 .items_stretch()
@@ -227,7 +295,7 @@ pub fn render(
                     p,
                     mono,
                     move |window, cx| toggle(&id, window, cx),
-                    on_open,
+                    place,
                 ))
         }))
         .into_any_element()

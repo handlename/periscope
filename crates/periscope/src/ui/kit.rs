@@ -7,6 +7,7 @@
 //! `Button`s.
 
 use gpui::{Div, FontWeight, IntoElement, ParentElement, Styled, div};
+use gpui_component::Sizable;
 use gpui_component::{h_flex, v_flex};
 use periscope_core::note::Severity;
 
@@ -218,6 +219,25 @@ pub fn key_hint(p: &Palette, kbd: gpui_component::kbd::Kbd, label: impl Into<Str
         .text_color(c(p.muted))
         .child(kbd)
         .child(label.into())
+}
+
+/// Marks a location whose lines the PR's diff does not show (a review point,
+/// a call tree function): an `EyeOff` icon and "not in the diff" in `XS`
+/// `muted`, explained in a tooltip. `id` makes it hoverable for the tooltip.
+pub fn not_in_diff_tag(p: &Palette, id: impl Into<gpui::ElementId>) -> gpui::Stateful<Div> {
+    use gpui::{InteractiveElement, StatefulInteractiveElement};
+    h_flex()
+        .id(id)
+        .flex_none()
+        .gap_0p5()
+        .text_size(text::XS)
+        .text_color(c(p.muted))
+        .child(gpui_component::Icon::new(crate::icons::IconName::EyeOff).xsmall())
+        .child(rust_i18n::t!("note.not_in_diff").to_string())
+        .tooltip(|window, cx| {
+            gpui_component::tooltip::Tooltip::new(rust_i18n::t!("note.not_in_diff_tip").to_string())
+                .build(window, cx)
+        })
 }
 
 /// The backdrop color behind a modal overlay: black at `alpha::SCRIM` in both

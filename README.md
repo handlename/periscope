@@ -134,7 +134,7 @@ PRs stacked on each other (a PR whose base branch is another open PR's head bran
 
 Clicking a review point's location (`src/config.rs:42`, or a range such as `src/config.rs:40-44`) opens the Diff tab at those lines of the new version and marks them. A review point without a file and line has no link. Lines the diff does not show are marked "not in the diff" next to the location, and the point offers no **Comment** (GitHub refuses review comments outside the diff); opening one shows the top of its file instead. A point whose file is not in the diff offers no **Open in the diff** either.
 
-In the note's call tree, the location of a function the PR's diff shows is a link to its lines in the Diff tab. Functions outside the diff are greyed out.
+In the note's call tree, the location of a function whose file is in the PR's diff is a link to its lines in the Diff tab. As with review points, a function whose lines the diff does not show is marked "not in the diff" next to its location. The arrow button at the end of each function's header opens its file at that line in the editor, whether or not the diff shows it.
 
 **Conversation: Quote the review point in the question** (`?`, or the command palette) quotes the focused review point, or the one last clicked; it adds the point to the question to the agent with its severity, title, detail and location.
 
