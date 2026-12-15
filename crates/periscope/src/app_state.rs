@@ -8,9 +8,10 @@ use std::time::{Duration, SystemTime};
 
 use gpui::{AppContext, Context, Task};
 use periscope_core::agent_comments::Unplaced;
+use periscope_core::checks::{Check, rollup};
 use periscope_core::diff::Side;
 use periscope_core::knowledge::{KnowledgeState, PROFILE_BATCH, new_questions};
-use periscope_core::pr::{PrKey, PrSummary};
+use periscope_core::pr::{CiState, PrKey, PrSummary};
 use periscope_core::prompt::{FileChange, PrMeta};
 use periscope_core::queue::{JobKind, ReviewJob, ReviewQueue};
 use periscope_core::record::{PrRecord, Question, utc_timestamp};
@@ -102,6 +103,8 @@ pub struct AppState {
     pub quota: Quota,
     /// The open PRs of the stack of each PR whose body was loaded.
     pub stacks: HashMap<PrKey, Vec<PrSummary>>,
+    /// The checks on the head commit of each PR whose body was loaded.
+    pub checks: HashMap<PrKey, Vec<Check>>,
     /// The stacks opened in the PR list, by their first PR there; the
     /// others are folded under it.
     pub open_stacks: HashSet<PrKey>,
@@ -170,6 +173,7 @@ impl AppState {
             quota: store.load_quota(),
             clone_error: None,
             stacks: HashMap::new(),
+            checks: HashMap::new(),
             open_stacks: HashSet::new(),
             tools,
             has_pat: jobs.is_some(),
@@ -326,6 +330,7 @@ impl AppState {
         self.poll_error = None;
         self.prs = list.items;
         self.mark_selected_seen();
+        self.recheck_selected(cx);
         self.queue_auto_reviews();
         self.pump(cx);
         cx.notify();
@@ -421,6 +426,7 @@ impl AppState {
         ) {
             return;
         }
+        self.load_checks(key.clone(), cx);
         let Some(github) = self.jobs.as_ref().map(|j| j.github.clone()) else {
             return;
         };
@@ -445,6 +451,42 @@ impl AppState {
         .detach();
     }
 
+    /// Fetches the checks on the PR's head commit. They are only decoration: a
+    /// failure keeps the ones shown.
+    pub fn load_checks(&mut self, key: PrKey, cx: &mut Context<Self>) {
+        let Some(github) = self.github() else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let fetch_key = key.clone();
+            let checks = cx
+                .background_spawn(async move { github.pr_checks(&fetch_key) })
+                .await;
+            if let Ok(checks) = checks {
+                let _ = this.update(cx, |s, cx| {
+                    s.checks.insert(key, checks);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Fetches the selected PR's checks again after a poll when its CI is
+    /// still running or no longer matches the checks shown.
+    fn recheck_selected(&mut self, cx: &mut Context<Self>) {
+        let Some(key) = self.selected.clone() else {
+            return;
+        };
+        let Some(shown) = self.checks.get(&key) else {
+            return;
+        };
+        let ci = self.prs.iter().find(|p| p.key == key).and_then(|p| p.ci);
+        if ci == Some(CiState::Running) || ci != rollup(shown) {
+            self.load_checks(key, cx);
+        }
+    }
+
     /// Fetches everything shown for the PR again, keeping what is on screen
     /// until the new data arrives, and searches the list again for its checks
     /// and reviewers. A refresh already in flight is not started twice.
@@ -457,6 +499,7 @@ impl AppState {
         }
         self.refresh_errors.remove(&key);
         self.refresh(cx);
+        self.load_checks(key.clone(), cx);
         cx.spawn(async move |this, cx| {
             let fetch_key = key.clone();
             let fetched = cx

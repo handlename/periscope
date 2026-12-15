@@ -2,6 +2,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 
+use periscope_core::checks::{Check, CheckState};
 use periscope_core::note::parse_note;
 use periscope_core::pr::{CiState, PrKey, PrSummary, Reviewer, ReviewerState};
 use periscope_core::prompt::{FileChange, PrMeta};
@@ -192,6 +193,7 @@ pub fn state(dark: bool, locale: Option<&str>) -> AppState {
     }
     for pr in &prs {
         state.threads.insert(pr.key.clone(), threads());
+        state.checks.insert(pr.key.clone(), checks(pr.ci));
     }
     state.has_pat = true;
     state.selected = prs.first().map(|p| p.key.clone());
@@ -236,4 +238,39 @@ fn threads() -> ThreadsBody {
         ],
         reactions: HashMap::new(),
     }
+}
+
+/// Checks that add up to `ci`: two workflows of jobs and a commit status.
+fn checks(ci: Option<CiState>) -> Vec<Check> {
+    let Some(ci) = ci else {
+        return Vec::new();
+    };
+    let job = |name: &str, workflow: &str, run: u32, state| Check {
+        name: name.into(),
+        state,
+        url: Some(format!(
+            "https://github.com/example/api/actions/runs/{run}/job/1"
+        )),
+        workflow: Some(workflow.into()),
+        workflow_url: Some(format!("https://github.com/example/api/actions/runs/{run}")),
+    };
+    let test = match ci {
+        CiState::Passed => CheckState::Passed,
+        CiState::Failed => CheckState::Failed,
+        CiState::Running => CheckState::Running,
+    };
+    vec![
+        job("build (macos)", "CI", 1, CheckState::Passed),
+        job("build (linux)", "CI", 1, CheckState::Passed),
+        job("test", "CI", 1, test),
+        job("clippy", "Lint", 2, CheckState::Passed),
+        job("docs", "Lint", 2, CheckState::Skipped),
+        Check {
+            name: "coverage".into(),
+            state: CheckState::Passed,
+            url: Some("https://coverage.example.com/example/api".into()),
+            workflow: None,
+            workflow_url: None,
+        },
+    ]
 }
