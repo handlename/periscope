@@ -23,7 +23,7 @@ use crate::claude::ClaudeCodeRunner;
 use crate::env::Tools;
 use crate::git::Git;
 use crate::github::{
-    API_URL, DraftComment, GitHubClient, GitHubError, IssueComment, PrSearch, Reaction,
+    API_URL, DraftComment, GitHubClient, GitHubError, IssueComment, PrReview, PrSearch, Reaction,
     ReactionGroup, ReactionTarget, Reactions, ReviewEvent,
 };
 use crate::poller::{AskOutcome, JobOutcome, JobResult, Jobs, confirm_closed};
@@ -53,6 +53,8 @@ pub enum ThreadsBody {
         /// Root comment ids of resolved review threads.
         resolved: HashSet<u64>,
         issue: Vec<IssueComment>,
+        /// Submitted reviews with a verdict or a summary, oldest first.
+        reviews: Vec<PrReview>,
         reactions: HashMap<ReactionTarget, Reactions>,
     },
     Failed(String),
@@ -1280,6 +1282,7 @@ fn fetch_threads(github: &GitHubClient, key: &PrKey) -> Result<ThreadsBody, GitH
         review: build_threads(&github.review_comments(key)?),
         resolved: github.resolved_threads(key)?,
         issue: github.issue_comments(key)?,
+        reviews: github.pr_reviews(key)?,
         // Only decoration: the comments show without them.
         reactions: github.reactions(key).unwrap_or_default(),
     })

@@ -8,8 +8,9 @@ use periscope_core::prompt::{FileChange, PrMeta};
 use periscope_core::record::{PrRecord, Question};
 use periscope_core::settings::{Appearance, Locale, RepoSetting, Settings};
 
-use crate::app_state::{AppState, PrBody};
+use crate::app_state::{AppState, PrBody, ThreadsBody};
 use crate::env::Tools;
+use crate::github::{IssueComment, PrReview, ReviewVerdict};
 use crate::store::Store;
 
 const NOTE: &str = include_str!(concat!(
@@ -189,8 +190,50 @@ pub fn state(dark: bool, locale: Option<&str>) -> AppState {
             },
         );
     }
+    for pr in &prs {
+        state.threads.insert(pr.key.clone(), threads());
+    }
     state.has_pat = true;
     state.selected = prs.first().map(|p| p.key.clone());
     state.prs = prs;
     state
+}
+
+/// The Comments tab's fixture: a conversation with reviews and no review
+/// threads.
+fn threads() -> ThreadsBody {
+    let review = |id, author: &str, verdict, body: &str, at: &str| PrReview {
+        id,
+        author: author.into(),
+        verdict,
+        body: body.into(),
+        submitted_at: at.into(),
+    };
+    ThreadsBody::Loaded {
+        review: Vec::new(),
+        resolved: HashSet::new(),
+        issue: vec![IssueComment {
+            id: 1,
+            author: "octocat".into(),
+            body: "Moved the mtime read before the parse, as suggested.".into(),
+            created_at: "2026-12-08T10:00:00Z".into(),
+        }],
+        reviews: vec![
+            review(
+                2,
+                "carol",
+                ReviewVerdict::ChangesRequested,
+                "The cache can serve a stale config if the file changes between the read and the stat.",
+                "2026-12-08T09:00:00Z",
+            ),
+            review(
+                3,
+                "carol",
+                ReviewVerdict::Approved,
+                "Looks good now.",
+                "2026-12-08T11:00:00Z",
+            ),
+        ],
+        reactions: HashMap::new(),
+    }
 }
