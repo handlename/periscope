@@ -50,6 +50,7 @@ pub struct SettingsView {
     hide_whitespace: bool,
     knowledge_profile: bool,
     allow_external_commands: bool,
+    allow_network: bool,
     knowledge: Entity<TextareaState>,
     /// The profile as the view loaded or last saved it, so a save leaves an
     /// update made in the meantime alone unless the user edited the text.
@@ -196,6 +197,7 @@ impl SettingsView {
             hide_whitespace: settings.hide_whitespace,
             knowledge_profile: settings.knowledge_profile,
             allow_external_commands: settings.allow_external_commands,
+            allow_network: settings.allow_network,
             knowledge,
             knowledge_loaded,
             message: None,
@@ -309,6 +311,7 @@ impl SettingsView {
         settings.hide_whitespace = self.hide_whitespace;
         settings.knowledge_profile = self.knowledge_profile;
         settings.allow_external_commands = self.allow_external_commands;
+        settings.allow_network = self.allow_network;
 
         let pat = self.pat.read(cx).value().trim().to_string();
         if !pat.is_empty() {
@@ -871,6 +874,19 @@ impl Render for SettingsView {
                         .checked(self.allow_external_commands)
                         .on_click(cx.listener(|this, on: &bool, window, cx| {
                             this.allow_external_commands = *on;
+                            this.save(window, cx);
+                        })),
+                ),
+            ),
+            entry(
+                Claude,
+                t!("settings.network"),
+                Some(t!("settings.network_hint").to_string()),
+                div().debug_selector(|| "network".into()).child(
+                    Switch::new("network")
+                        .checked(self.allow_network)
+                        .on_click(cx.listener(|this, on: &bool, window, cx| {
+                            this.allow_network = *on;
                             this.save(window, cx);
                         })),
                 ),

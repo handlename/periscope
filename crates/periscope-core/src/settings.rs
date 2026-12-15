@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::agent::AgentAccess;
 use crate::pr::PrKey;
 
 pub const DEFAULT_POLL_INTERVAL_SECS: u64 = 300;
@@ -50,6 +51,9 @@ pub struct Settings {
     /// Whether the agent gets Bash, with Claude Code's own permission
     /// settings deciding which commands run (ADR 20).
     pub allow_external_commands: bool,
+    /// Whether the agent may fetch web pages and search the web, for design
+    /// documents and the like linked from the PR (ADR 21).
+    pub allow_network: bool,
 }
 
 impl Default for Settings {
@@ -72,6 +76,7 @@ impl Default for Settings {
             knowledge_profile: true,
             appearance: Appearance::System,
             allow_external_commands: false,
+            allow_network: false,
         }
     }
 }
@@ -199,6 +204,14 @@ impl Settings {
     /// Values under the minimum are raised to it.
     pub fn set_poll_interval_secs(&mut self, secs: u64) {
         self.poll_interval_secs = secs.max(MIN_POLL_INTERVAL_SECS);
+    }
+
+    /// What reviews and questions may do beyond reading the worktree.
+    pub fn agent_access(&self) -> AgentAccess {
+        AgentAccess {
+            external_commands: self.allow_external_commands,
+            network: self.allow_network,
+        }
     }
 
     pub fn clone_path(&self, key: &PrKey) -> Option<&Path> {
