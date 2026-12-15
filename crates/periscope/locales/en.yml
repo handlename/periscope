@@ -187,6 +187,8 @@ settings:
   knowledge_failed: "The last profile update failed: %{reason}"
   external_commands: Let the agent run commands such as Bash
   external_commands_hint: "Off: the agent can only read the worktree (Read, Grep, Glob). On: it also gets Bash, and Claude Code's own settings (permission rules, defaultMode and sandbox in ~/.claude/settings.json) decide which commands run. With defaultMode \"auto\", commands no rule allows can still run when Claude Code's classifier allows them. Periscope stops checking that the worktree stays unchanged. The PR's own Claude Code settings, hooks, MCP servers and CLAUDE.md are still ignored. The PR's content can steer the agent, so allow only commands you trust."
+  network: Let the agent access the network
+  network_hint: "Off: the agent cannot reach the network. On: reviews and questions can fetch web pages (WebFetch) and search the web (WebSearch) without asking, for design documents, specs and other pages the PR links to. Pages that need you to sign in are out of reach. The PR's content can steer the agent to send what it read to a URL, so turn this on only for PRs from people you trust. When commands are also allowed, deny rules in ~/.claude/settings.json still apply, and Bash's own network access is up to those settings."
   hide_whitespace: Hide whitespace changes
   usage_limit: Pause automatic reviews at
   five_hour: 5-hour usage

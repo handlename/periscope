@@ -187,6 +187,8 @@ settings:
   knowledge_failed: "前回のプロファイル更新に失敗しました: %{reason}"
   external_commands: Bash などのコマンド実行をエージェントに許可する
   external_commands_hint: "オフ: エージェントはワークツリーを読むだけです (Read, Grep, Glob)。オン: Bash も使えるようになり、どのコマンドを実行できるかは Claude Code 側の設定 (~/.claude/settings.json の permissions のルール、defaultMode、サンドボックス) が決めます。defaultMode が \"auto\" の場合、ルールにないコマンドも Claude Code の分類器が許可すれば実行されます。periscope はワークツリーが変更されていないかの確認をしなくなります。PR 内の Claude Code 設定・hooks・MCP サーバー・CLAUDE.md は引き続き読み込みません。PR の内容がエージェントを誘導しうるため、信頼できるコマンドだけを許可してください。"
+  network: ネットワークへのアクセスをエージェントに許可する
+  network_hint: "オフ: エージェントはネットワークにアクセスできません。オン: レビューと質問への回答で、PR がリンクしている設計資料や仕様などの Web ページの取得 (WebFetch) と Web 検索 (WebSearch) を確認なしで行えます。ログインが必要なページには届きません。PR の内容がエージェントを誘導し、読んだ内容を URL に送らせる可能性があるため、信頼できる人の PR に対してだけオンにしてください。コマンド実行も許可している場合、~/.claude/settings.json の deny ルールは引き続き効き、Bash からのネットワークアクセスはその設定次第です。"
   hide_whitespace: 空白の変更を隠す
   usage_limit: 自動レビューを止める利用率
   five_hour: 5 時間枠

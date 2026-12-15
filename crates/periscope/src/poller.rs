@@ -127,7 +127,7 @@ impl Jobs {
             model: settings.review_model.clone(),
             timeout: REVIEW_TIMEOUT,
             log: Some(self.store.new_log_path(key, "review")),
-            external_commands: settings.allow_external_commands,
+            access: settings.agent_access(),
         });
         self.ensure_untouched(&wt, &before, settings)?;
         result
@@ -168,7 +168,7 @@ impl Jobs {
             model: settings.ask_model.clone(),
             timeout: ASK_TIMEOUT,
             log: Some(self.store.new_log_path(key, &format!("ask-{question_id}"))),
-            external_commands: settings.allow_external_commands,
+            access: settings.agent_access(),
         });
         self.ensure_untouched(&wt, &before, settings)?;
         let answer = result.map_err(|e| e.to_string())?;
@@ -317,7 +317,7 @@ mod tests {
     use std::sync::Mutex;
 
     use mockito::{Server, ServerGuard};
-    use periscope_core::agent::AgentError;
+    use periscope_core::agent::{AgentAccess, AgentError};
     use periscope_core::diff::Side;
     use periscope_core::note::parse_note;
     use periscope_core::record::Question;
@@ -335,8 +335,8 @@ mod tests {
     #[derive(Default)]
     struct FakeRunner {
         dirty: bool,
-        /// `external_commands` of each review.
-        commands: Mutex<Vec<bool>>,
+        /// `access` of each review.
+        access: Mutex<Vec<AgentAccess>>,
         /// What `ask` answers instead of echoing the question.
         answer: Option<String>,
         prompts: Mutex<Vec<String>>,
@@ -346,7 +346,7 @@ mod tests {
     impl AgentRunner for FakeRunner {
         fn review(&self, req: &ReviewRequest) -> Result<ReviewOutcome, AgentError> {
             self.prompts.lock().unwrap().push(req.prompt.clone());
-            self.commands.lock().unwrap().push(req.external_commands);
+            self.access.lock().unwrap().push(req.access);
             if self.dirty {
                 std::fs::write(req.cwd.join("pwned.txt"), "x").unwrap();
             }
@@ -517,7 +517,37 @@ mod tests {
             .jobs
             .run(&review_job(&e.head), &e.settings, &PrRecord::default());
         assert!(matches!(result, Ok(JobOutcome::Reviewed(_))), "{result:?}");
-        assert_eq!(*e.runner.commands.lock().unwrap(), [true]);
+        assert_eq!(
+            *e.runner.access.lock().unwrap(),
+            [AgentAccess {
+                external_commands: true,
+                network: false,
+            }]
+        );
+    }
+
+    #[test]
+    fn network_access_keeps_the_worktree_check() {
+        let mut e = env(FakeRunner {
+            dirty: true,
+            ..FakeRunner::default()
+        });
+        e.settings.allow_network = true;
+        mock_pr(&mut e.server, &e.head, "open");
+        let result = e
+            .jobs
+            .run(&review_job(&e.head), &e.settings, &PrRecord::default());
+        assert!(
+            matches!(result, Err(ref m) if m.contains("changed files")),
+            "{result:?}"
+        );
+        assert_eq!(
+            *e.runner.access.lock().unwrap(),
+            [AgentAccess {
+                external_commands: false,
+                network: true,
+            }]
+        );
     }
 
     #[test]

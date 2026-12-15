@@ -14,8 +14,8 @@ pub struct ReviewRequest {
     pub timeout: Duration,
     /// Where the session's stream is written as it arrives.
     pub log: Option<PathBuf>,
-    /// Whether the agent may run commands, as Claude Code's own settings allow.
-    pub external_commands: bool,
+    /// What the agent may do beyond reading the worktree.
+    pub access: AgentAccess,
 }
 
 #[derive(Debug, Clone)]
@@ -32,7 +32,17 @@ pub struct AskRequest {
     pub model: Option<String>,
     pub timeout: Duration,
     pub log: Option<PathBuf>,
+    pub access: AgentAccess,
+}
+
+/// What reviews and questions may do beyond reading the worktree, as the
+/// user allows in Settings › Claude. Both are off by default.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AgentAccess {
+    /// Bash, with Claude Code's own settings deciding which commands run (ADR 20).
     pub external_commands: bool,
+    /// WebFetch and WebSearch, pre-approved (ADR 21).
+    pub network: bool,
 }
 
 /// A knowledge profile update: no PR, no session and no tools.
@@ -85,6 +95,10 @@ pub trait AgentRunner: Send + Sync {
 /// The tools the agent always has, pre-approved.
 const READ_TOOLS: &str = "Read,Grep,Glob";
 
+/// The tools that reach the network, pre-approved while the user allows it
+/// (ADR 21).
+const NETWORK_TOOLS: &str = "WebFetch,WebSearch";
+
 /// Flags that keep the agent read-only and ignore the PR's own Claude Code config.
 /// The prompt goes on stdin because `--tools` takes a variable number of values.
 ///
@@ -93,9 +107,17 @@ const READ_TOOLS: &str = "Read,Grep,Glob";
 /// `--restricted` gives way to `--safe-mode --setting-sources user`, which
 /// still ignores the PR's settings, hooks, MCP servers, skills and
 /// `CLAUDE.md`, and no permission mode is forced.
-fn isolation_args(model: Option<&str>, external_commands: bool) -> Vec<String> {
+///
+/// With `network` the agent also gets WebFetch and WebSearch, pre-approved
+/// in either case; a deny rule in the user's settings still wins while
+/// those settings are loaded (ADR 21).
+fn isolation_args(model: Option<&str>, access: AgentAccess) -> Vec<String> {
+    let mut allowed = READ_TOOLS.to_string();
+    if access.network {
+        allowed = format!("{allowed},{NETWORK_TOOLS}");
+    }
     let mut args: Vec<String> = vec!["-p".into()];
-    if external_commands {
+    if access.external_commands {
         args.extend(
             [
                 "--safe-mode",
@@ -103,12 +125,11 @@ fn isolation_args(model: Option<&str>, external_commands: bool) -> Vec<String> {
                 "user",
                 "--strict-mcp-config",
                 "--tools",
-                "Read,Grep,Glob,Bash",
-                "--allowedTools",
-                READ_TOOLS,
             ]
             .map(String::from),
         );
+        // Bash is available but not pre-approved: the user's rules decide.
+        args.extend([format!("{allowed},Bash"), "--allowedTools".into(), allowed]);
     } else {
         args.extend(
             [
@@ -117,14 +138,16 @@ fn isolation_args(model: Option<&str>, external_commands: bool) -> Vec<String> {
                 "--settings",
                 r#"{"disableAllHooks":true}"#,
                 "--tools",
-                READ_TOOLS,
-                "--allowedTools",
-                READ_TOOLS,
-                "--permission-mode",
-                "dontAsk",
             ]
             .map(String::from),
         );
+        args.extend([
+            allowed.clone(),
+            "--allowedTools".into(),
+            allowed,
+            "--permission-mode".into(),
+            "dontAsk".into(),
+        ]);
     }
     args.extend(
         [
@@ -142,22 +165,14 @@ fn isolation_args(model: Option<&str>, external_commands: bool) -> Vec<String> {
     args
 }
 
-pub fn claude_review_args(
-    schema: &str,
-    model: Option<&str>,
-    external_commands: bool,
-) -> Vec<String> {
-    let mut args = isolation_args(model, external_commands);
+pub fn claude_review_args(schema: &str, model: Option<&str>, access: AgentAccess) -> Vec<String> {
+    let mut args = isolation_args(model, access);
     args.extend(["--json-schema".to_string(), schema.to_string()]);
     args
 }
 
-pub fn claude_ask_args(
-    session_id: &str,
-    model: Option<&str>,
-    external_commands: bool,
-) -> Vec<String> {
-    let mut args = isolation_args(model, external_commands);
+pub fn claude_ask_args(session_id: &str, model: Option<&str>, access: AgentAccess) -> Vec<String> {
+    let mut args = isolation_args(model, access);
     args.extend(["--resume".to_string(), session_id.to_string()]);
     args
 }
@@ -295,7 +310,7 @@ mod tests {
 
     #[test]
     fn review_args_are_isolated() {
-        let args = claude_review_args("{\"type\":\"object\"}", None, false);
+        let args = claude_review_args("{\"type\":\"object\"}", None, AgentAccess::default());
         assert_isolated(&args);
         assert_eq!(
             args.last().map(String::as_str),
@@ -306,16 +321,25 @@ mod tests {
 
     #[test]
     fn ask_args_are_isolated() {
-        let args = claude_ask_args("s1", None, false);
+        let args = claude_ask_args("s1", None, AgentAccess::default());
         assert_isolated(&args);
         assert!(!args.contains(&"--json-schema".to_string()));
     }
 
+    const COMMANDS: AgentAccess = AgentAccess {
+        external_commands: true,
+        network: false,
+    };
+    const NETWORK: AgentAccess = AgentAccess {
+        external_commands: false,
+        network: true,
+    };
+
     #[test]
     fn external_commands_leave_permissions_to_claude_code() {
         for args in [
-            claude_review_args("{}", None, true),
-            claude_ask_args("s1", None, true),
+            claude_review_args("{}", None, COMMANDS),
+            claude_ask_args("s1", None, COMMANDS),
         ] {
             let pos = |flag: &str| args.iter().position(|a| a == flag);
             let value = |flag: &str| pos(flag).map(|i| args[i + 1].as_str());
@@ -335,6 +359,57 @@ mod tests {
             assert!(pos("--restricted").is_none());
             assert!(pos("--permission-mode").is_none());
             assert!(!args.iter().any(|a| a.contains("bypassPermissions")));
+        }
+    }
+
+    #[test]
+    fn network_tools_are_added_and_pre_approved() {
+        let pos = |args: &[String], flag: &str| args.iter().position(|a| a == flag);
+        let value = |args: &[String], flag: &str| pos(args, flag).map(|i| args[i + 1].clone());
+        // Still restricted: only the web tools are added.
+        let args = claude_review_args("{}", None, NETWORK);
+        assert!(pos(&args, "--restricted").is_some());
+        assert_eq!(
+            value(&args, "--permission-mode").as_deref(),
+            Some("dontAsk")
+        );
+        assert_eq!(
+            value(&args, "--tools").as_deref(),
+            Some("Read,Grep,Glob,WebFetch,WebSearch")
+        );
+        assert_eq!(
+            value(&args, "--allowedTools").as_deref(),
+            Some("Read,Grep,Glob,WebFetch,WebSearch")
+        );
+        assert!(!args.iter().any(|a| a.contains("Bash")));
+
+        let both = AgentAccess {
+            external_commands: true,
+            network: true,
+        };
+        let args = claude_ask_args("s1", None, both);
+        assert_eq!(value(&args, "--setting-sources").as_deref(), Some("user"));
+        assert_eq!(
+            value(&args, "--tools").as_deref(),
+            Some("Read,Grep,Glob,WebFetch,WebSearch,Bash")
+        );
+        assert_eq!(
+            value(&args, "--allowedTools").as_deref(),
+            Some("Read,Grep,Glob,WebFetch,WebSearch")
+        );
+    }
+
+    #[test]
+    fn isolated_args_have_no_network_tools() {
+        for args in [
+            claude_review_args("{}", None, AgentAccess::default()),
+            claude_ask_args("s1", None, COMMANDS),
+        ] {
+            assert!(
+                !args
+                    .iter()
+                    .any(|a| a.contains("WebFetch") || a.contains("WebSearch"))
+            );
         }
     }
 
@@ -373,21 +448,24 @@ mod tests {
 
     #[test]
     fn ask_args_include_resume() {
-        let args = claude_ask_args("abc-123", None, false);
+        let args = claude_ask_args("abc-123", None, AgentAccess::default());
         let i = args.iter().position(|a| a == "--resume").unwrap();
         assert_eq!(args[i + 1], "abc-123");
     }
 
     #[test]
     fn a_model_is_passed_only_when_set() {
-        let args = claude_ask_args("s1", Some("sonnet"), false);
+        let args = claude_ask_args("s1", Some("sonnet"), AgentAccess::default());
         let i = args.iter().position(|a| a == "--model").unwrap();
         assert_eq!(args[i + 1], "sonnet");
-        let args = claude_review_args("{}", Some("claude-opus-5-5"), false);
+        let args = claude_review_args("{}", Some("claude-opus-5-5"), AgentAccess::default());
         assert_isolated(&args);
         assert_eq!(args.last().map(String::as_str), Some("{}"));
         assert!(args.contains(&"claude-opus-5-5".to_string()));
-        assert!(!claude_review_args("{}", None, false).contains(&"--model".to_string()));
+        assert!(
+            !claude_review_args("{}", None, AgentAccess::default())
+                .contains(&"--model".to_string())
+        );
     }
 
     fn stdout(fields: &str) -> String {
