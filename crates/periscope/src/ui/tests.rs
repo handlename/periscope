@@ -292,8 +292,13 @@ fn a_call_tree_function_opens_the_diff(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(
         bounds(cx, "call-open-h".into()).is_none(),
-        "a file outside the diff is greyed out"
+        "a file outside the diff has no link to it"
     );
+    assert!(
+        bounds(cx, "call-not-in-diff-h".into()).is_some(),
+        "and is marked"
+    );
+    assert!(bounds(cx, "call-not-in-diff-c".into()).is_none());
 
     let link = bounds(cx, "call-open-c".into()).expect("link to the diff");
     cx.simulate_click(link.center(), Modifiers::default());
@@ -307,6 +312,44 @@ fn a_call_tree_function_opens_the_diff(cx: &mut TestAppContext) {
     let (_, range) = highlight.expect("marked lines");
     assert_eq!(range.path().as_ref(), "src/lib.rs");
     assert_eq!((range.start(), range.end()), (1, 1));
+}
+
+#[gpui::test]
+fn a_call_tree_function_outside_the_diff_opens_in_the_editor(cx: &mut TestAppContext) {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("args");
+    let editor = dir.path().join("fake-editor");
+    std::fs::write(
+        &editor,
+        format!("#!/bin/sh\necho \"$@\" > '{}'\n", out.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut s = state();
+    s.settings.editor = format!("{} {{file}}:{{line}}", editor.display());
+    let worktree = s.store.worktree_path(&key(1));
+    std::fs::create_dir_all(&worktree).unwrap();
+    let (root, cx) = setup_with(cx, s);
+    cx.simulate_resize(size(px(1400.), px(2400.)));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    // src/handler.rs is not in the PR's diff; the worktree still has it.
+    let button = bounds(cx, "call-editor-h".into()).expect("open in editor");
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    for _ in 0..100 {
+        if std::fs::read_to_string(&out).is_ok_and(|a| a.ends_with('\n')) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let args = std::fs::read_to_string(&out).expect("the editor ran");
+    assert_eq!(
+        args.trim(),
+        format!("{}:12", worktree.join("src/handler.rs").display())
+    );
 }
 
 #[gpui::test]

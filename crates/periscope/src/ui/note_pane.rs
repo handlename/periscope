@@ -15,7 +15,6 @@ use periscope_core::quote::{Source, quote};
 use rust_i18n::t;
 
 use crate::app_state::{AppState, PrBody, ReviewDisplay};
-use crate::icons::IconName;
 use crate::theme::{Palette, c, palette, severity_colors};
 use crate::theme::{alpha, radius, text};
 use crate::ui::find::{self, FindBar, FindOp, Findable};
@@ -201,6 +200,17 @@ impl NotePane {
     /// The lines of the focused point, when it names them.
     pub fn focused_target(&self, cx: &App) -> Option<PointTarget> {
         self.focused_point(cx)?.target()
+    }
+
+    /// Opens `target`'s file at its first line in the editor. The file need
+    /// not be in the diff: the selected PR's worktree has it.
+    fn open_in_editor(&mut self, target: &PointTarget, cx: &mut Context<Self>) {
+        let Some(key) = self.state.read(cx).selected.clone() else {
+            return;
+        };
+        self.state.update(cx, |s, cx| {
+            s.open_line_in_editor(&key, &target.path, target.start, false, cx)
+        });
     }
 
     /// Where the focused point stands in the diff, once the PR's files are in.
@@ -435,14 +445,15 @@ impl NotePane {
                                 call_tree::render(
                                     &note.call_tree,
                                     &self.collapsed,
-                                    &match state.bodies.get(&key) {
-                                        Some(PrBody::Loaded { files, .. }) => note
-                                            .call_tree
-                                            .iter()
-                                            .filter_map(|n| Some((n.id.clone(), n.target(files)?)))
-                                            .collect(),
-                                        _ => Default::default(),
-                                    },
+                                    &note
+                                        .call_tree
+                                        .iter()
+                                        .filter_map(|n| {
+                                            let target = n.target()?;
+                                            let in_diff = diff_presence(state, &key, &target);
+                                            Some((n.id.clone(), (target, in_diff)))
+                                        })
+                                        .collect(),
                                     p,
                                     &mono,
                                     std::rc::Rc::new(cx.listener(|this, id: &String, _, cx| {
@@ -451,6 +462,11 @@ impl NotePane {
                                     std::rc::Rc::new(cx.listener(
                                         |_, target: &PointTarget, _, cx| {
                                             cx.emit(RevealPoint(target.clone()))
+                                        },
+                                    )),
+                                    std::rc::Rc::new(cx.listener(
+                                        |this, target: &PointTarget, _, cx| {
+                                            this.open_in_editor(target, cx)
                                         },
                                     )),
                                 ),
@@ -922,21 +938,9 @@ fn point_view(
         .gap_1()
         .child(location)
         .when(in_diff.is_some_and(|d| !d.lines), |el| {
+            let id = format!("point-not-in-diff-{ix}");
             el.child(
-                h_flex()
-                    .id(SharedString::from(format!("point-not-in-diff-{ix}")))
-                    .debug_selector(move || format!("point-not-in-diff-{ix}"))
-                    .gap_0p5()
-                    .text_size(text::XS)
-                    .text_color(c(p.muted))
-                    .child(gpui_component::Icon::new(IconName::EyeOff).xsmall())
-                    .child(t!("note.not_in_diff").to_string())
-                    .tooltip(|window, cx| {
-                        gpui_component::tooltip::Tooltip::new(
-                            t!("note.not_in_diff_tip").to_string(),
-                        )
-                        .build(window, cx)
-                    }),
+                kit::not_in_diff_tag(p, SharedString::from(id.clone())).debug_selector(move || id),
             )
         });
     h_flex()
