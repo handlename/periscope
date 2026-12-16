@@ -23,8 +23,8 @@ use periscope_core::checks::{CheckState, Tally, group};
 use periscope_core::diff::{DiffLine, LineKind, Side};
 use periscope_core::emoji::Completion;
 use periscope_core::find::DiffMatch;
-use periscope_core::note::{PointTarget, Severity};
-use periscope_core::pr::PrKey;
+use periscope_core::note::{Effort, PointTarget, Severity};
+use periscope_core::pr::{CiState, PrKey, PrSummary};
 use periscope_core::prompt::FileChange;
 use periscope_core::suggestion;
 use rust_i18n::t;
@@ -1651,6 +1651,8 @@ impl Render for PrPane {
         let refreshing = state.refreshing.contains(&key);
         let refresh_error = state.refresh_errors.get(&key).cloned();
         let url = key.html_url();
+        let meta = meta_line(state, &pr, p);
+        let facts = facts(state, &key, p);
         let form_open = self.open_form(cx).is_some();
         let tabs = TabBar::new("pr-tabs")
             .underline()
@@ -1687,12 +1689,14 @@ impl Render for PrPane {
                     .text_color(c(p.fg))
                     .child(pr.title.clone()),
             )
+            .child(meta)
             .child(
                 h_flex()
                     .gap_3()
+                    .py_1()
                     .text_size(text::SM)
                     .text_color(c(p.muted))
-                    .child(div().font_family(mono.clone()).child(key.to_string()))
+                    .child(div().flex_1().min_w_0().children(facts))
                     .child(
                         Button::new("refresh-pr")
                             .ghost()
@@ -1966,6 +1970,106 @@ impl Render for PrPane {
 const CI_BAR_WIDTH: f32 = 120.;
 const CI_BAR_HEIGHT: f32 = 6.;
 const CI_LIST_HEIGHT: f32 = 240.;
+
+/// The line under the header's title: `owner/repo#n · author → base ·
+/// head`, mono and `muted`, with the author's avatar.
+fn meta_line(state: &AppState, pr: &PrSummary, p: &'static Palette) -> AnyElement {
+    let base = match state.bodies.get(&pr.key) {
+        Some(PrBody::Loaded { meta, .. }) => Some(meta.base_ref.clone()),
+        _ => Some(pr.base_ref.clone()).filter(|b| !b.is_empty()),
+    };
+    let line = h_flex()
+        .debug_selector(|| "pr-meta".into())
+        .mt_0p5()
+        .flex_wrap()
+        .gap_1p5()
+        .text_size(text::XS)
+        .text_color(c(p.muted))
+        .child(pr.key.to_string())
+        .child("·")
+        .child(crate::ui::avatar::avatar(&pr.author, false, 14., p))
+        .child(match &base {
+            Some(base) => format!("{} → {base}", pr.author),
+            None => pr.author.clone(),
+        })
+        .child("·")
+        .child(pr.head_sha.chars().take(7).collect::<String>());
+    match crate::theme::mono_family() {
+        Some(mono) => line.font_family(mono),
+        None => line,
+    }
+    .into_any_element()
+}
+
+/// The PR's facts as quiet chips, left of the header's actions: the diff's
+/// size with its additions and deletions colored, CI in its state's color
+/// when no checks are listed under it, and from the note the review state
+/// and the effort. None while there is nothing to show.
+fn facts(state: &AppState, key: &PrKey, p: &'static Palette) -> Option<AnyElement> {
+    let pr = state.summary(key);
+    let note = state.records.get(key).and_then(|r| r.note.as_ref());
+    let mut chips: Vec<gpui::Div> = Vec::new();
+    if let Some(PrBody::Loaded { files, .. }) = state.bodies.get(key) {
+        let (add, del) = files
+            .iter()
+            .fold((0, 0), |(a, d), f| (a + f.additions, d + f.deletions));
+        chips.push(
+            kit::fact_chip(p)
+                .debug_selector(|| "fact-files".into())
+                .child(t!("facts.file_count", n = files.len()).to_string())
+                .child(div().text_color(c(p.ok)).child(format!("+{add}")))
+                .child(
+                    div()
+                        .text_color(c(p.severity[0].0))
+                        .child(format!("−{del}")),
+                ),
+        );
+    }
+    // The checks line already shows CI when the PR has checks.
+    let has_checks = state.checks.get(key).is_some_and(|c| !c.is_empty());
+    if !has_checks {
+        let ci = pr.and_then(|pr| pr.ci).map(|ci| match ci {
+            CiState::Passed => (p.ok, t!("ci.passed")),
+            CiState::Failed => (p.severity[0].0, t!("ci.failed")),
+            CiState::Running => (p.severity[1].0, t!("ci.running")),
+        });
+        if let Some((color, label)) = ci {
+            chips.push(
+                kit::fact_chip(p)
+                    .debug_selector(|| "fact-ci".into())
+                    .text_color(c(color))
+                    .child("●")
+                    .child(label.to_string()),
+            );
+        } else if let Some(n) = note.filter(|n| !n.ci.is_empty()) {
+            chips.push(kit::fact_chip(p).child(format!("CI {}", n.ci)));
+        }
+    }
+    if let Some(n) = note {
+        if !n.review_state.is_empty() {
+            chips.push(kit::fact_chip(p).child(n.review_state.clone()));
+        }
+        let effort = match n.effort {
+            Effort::S => "S",
+            Effort::M => "M",
+            Effort::L => "L",
+        };
+        chips.push(
+            kit::fact_chip(p)
+                .debug_selector(|| "fact-effort".into())
+                .child(t!("facts.effort").to_string())
+                .child(div().text_color(c(p.fg)).child(effort)),
+        );
+    }
+    (!chips.is_empty()).then(|| {
+        h_flex()
+            .debug_selector(|| "pr-facts".into())
+            .flex_wrap()
+            .gap_1p5()
+            .children(chips)
+            .into_any_element()
+    })
+}
 
 fn check_color(state: CheckState, p: &Palette) -> u32 {
     match state {
