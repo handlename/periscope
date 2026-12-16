@@ -102,6 +102,8 @@ menu:
   palette: コマンドパレット…
   open_editor: worktree をエディタで開く
   toggle_agents: エージェントとの対話ペインを表示 / 非表示
+  toggle_list: PR 一覧を表示 / 非表示
+  toggle_zoom: 作業中のペインをズーム
   refresh: 一覧を再取得
   refresh_pr: この PR を再取得
   review: 選択中の PR をレビュー
@@ -158,6 +160,10 @@ root:
   command_placeholder: "PR を検索、またはコマンドを実行…"
   hide_agents: 対話ペインを隠す
   show_agents: 対話ペインを表示
+  hide_list: PR 一覧を隠す
+  show_list: PR 一覧を表示
+  zoom: 作業中のペインをズーム
+  unzoom: ズームを戻す
   settings: 設定
   close_settings: 設定を閉じる
   hide_pr: PR ペインを隠す
@@ -352,6 +358,8 @@ cmd:
   next_step: "ノート: 図解の次のステップ"
   toggle_pr: "表示: PR ペインの表示を切り替え"
   toggle_agents: "表示: エージェント対話ペインの表示を切り替え"
+  toggle_list: "表示: PR 一覧の表示を切り替え"
+  toggle_zoom: "表示: 作業中のペインをズーム / 元に戻す"
   quit: "periscope: 終了"
 palette:
   placeholder: "コマンドを入力、# で PR を検索"

@@ -68,7 +68,9 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.note.previousStep` | Previous diagram step | `left` | `Panes` |
 | `periscope.note.nextStep` | Next diagram step | `right` | `Panes` |
 | `periscope.view.togglePrPane` | Show or hide the PR pane | `cmd-\` |  |
-| `periscope.view.toggleAgentPane` | Show or hide the agent conversations pane | `alt-cmd-\` |  |
+| `periscope.view.toggleAgentPane` | Show or hide the agent conversations pane (in a narrow window, its drawer) | `alt-cmd-\` |  |
+| `periscope.view.toggleListPane` | Show or hide the PR list (in a narrow window, its drawer) | `cmd-b` |  |
+| `periscope.view.toggleZoom` | Zoom the pane the keyboard is in to fill the window, or put it back | `shift-escape` |  |
 | `periscope.view.toggleFileTree` | Show or hide the file list |  |  |
 | `periscope.view.toggleChecks` | Show or hide the CI checks under the PR's title |  |  |
 | `periscope.view.toggleHideWhitespace` | Show or hide whitespace changes in the diff |  |  |

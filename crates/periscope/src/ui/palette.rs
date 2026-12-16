@@ -147,6 +147,8 @@ pub fn commands() -> Vec<(String, Box<dyn Action>)> {
         (t!("cmd.next_step").into(), Box::new(NextStep)),
         (t!("cmd.toggle_pr").into(), Box::new(ToggleRightPane)),
         (t!("cmd.toggle_agents").into(), Box::new(ToggleAgentPane)),
+        (t!("cmd.toggle_list").into(), Box::new(ToggleListPane)),
+        (t!("cmd.toggle_zoom").into(), Box::new(ToggleZoom)),
         (t!("cmd.quit").into(), Box::new(Quit)),
     ]
 }

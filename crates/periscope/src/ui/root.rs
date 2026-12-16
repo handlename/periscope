@@ -42,6 +42,8 @@ actions!(
         OpenSettings,
         ToggleRightPane,
         ToggleAgentPane,
+        ToggleListPane,
+        ToggleZoom,
         OpenInEditor,
         OpenLineInEditor,
         FindInPane,
@@ -136,10 +138,12 @@ pub fn set_menus(cx: &mut gpui::App) {
         Menu::new(t!("menu.view").to_string()).items([
             item("menu.palette", Box::new(ToggleCommandPalette)),
             MenuItem::separator(),
+            item("menu.toggle_list", Box::new(ToggleListPane)),
             item("menu.toggle_agents", Box::new(ToggleAgentPane)),
             item("menu.toggle_pr", Box::new(ToggleRightPane)),
             item("menu.toggle_files", Box::new(ToggleFileTree)),
             item("menu.toggle_checks", Box::new(ToggleChecks)),
+            item("menu.toggle_zoom", Box::new(ToggleZoom)),
             MenuItem::separator(),
             item("pr.description", Box::new(ShowDescription)),
             item("pr.diff", Box::new(ShowDiff)),
@@ -188,6 +192,8 @@ const SETTINGS_WIDTH: f32 = 960.;
 /// The width of the command field in the title bar.
 const COMMAND_FIELD_WIDTH: f32 = 360.;
 const NOTE_PANE: usize = 2;
+/// The height of the status bar.
+const STATUS_BAR_HEIGHT: f32 = 28.;
 /// How far from a divider a double click still counts as on it: the width of
 /// the band that drags it.
 const DIVIDER_SLOP: f32 = 5.;
@@ -200,6 +206,18 @@ pub fn divider_at(x: f32, left: f32, sizes: &[f32]) -> Option<usize> {
         edge += w;
         (x - edge).abs() <= DIVIDER_SLOP
     })
+}
+
+/// Whether a window `width` wide is too narrow for the panes as columns at
+/// their default widths: the PR list, the agent conversations when
+/// `agents` is on, the note, and the PR pane when `pr` is open. Then the PR
+/// list and the agent conversations open as drawers over the note.
+pub fn is_compact(width: f32, agents: bool, pr: bool) -> bool {
+    let needed = PANE_WIDTHS[0]
+        + if agents { PANE_WIDTHS[1] } else { 0. }
+        + PANE_WIDTHS[NOTE_PANE]
+        + if pr { PANE_WIDTHS[3] } else { 0. };
+    width < needed
 }
 
 /// The pane a divider's double click restores, with its default width.
@@ -264,6 +282,18 @@ pub struct RootView {
     pub pr_pane: Entity<PrPane>,
     pub settings: Option<Entity<SettingsView>>,
     pub right_open: bool,
+    /// Whether the PR list is a column (when the window is wide enough).
+    pub list_open: bool,
+    /// The pane drawn over the whole window, as Zed's zoom.
+    pub zoomed: Option<PaneFocus>,
+    /// The PR list or agent conversations drawn as a drawer over the note,
+    /// when the window is too narrow for them as columns.
+    pub drawer: Option<PaneFocus>,
+    /// Whether the window was too narrow for the panes as columns when it
+    /// was last drawn (see `is_compact`).
+    pub compact: bool,
+    /// The window's width when it was last drawn.
+    width: f32,
     pub panes: Entity<ResizableState>,
     pub palette: Option<Entity<CommandPalette>>,
     /// The pane find works in: the one last clicked.
@@ -312,7 +342,7 @@ impl RootView {
                 cx.notify();
             }),
         ];
-        Self {
+        let mut this = Self {
             state,
             pr_list,
             agents,
@@ -320,6 +350,11 @@ impl RootView {
             pr_pane,
             settings: None,
             right_open: true,
+            list_open: true,
+            zoomed: None,
+            drawer: None,
+            compact: false,
+            width: 0.,
             panes: cx.new(|_| ResizableState::default()),
             palette: None,
             find_pane: find::Pane::Note,
@@ -327,7 +362,22 @@ impl RootView {
             focus,
             _subscriptions: subscriptions,
             _palette_subscription: None,
+        };
+        // PERISCOPE_PREVIEW_LAYOUT=drawer|zoom opens the PR list's drawer
+        // (in a narrow window) or zooms the PR pane in the fixture preview,
+        // for screenshots.
+        #[cfg(debug_assertions)]
+        if std::env::var_os("PERISCOPE_PREVIEW").is_some() {
+            match std::env::var("PERISCOPE_PREVIEW_LAYOUT").as_deref() {
+                Ok("drawer") => this.drawer = Some(PaneFocus::List),
+                Ok("zoom") => {
+                    this.pane_focus = PaneFocus::Pr;
+                    this.zoomed = Some(PaneFocus::Pr);
+                }
+                _ => {}
+            }
         }
+        this
     }
 
     /// Quotes what is selected in the pane last clicked into the question to
@@ -367,12 +417,18 @@ impl RootView {
     /// Moves the keyboard to `pane`: it is shown if hidden, and its label
     /// is marked. The note's focus starts on its first point.
     pub fn focus_pane(&mut self, pane: PaneFocus, window: &mut Window, cx: &mut Context<Self>) {
+        if self.zoomed.is_some_and(|z| z != pane) {
+            self.zoomed = None;
+        }
         match pane {
-            PaneFocus::Agent if !self.state.read(cx).settings.agent_pane => {
-                self.toggle_agent_pane(cx)
+            PaneFocus::Agent => self.show_agents(cx),
+            PaneFocus::List if self.compact => self.drawer = Some(PaneFocus::List),
+            PaneFocus::List => self.list_open = true,
+            PaneFocus::Pr => {
+                self.right_open = true;
+                self.drawer = None;
             }
-            PaneFocus::Pr => self.right_open = true,
-            _ => {}
+            PaneFocus::Note => self.drawer = None,
         }
         self.mark_pane(pane, cx);
         if pane == PaneFocus::Note {
@@ -496,9 +552,7 @@ impl RootView {
     /// Moves the keyboard to the question to the agent, after what is
     /// already typed, opening the agent conversations pane.
     pub fn focus_question(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.state.read(cx).settings.agent_pane {
-            self.toggle_agent_pane(cx);
-        }
+        self.show_agents(cx);
         let input = self.agents.read(cx).question.read(cx).input.clone();
         input.update(cx, |s, cx| {
             let end = s.value().len();
@@ -511,9 +565,7 @@ impl RootView {
     /// Adds `quoted` to the question to the agent, opening the agent
     /// conversations pane.
     fn insert_quote(&mut self, quoted: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.state.read(cx).settings.agent_pane {
-            self.toggle_agent_pane(cx);
-        }
+        self.show_agents(cx);
         let input = self.agents.read(cx).question.read(cx).input.clone();
         input.update(cx, |s, cx| {
             let mut value = s.value().to_string();
@@ -532,7 +584,7 @@ impl RootView {
     /// Finds in the pane last clicked, or the note when that pane is hidden.
     pub fn find(&mut self, op: FindOp, window: &mut Window, cx: &mut Context<Self>) {
         let pane = match self.find_pane {
-            find::Pane::Agent if !self.state.read(cx).settings.agent_pane => find::Pane::Note,
+            find::Pane::Agent if !self.agents_shown(cx) => find::Pane::Note,
             find::Pane::Pr if !self.right_open => find::Pane::Note,
             pane => pane,
         };
@@ -578,12 +630,90 @@ impl RootView {
         cx.notify();
     }
 
+    /// Shows or hides the agent conversations: as a column, remembered in
+    /// the settings, or as a drawer when the window is too narrow.
     pub fn toggle_agent_pane(&mut self, cx: &mut Context<Self>) {
+        if self.compact {
+            self.toggle_drawer(PaneFocus::Agent, cx);
+            return;
+        }
+        let on = !self.state.read(cx).settings.agent_pane;
         self.state.update(cx, |s, cx| {
             let mut settings = s.settings.clone();
-            settings.agent_pane = !settings.agent_pane;
+            settings.agent_pane = on;
             s.save_error = s.save_settings(settings, cx).err();
         });
+        // Turning the column on can leave the window too narrow for it; it
+        // then opens as a drawer.
+        if on && is_compact(self.width, true, self.right_open) {
+            self.drawer = Some(PaneFocus::Agent);
+        }
+        cx.notify();
+    }
+
+    /// Shows the agent conversations, if hidden.
+    fn show_agents(&mut self, cx: &mut Context<Self>) {
+        if self.compact {
+            self.drawer = Some(PaneFocus::Agent);
+            cx.notify();
+        } else if !self.state.read(cx).settings.agent_pane {
+            self.toggle_agent_pane(cx);
+        }
+    }
+
+    /// Whether the agent conversations are shown, as a column or a drawer.
+    fn agents_shown(&self, cx: &gpui::App) -> bool {
+        if self.compact {
+            self.drawer == Some(PaneFocus::Agent) || self.zoomed == Some(PaneFocus::Agent)
+        } else {
+            self.state.read(cx).settings.agent_pane
+        }
+    }
+
+    /// Shows or hides the PR list: as a column, or as a drawer when the
+    /// window is too narrow.
+    pub fn toggle_list_pane(&mut self, cx: &mut Context<Self>) {
+        if self.compact {
+            self.toggle_drawer(PaneFocus::List, cx);
+        } else {
+            self.list_open = !self.list_open;
+            cx.notify();
+        }
+    }
+
+    /// Opens `pane`'s drawer, the keyboard moving to it, or closes it.
+    fn toggle_drawer(&mut self, pane: PaneFocus, cx: &mut Context<Self>) {
+        if self.drawer == Some(pane) {
+            self.drawer = None;
+        } else {
+            self.drawer = Some(pane);
+            self.mark_pane(pane, cx);
+        }
+        cx.notify();
+    }
+
+    /// Shows or hides the PR pane.
+    fn toggle_right_pane(&mut self) {
+        self.right_open = !self.right_open;
+        if !self.right_open && self.zoomed == Some(PaneFocus::Pr) {
+            self.zoomed = None;
+        }
+    }
+
+    /// Draws the pane the keyboard works in over the whole window, or puts
+    /// it back, as Zed's zoom.
+    pub fn toggle_zoom(&mut self, cx: &mut Context<Self>) {
+        let pane = self.pane_focus;
+        if self.zoomed == Some(pane) {
+            self.zoomed = None;
+        } else {
+            self.zoomed = Some(pane);
+            self.drawer = None;
+            if pane == PaneFocus::Pr {
+                self.right_open = true;
+            }
+        }
+        cx.notify();
     }
 
     pub fn toggle_hide_whitespace(&mut self, cx: &mut Context<Self>) {
@@ -622,6 +752,34 @@ impl RootView {
         };
         let key = order[next].clone();
         self.state.update(cx, |s, cx| s.select(key, cx));
+    }
+}
+
+impl RootView {
+    /// A pane's column: its label above its view. The same element is drawn
+    /// in a drawer or zoomed over the window.
+    fn pane_view(&self, pane: PaneFocus, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let p = palette(cx);
+        let (selector, name, view): (&'static str, _, gpui::AnyView) = match pane {
+            PaneFocus::List => ("pane-list", t!("pane.list"), self.pr_list.clone().into()),
+            PaneFocus::Agent => ("pane-agents", t!("pane.agents"), self.agents.clone().into()),
+            PaneFocus::Note => ("pane-note", t!("pane.note"), self.note.clone().into()),
+            PaneFocus::Pr => ("pane-pr", t!("pane.pr"), self.pr_pane.clone().into()),
+        };
+        div()
+            .debug_selector(move || selector.into())
+            .capture_any_mouse_down(cx.listener(move |this, _, _, cx| this.mark_pane(pane, cx)))
+            .size_full()
+            .when(matches!(pane, PaneFocus::List | PaneFocus::Agent), |el| {
+                el.border_r_1()
+            })
+            .when(pane == PaneFocus::Pr, |el| el.border_l_1())
+            .border_color(c(p.line))
+            .flex()
+            .flex_col()
+            .child(kit::pane_label(p, name, self.pane_focus == pane))
+            .child(div().flex_1().min_h_0().child(view))
+            .into_any_element()
     }
 }
 
@@ -677,6 +835,20 @@ impl Render for RootView {
         let p = palette(cx);
         let in_settings = self.settings.is_some();
         let agents_open = self.state.read(cx).settings.agent_pane;
+        self.width = f32::from(window.viewport_size().width);
+        let compact = is_compact(self.width, agents_open, self.right_open);
+        if compact != self.compact {
+            self.compact = compact;
+            if !compact {
+                self.drawer = None;
+            }
+        }
+        let agents_shown = self.agents_shown(cx);
+        let list_shown = if compact {
+            self.drawer == Some(PaneFocus::List)
+        } else {
+            self.list_open
+        };
         let state = self.state.read(cx);
         let title = state
             .selected
@@ -797,7 +969,7 @@ impl Render for RootView {
         })
         .collect::<Vec<_>>();
         let status_bar = StatusBar::new()
-            .h(px(28.))
+            .h(px(STATUS_BAR_HEIGHT))
             .px_1()
             .border_t_1()
             .border_color(c(p.line))
@@ -806,14 +978,32 @@ impl Render for RootView {
             .text_size(text::XS)
             .text_color(c(p.muted))
             .left(
+                Button::new("toggle-list")
+                    .ghost()
+                    .xsmall()
+                    .icon(IconName::PanelLeft)
+                    .selected(list_shown && !in_settings)
+                    .disabled(in_settings)
+                    .tooltip_with_action(
+                        if list_shown {
+                            t!("root.hide_list").to_string()
+                        } else {
+                            t!("root.show_list").to_string()
+                        },
+                        &ToggleListPane,
+                        None,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_list_pane(cx))),
+            )
+            .left(
                 Button::new("toggle-agents")
                     .ghost()
                     .xsmall()
                     .icon(IconName::Bot)
-                    .selected(agents_open && !in_settings)
+                    .selected(agents_shown && !in_settings)
                     .disabled(in_settings)
                     .tooltip_with_action(
-                        if agents_open {
+                        if agents_shown {
                             t!("root.hide_agents").to_string()
                         } else {
                             t!("root.show_agents").to_string()
@@ -868,6 +1058,28 @@ impl Render for RootView {
                 )
             })
             .right(
+                Button::new("toggle-zoom")
+                    .ghost()
+                    .xsmall()
+                    .icon(if self.zoomed.is_some() {
+                        IconName::Minimize
+                    } else {
+                        IconName::Maximize
+                    })
+                    .selected(self.zoomed.is_some() && !in_settings)
+                    .disabled(in_settings)
+                    .tooltip_with_action(
+                        if self.zoomed.is_some() {
+                            t!("root.unzoom").to_string()
+                        } else {
+                            t!("root.zoom").to_string()
+                        },
+                        &ToggleZoom,
+                        None,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_zoom(cx))),
+            )
+            .right(
                 Button::new("toggle-right")
                     .ghost()
                     .xsmall()
@@ -884,10 +1096,65 @@ impl Render for RootView {
                         None,
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.right_open = !this.right_open;
+                        this.toggle_right_pane();
                         cx.notify();
                     })),
             );
+        let floating = |pane: PaneFocus| {
+            self.zoomed == Some(pane) || (self.compact && self.drawer == Some(pane))
+        };
+        let column = |this: &Self, pane: PaneFocus, cx: &mut Context<Self>| {
+            if floating(pane) {
+                div().size_full().into_any_element()
+            } else {
+                this.pane_view(pane, cx)
+            }
+        };
+        let list_column = column(self, PaneFocus::List, cx);
+        let agents_column = column(self, PaneFocus::Agent, cx);
+        let note_column = column(self, PaneFocus::Note, cx);
+        let pr_column = column(self, PaneFocus::Pr, cx);
+        let drawer = self
+            .drawer
+            .filter(|d| self.compact && self.zoomed != Some(*d))
+            .map(|d| {
+                let width = match d {
+                    PaneFocus::Agent => PANE_WIDTHS[1],
+                    _ => PANE_WIDTHS[0],
+                };
+                div()
+                    .id("drawer")
+                    .debug_selector(|| "drawer".into())
+                    .occlude()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .h_full()
+                    .w(px(width))
+                    .bg(c(p.bg))
+                    .shadow_lg()
+                    .on_mouse_down_out(cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                        // A click in the status bar leaves it to the bar's
+                        // buttons, which toggle the drawers themselves.
+                        let bar = window.viewport_size().height - px(STATUS_BAR_HEIGHT);
+                        if e.position.y < bar && this.drawer.take().is_some() {
+                            cx.notify();
+                        }
+                    }))
+                    .child(self.pane_view(d, cx))
+            });
+        let zoomed = self.zoomed.map(|z| {
+            div()
+                .id("zoomed")
+                .debug_selector(|| "zoomed".into())
+                .occlude()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .bg(c(p.bg))
+                .child(self.pane_view(z, cx))
+        });
         let body = div()
             .relative()
             .size_full()
@@ -896,95 +1163,32 @@ impl Render for RootView {
                     .with_state(&self.panes)
                     .child(
                         resizable_panel()
+                            .visible(self.list_open && !self.compact)
                             .size(px(PANE_WIDTHS[0]))
                             .size_range(px(240.)..px(480.))
-                            .child(
-                                div()
-                                    .debug_selector(|| "pane-list".into())
-                                    .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
-                                        this.mark_pane(PaneFocus::List, cx)
-                                    }))
-                                    .size_full()
-                                    .border_r_1()
-                                    .border_color(c(p.line))
-                                    .flex()
-                                    .flex_col()
-                                    .child(kit::pane_label(
-                                        p,
-                                        t!("pane.list"),
-                                        self.pane_focus == PaneFocus::List,
-                                    ))
-                                    .child(div().flex_1().min_h_0().child(self.pr_list.clone())),
-                            ),
+                            .child(list_column),
                     )
                     .child(
                         resizable_panel()
-                            .visible(agents_open)
+                            .visible(agents_open && !self.compact)
                             .size(px(PANE_WIDTHS[1]))
-                            .child(
-                                div()
-                                    .debug_selector(|| "pane-agents".into())
-                                    .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
-                                        this.mark_pane(PaneFocus::Agent, cx)
-                                    }))
-                                    .size_full()
-                                    .border_r_1()
-                                    .border_color(c(p.line))
-                                    .flex()
-                                    .flex_col()
-                                    .child(kit::pane_label(
-                                        p,
-                                        t!("pane.agents"),
-                                        self.pane_focus == PaneFocus::Agent,
-                                    ))
-                                    .child(div().flex_1().min_h_0().child(self.agents.clone())),
-                            ),
+                            .child(agents_column),
                     )
                     .child(
-                        resizable_panel().size(px(PANE_WIDTHS[2])).child(
-                            div()
-                                .debug_selector(|| "pane-note".into())
-                                .capture_any_mouse_down(
-                                    cx.listener(|this, _, _, cx| {
-                                        this.mark_pane(PaneFocus::Note, cx)
-                                    }),
-                                )
-                                .size_full()
-                                .flex()
-                                .flex_col()
-                                .child(kit::pane_label(
-                                    p,
-                                    t!("pane.note"),
-                                    self.pane_focus == PaneFocus::Note,
-                                ))
-                                .child(div().flex_1().min_h_0().child(self.note.clone())),
-                        ),
+                        resizable_panel()
+                            .size(px(PANE_WIDTHS[2]))
+                            .child(note_column),
                     )
                     .child(
                         resizable_panel()
                             .visible(self.right_open)
                             .size(px(PANE_WIDTHS[3]))
-                            .child(
-                                div()
-                                    .debug_selector(|| "pane-pr".into())
-                                    .capture_any_mouse_down(cx.listener(|this, _, _, cx| {
-                                        this.mark_pane(PaneFocus::Pr, cx)
-                                    }))
-                                    .size_full()
-                                    .border_l_1()
-                                    .border_color(c(p.line))
-                                    .flex()
-                                    .flex_col()
-                                    .child(kit::pane_label(
-                                        p,
-                                        t!("pane.pr"),
-                                        self.pane_focus == PaneFocus::Pr,
-                                    ))
-                                    .child(div().flex_1().min_h_0().child(self.pr_pane.clone())),
-                            ),
+                            .child(pr_column),
                     ),
             )
-            .child(divider_reset(self.panes.clone()));
+            .child(divider_reset(self.panes.clone()))
+            .children(drawer)
+            .children(zoomed);
         v_flex()
             .key_context("Panes")
             .track_focus(&self.focus)
@@ -998,10 +1202,12 @@ impl Render for RootView {
                 cx.listener(|this, _: &CloseSettings, window, cx| this.close_settings(window, cx)),
             )
             .on_action(cx.listener(|this, _: &ToggleRightPane, _, cx| {
-                this.right_open = !this.right_open;
+                this.toggle_right_pane();
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ToggleAgentPane, _, cx| this.toggle_agent_pane(cx)))
+            .on_action(cx.listener(|this, _: &ToggleListPane, _, cx| this.toggle_list_pane(cx)))
+            .on_action(cx.listener(|this, _: &ToggleZoom, _, cx| this.toggle_zoom(cx)))
             .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.select_next(-1, cx)))
             .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.select_next(1, cx)))
             .on_action(cx.listener(|this, _: &FocusListPane, window, cx| {

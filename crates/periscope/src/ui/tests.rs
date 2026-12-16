@@ -155,7 +155,7 @@ fn setup_with(
         let view = cx.new(|cx| RootView::new(app_state, window, cx));
         Root::new(view, window, cx)
     });
-    vcx.simulate_resize(size(px(1400.), px(900.)));
+    vcx.simulate_resize(size(px(1800.), px(900.)));
     let view = vcx.update(|_, cx| root.read(cx).view().clone().downcast::<RootView>().unwrap());
     vcx.update(|window, cx| window.draw(cx).clear(cx));
     vcx.run_until_parked();
@@ -206,7 +206,7 @@ fn settings_float_above_the_panes(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_knowledge_profile_is_turned_off_without_touching_it(cx: &mut TestAppContext) {
     let (root, cx) = setup(cx);
-    cx.simulate_resize(size(px(1400.), px(2000.)));
+    cx.simulate_resize(size(px(1800.), px(2000.)));
     let state = cx.update(|_, cx| root.read(cx).state.clone());
     cx.update(|_, cx| state.read(cx).store.save_knowledge("- Knows Rust").unwrap());
     cx.update(|window, cx| root.update(cx, |r, cx| r.open_settings(window, cx)));
@@ -225,7 +225,7 @@ fn the_knowledge_profile_is_turned_off_without_touching_it(cx: &mut TestAppConte
 #[gpui::test]
 fn models_are_picked_from_a_menu_and_saved(cx: &mut TestAppContext) {
     let (root, cx) = setup(cx);
-    cx.simulate_resize(size(px(1400.), px(2000.)));
+    cx.simulate_resize(size(px(1800.), px(2000.)));
     let state = cx.update(|_, cx| root.read(cx).state.clone());
     cx.update(|window, cx| root.update(cx, |r, cx| r.open_settings(window, cx)));
     let open = bounds(cx, "settings-floating".into()).unwrap();
@@ -254,7 +254,7 @@ fn a_review_point_opens_the_diff_at_its_lines(cx: &mut TestAppContext) {
     note.review_points[0].location = "the overall design".into();
     note.review_points[0].code = None;
     let (root, cx) = setup_with(cx, s);
-    cx.simulate_resize(size(px(1400.), px(2400.)));
+    cx.simulate_resize(size(px(1800.), px(2400.)));
     let state = cx.update(|_, cx| root.read(cx).state.clone());
     cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
     cx.run_until_parked();
@@ -286,7 +286,7 @@ fn a_call_tree_function_opens_the_diff(cx: &mut TestAppContext) {
     let note = s.records.get_mut(&key(1)).unwrap().note.as_mut().unwrap();
     note.call_tree[1].location = Some("src/lib.rs:1".into());
     let (root, cx) = setup_with(cx, s);
-    cx.simulate_resize(size(px(1400.), px(2400.)));
+    cx.simulate_resize(size(px(1800.), px(2400.)));
     let state = cx.update(|_, cx| root.read(cx).state.clone());
     cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
     cx.run_until_parked();
@@ -331,7 +331,7 @@ fn a_call_tree_function_outside_the_diff_opens_in_the_editor(cx: &mut TestAppCon
     let worktree = s.store.worktree_path(&key(1));
     std::fs::create_dir_all(&worktree).unwrap();
     let (root, cx) = setup_with(cx, s);
-    cx.simulate_resize(size(px(1400.), px(2400.)));
+    cx.simulate_resize(size(px(1800.), px(2400.)));
     let state = cx.update(|_, cx| root.read(cx).state.clone());
     cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
     cx.run_until_parked();
@@ -2591,7 +2591,7 @@ fn reactions_show_who_reacted_and_toggle(cx: &mut TestAppContext) {
         .create();
     let (root, cx) = setup_with(cx, state_with_github(server.url()));
     // Tall enough that the conversation, under the reviews, is in view.
-    cx.simulate_resize(size(px(1400.), px(1400.)));
+    cx.simulate_resize(size(px(1800.), px(1400.)));
     let state = cx.update(|_, cx| root.read(cx).state.clone());
     cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
     cx.dispatch_action(ShowComments);
@@ -2838,7 +2838,7 @@ fn review_threads_show_under_their_lines_in_the_diff(cx: &mut TestAppContext) {
         .create();
     let (root, cx) = setup_with(cx, state_with_github(server.url()));
     // Tall enough that the last thread is in view under the pane labels.
-    cx.simulate_resize(size(px(1400.), px(1000.)));
+    cx.simulate_resize(size(px(1800.), px(1000.)));
     let state = cx.update(|_, cx| root.read(cx).state.clone());
     cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
     cx.dispatch_action(ShowDiff);
@@ -3695,7 +3695,7 @@ fn the_theme_follows_the_appearance_setting(cx: &mut TestAppContext) {
 #[gpui::test]
 fn settings_search_finds_a_setting_in_another_category(cx: &mut TestAppContext) {
     let (root, cx) = setup(cx);
-    cx.simulate_resize(size(px(1400.), px(2000.)));
+    cx.simulate_resize(size(px(1800.), px(2000.)));
     cx.update(|window, cx| root.update(cx, |r, cx| r.open_settings(window, cx)));
     assert!(
         bounds(cx, "hide-whitespace".into()).is_some(),
@@ -3713,7 +3713,7 @@ fn settings_search_finds_a_setting_in_another_category(cx: &mut TestAppContext) 
 fn a_theme_choice_applies_without_a_save_button(cx: &mut TestAppContext) {
     use periscope_core::settings::Appearance;
     let (root, cx) = setup(cx);
-    cx.simulate_resize(size(px(1400.), px(2000.)));
+    cx.simulate_resize(size(px(1800.), px(2000.)));
     let state = cx.update(|_, cx| root.read(cx).state.clone());
     cx.update(|window, cx| root.update(cx, |r, cx| r.open_settings(window, cx)));
     let dark = bounds(cx, "appearance-dark".into()).expect("Dark button");
@@ -3728,7 +3728,7 @@ fn open_keybindings(
     root: &Entity<RootView>,
     cx: &mut VisualTestContext,
 ) -> Entity<crate::ui::keybindings::KeybindingsView> {
-    cx.simulate_resize(size(px(1400.), px(2000.)));
+    cx.simulate_resize(size(px(1800.), px(2000.)));
     cx.update(|window, cx| root.update(cx, |r, cx| r.open_settings(window, cx)));
     let category = bounds(cx, "settings-cat-keys".into()).expect("shortcuts category");
     cx.simulate_click(category.center(), Modifiers::default());
@@ -3835,7 +3835,7 @@ fn keys_shared_by_two_commands_are_flagged(cx: &mut TestAppContext) {
 #[gpui::test]
 fn settings_search_finds_the_shortcuts_page(cx: &mut TestAppContext) {
     let (root, cx) = setup(cx);
-    cx.simulate_resize(size(px(1400.), px(2000.)));
+    cx.simulate_resize(size(px(1800.), px(2000.)));
     cx.update(|window, cx| root.update(cx, |r, cx| r.open_settings(window, cx)));
     let view = cx.update(|_, cx| root.read(cx).settings.clone().unwrap());
     cx.update(|window, cx| view.update(cx, |v, cx| v.search_for_test("shortcut", window, cx)));
@@ -4142,7 +4142,7 @@ fn review_points_are_marked_in_the_diff_gutter(cx: &mut TestAppContext) {
         files.push(f);
     }
     let (root, cx) = setup_with(cx, s);
-    cx.simulate_resize(size(px(1400.), px(2400.)));
+    cx.simulate_resize(size(px(1800.), px(2400.)));
     let state = cx.update(|_, cx| root.read(cx).state.clone());
     cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
     cx.run_until_parked();
@@ -4187,4 +4187,119 @@ fn review_points_are_marked_in_the_diff_gutter(cx: &mut TestAppContext) {
         (range.start(), range.end()),
         (t.start as usize, t.end as usize)
     );
+}
+
+#[test]
+fn the_panes_need_their_default_widths_as_columns() {
+    use crate::ui::root::is_compact;
+    // All four panes: 340 + 280 + 480 + 560.
+    assert!(is_compact(1440., true, true));
+    assert!(!is_compact(1660., true, true));
+    // Without the agent conversations the three panes fit a laptop.
+    assert!(!is_compact(1440., false, true));
+    assert!(!is_compact(1100., true, false));
+}
+
+#[gpui::test]
+fn a_narrow_window_opens_the_list_and_agents_as_drawers(cx: &mut TestAppContext) {
+    use crate::ui::root::{FocusAgentPane, FocusListPane, FocusNotePane, ToggleListPane};
+    let (root, cx) = setup(cx);
+    cx.simulate_resize(size(px(1440.), px(900.)));
+    assert!(bounds(cx, "pane-list".into()).is_none(), "no list column");
+    assert!(
+        bounds(cx, "pane-agents".into()).is_none(),
+        "no agents column"
+    );
+    let note = bounds(cx, "pane-note".into()).unwrap();
+    let pr = bounds(cx, "pane-pr".into()).unwrap();
+    assert!(
+        note.right() <= pr.left(),
+        "the note and the PR pane side by side"
+    );
+
+    cx.dispatch_action(FocusListPane);
+    let drawer = bounds(cx, "drawer".into()).expect("the list drawer opens");
+    let list = bounds(cx, "pane-list".into()).unwrap();
+    assert!(drawer.contains(&list.center()));
+    assert!(
+        drawer.left() <= note.left() && drawer.right() > note.left(),
+        "over the note"
+    );
+    assert_eq!(
+        bounds(cx, "pane-note".into()),
+        Some(note),
+        "the columns stay put"
+    );
+
+    cx.dispatch_action(FocusNotePane);
+    assert!(
+        bounds(cx, "drawer".into()).is_none(),
+        "moving to the note closes it"
+    );
+
+    cx.dispatch_action(FocusAgentPane);
+    let drawer = bounds(cx, "drawer".into()).expect("the agents drawer opens");
+    assert!(drawer.contains(&bounds(cx, "pane-agents".into()).unwrap().center()));
+    // The agent pane setting is left alone.
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    assert!(cx.update(|_, cx| state.read(cx).settings.agent_pane));
+
+    // The list key swaps the drawer, and closes it when pressed again.
+    cx.dispatch_action(ToggleListPane);
+    assert!(bounds(cx, "pane-list".into()).is_some());
+    assert!(bounds(cx, "pane-agents".into()).is_none());
+    cx.dispatch_action(ToggleListPane);
+    assert!(bounds(cx, "drawer".into()).is_none());
+
+    // Widening the window puts the columns back.
+    cx.dispatch_action(FocusListPane);
+    cx.simulate_resize(size(px(1800.), px(900.)));
+    assert!(bounds(cx, "drawer".into()).is_none());
+    for pane in ["pane-list", "pane-agents", "pane-note", "pane-pr"] {
+        assert!(bounds(cx, pane.into()).is_some(), "{pane} is missing");
+    }
+}
+
+#[gpui::test]
+fn the_list_column_can_be_hidden_in_a_wide_window(cx: &mut TestAppContext) {
+    use crate::ui::root::{FocusListPane, ToggleListPane};
+    let (_, cx) = setup(cx);
+    cx.dispatch_action(ToggleListPane);
+    assert!(bounds(cx, "pane-list".into()).is_none());
+    assert!(bounds(cx, "drawer".into()).is_none());
+    cx.dispatch_action(FocusListPane);
+    assert!(bounds(cx, "pane-list".into()).is_some());
+}
+
+#[gpui::test]
+fn zoom_draws_the_active_pane_over_the_window(cx: &mut TestAppContext) {
+    use crate::ui::root::{FocusNotePane, FocusPrPane, ToggleZoom};
+    let (_, cx) = setup(cx);
+    let list = bounds(cx, "pane-list".into()).unwrap();
+    cx.dispatch_action(FocusPrPane);
+    cx.dispatch_action(ToggleZoom);
+    let zoomed = bounds(cx, "zoomed".into()).expect("zoomed");
+    let pr = bounds(cx, "pane-pr".into()).unwrap();
+    assert_eq!(pr.left(), list.left(), "from the window's left edge");
+    assert!(zoomed.contains(&pr.center()));
+    assert!(pr.size.width > px(1700.));
+
+    cx.dispatch_action(ToggleZoom);
+    assert!(bounds(cx, "zoomed".into()).is_none());
+
+    // Moving to another pane puts the zoomed one back.
+    cx.dispatch_action(ToggleZoom);
+    cx.dispatch_action(FocusNotePane);
+    assert!(bounds(cx, "zoomed".into()).is_none());
+    assert!(bounds(cx, "pane-pr".into()).is_some());
+}
+
+#[gpui::test]
+fn shift_escape_zooms(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    cx.simulate_keystrokes("shift-escape");
+    assert!(bounds(cx, "zoomed".into()).is_some());
+    assert!(cx.update(|_, cx| root.read(cx).zoomed.is_some()));
+    cx.simulate_keystrokes("shift-escape");
+    assert!(bounds(cx, "zoomed".into()).is_none());
 }

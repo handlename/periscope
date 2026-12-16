@@ -102,6 +102,8 @@ menu:
   palette: Command Palette…
   open_editor: Open the worktree in the editor
   toggle_agents: Show or hide the agent conversations pane
+  toggle_list: Show or hide the PR list
+  toggle_zoom: Zoom the active pane
   refresh: Refresh list
   refresh_pr: Refresh this PR
   review: Review the selected PR
@@ -158,6 +160,10 @@ root:
   command_placeholder: "Search PRs or run a command…"
   hide_agents: Hide agent pane
   show_agents: Show agent pane
+  hide_list: Hide PR list
+  show_list: Show PR list
+  zoom: Zoom the active pane
+  unzoom: Unzoom
   settings: Settings
   close_settings: Close settings
   hide_pr: Hide PR pane
@@ -352,6 +358,8 @@ cmd:
   next_step: "Note: Next diagram step"
   toggle_pr: "View: Show or hide the PR pane"
   toggle_agents: "View: Show or hide the agent conversations pane"
+  toggle_list: "View: Show or hide the PR list"
+  toggle_zoom: "View: Zoom the active pane, or put it back"
   quit: "periscope: Quit"
 palette:
   placeholder: "Type a command, or # to find a PR"
