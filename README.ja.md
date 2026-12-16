@@ -107,7 +107,7 @@ GitHub の検索は、トークンで読めないリポジトリをエラーな�
 - **リポジトリとクローン先**: **リポジトリを追加…** でローカルクローンのフォルダを選ぶと、github.com の git remote（`origin` を優先）から `owner/repo` を取り出します。クローン先が設定されていないリポジトリの PR は「クローン先未設定」と表示され、レビューされません。その PR の **クローン先を設定…** から Finder でクローンを選べます。
 - **テーマ**: システム（macOS の外観に従う。既定）、ライト、ダーク。
 - **言語**: 英語か日本語。レビューノートと回答もこの言語で書かれます。
-- **差分**: **空白の変更を隠す** をオンにすると、`git diff -w` と同じく空白だけの変更を差分タブから除きます。空白だけが変わった行は変更なしとして新しい内容で表示されます。コマンドパレットの **PR pane: Show or hide whitespace changes in the diff** でも切り替えられます。
+- **差分**: **空白の変更を隠す** をオンにすると、`git diff -w` と同じく空白だけの変更を差分タブから除きます。空白だけが変わった行は変更なしとして新しい内容で表示されます。コマンドパレットの **PR pane: Show or hide whitespace changes in the diff** でも切り替えられます。 **diff で折りたたむファイル** には、`.gitattributes` で `linguist-generated` のファイルに加えて差分タブで最初から折りたたむファイルのパターンを 1 行に 1 つ書きます。パターンは `.gitattributes` と同じく読まれます（`*.lock` はどのフォルダでも一致、`/go.sum` はルートだけ、`docs/**` は `docs` 以下すべて）。`#` で始まる行は無視されます。
 - **エディタのコマンド**: PR ペインの **エディタで開く**（⌘O）が PR の worktree に対して実行するコマンド。worktree のパスを最後の引数に足して実行します（既定は `code`）。コマンドは空白で区切られ（ダブルクォートで囲むと 1 語）、シェルを通さずに実行されます。例: `cursor`、`zed`、`open -a Xcode`、`open -a "Visual Studio Code"`。`claude` や `git` と同じ `PATH` から探します。worktree は PR の一次レビューを一度実行すると作られます。
 
   差分タブの行にポインタを合わせると、行番号とコードの間にボタンが出ます。クリックすると、worktree のそのファイルをその行で開きます。コマンドパレットの **Diff: Open the line in the editor** は、ポインタの下の行、なければ最後にクリックした行を開きます。削除された行は、新しいファイルの最も近い行で開きます。行番号は各エディタが読める形で渡します: VS Code、Cursor、Windsurf、VSCodium には `--goto file:line`、Zed、Sublime Text、Helix には `file:line`、Vim と Emacs には `+line file`、JetBrains IDE には `--line line file`、それ以外にはファイルだけを渡します。別の形で渡したいときは、コマンドに `{file}`、`{line}`、`{worktree}` を書きます（例: `myeditor --open {file} --line {line}`）。この場合は何も追加しません。

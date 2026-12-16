@@ -196,6 +196,8 @@ settings:
   network: ネットワークへのアクセスをエージェントに許可する
   network_hint: "オフ: エージェントはネットワークにアクセスできません。オン: レビューと質問への回答で、PR がリンクしている設計資料や仕様などの Web ページの取得 (WebFetch) と Web 検索 (WebSearch) を確認なしで行えます。ログインが必要なページには届きません。PR の内容がエージェントを誘導し、読んだ内容を URL に送らせる可能性があるため、信頼できる人の PR に対してだけオンにしてください。コマンド実行も許可している場合、~/.claude/settings.json の deny ルールは引き続き効き、Bash からのネットワークアクセスはその設定次第です。"
   hide_whitespace: 空白の変更を隠す
+  collapsed_files: diff で折りたたむファイル
+  collapsed_files_hint: ".gitattributes で linguist-generated のファイルと同じく、これらのパターンに一致するファイルは diff タブで最初から折りたたまれます。1 行に 1 パターンで、書き方は .gitattributes と同じです (*.lock はどのフォルダでも一致、docs/** は docs 以下すべて)。# で始まる行は無視されます。"
   usage_limit: 自動レビューを止める利用率
   five_hour: 5 時間枠
   seven_day: 週間枠

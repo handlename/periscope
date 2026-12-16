@@ -61,6 +61,8 @@ pub struct PrPane {
     diffs: HashMap<PrKey, Entity<DiffState>>,
     /// Whether the diffs were built without whitespace changes.
     diffs_hide_whitespace: bool,
+    /// The `Settings::collapsed_files` the diffs were built with.
+    diffs_collapsed_files: Vec<String>,
     /// The `AppState::refreshes` count each diff was built at.
     diff_refreshes: HashMap<PrKey, u64>,
     /// The lines of the review point last opened in the diff.
@@ -211,6 +213,7 @@ impl PrPane {
             files_filter,
             diffs: HashMap::new(),
             diffs_hide_whitespace: false,
+            diffs_collapsed_files: Vec::new(),
             diff_refreshes: HashMap::new(),
             highlight: None,
             scroll_to: None,
@@ -1875,15 +1878,23 @@ impl Render for PrPane {
                     .into_any_element(),
                 PrTab::Diff => {
                     let refreshes = self.state.read(cx).refreshes.get(&key).copied();
-                    let hide = self.state.read(cx).settings.hide_whitespace;
-                    if hide != self.diffs_hide_whitespace {
+                    let settings = &self.state.read(cx).settings;
+                    let hide = settings.hide_whitespace;
+                    let patterns = settings.collapsed_files.clone();
+                    if hide != self.diffs_hide_whitespace || patterns != self.diffs_collapsed_files
+                    {
                         self.diffs.clear();
                         self.diffs_hide_whitespace = hide;
+                        self.diffs_collapsed_files = patterns.clone();
                     }
                     let diff = self
                         .diffs
                         .entry(key.clone())
-                        .or_insert_with(|| diff_view::new_state(&files, &generated, hide, cx))
+                        .or_insert_with(|| {
+                            let collapsed =
+                                diff_view::starts_collapsed(&files, &generated, &patterns);
+                            diff_view::new_state(&files, &collapsed, hide, cx)
+                        })
                         .clone();
                     match refreshes {
                         Some(n) => self.diff_refreshes.insert(key.clone(), n),

@@ -43,6 +43,10 @@ pub struct Settings {
     pub pr_grouping: PrGrouping,
     /// Whether the Diff tab leaves out changes of whitespace alone.
     pub hide_whitespace: bool,
+    /// Patterns of files the Diff tab starts collapsed, besides those
+    /// `.gitattributes` marks `linguist-generated`. Read as `.gitattributes`
+    /// patterns at the repository's root.
+    pub collapsed_files: Vec<String>,
     /// Whether questions update the knowledge profile and reviews and
     /// answers are given it.
     pub knowledge_profile: bool,
@@ -73,6 +77,7 @@ impl Default for Settings {
             ask_model: None,
             pr_grouping: PrGrouping::Topic,
             hide_whitespace: false,
+            collapsed_files: Vec::new(),
             knowledge_profile: true,
             appearance: Appearance::System,
             allow_external_commands: false,
@@ -92,6 +97,16 @@ pub fn parse_usage_limit(text: &str) -> Option<Option<u8>> {
         Ok(n @ 1..=100) => Some(Some(n)),
         _ => None,
     }
+}
+
+/// File patterns as typed in Settings, one a line: blank lines and lines
+/// starting with `#` are left out.
+pub fn parse_patterns(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(str::to_string)
+        .collect()
 }
 
 /// The models Settings offers; any other model ID can be typed.
@@ -297,6 +312,15 @@ mod tests {
             serde_json::from_str(r#"{"review_model":"--help","ask_model":"sonnet"}"#).unwrap();
         assert_eq!(s.review_model, None);
         assert_eq!(s.ask_model.as_deref(), Some("sonnet"));
+    }
+
+    #[test]
+    fn patterns_are_one_a_line() {
+        assert_eq!(
+            super::parse_patterns("*.lock\n\n  # lockfiles\n docs/** \n"),
+            vec!["*.lock".to_string(), "docs/**".to_string()]
+        );
+        assert!(super::parse_patterns(" \n").is_empty());
     }
 
     #[test]

@@ -14,7 +14,7 @@ use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme, IconName, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::settings::{
     Appearance, Locale, MODEL_CHOICES, RepoSetting, Settings, github_repo_from_git_config,
-    parse_model, parse_usage_limit,
+    parse_model, parse_patterns, parse_usage_limit,
 };
 use rust_i18n::t;
 
@@ -36,6 +36,7 @@ pub struct SettingsView {
     pat: Entity<InputState>,
     query: Entity<InputState>,
     prompt: Entity<TextareaState>,
+    collapsed_files: Entity<TextareaState>,
     interval: Entity<InputState>,
     max_auto_reviews: Entity<InputState>,
     pause_at_five_hour: Entity<InputState>,
@@ -94,6 +95,12 @@ impl SettingsView {
             TextareaState::new(window, cx)
                 .auto_grow(6, super::GROWN_ROWS)
                 .default_value(settings.prompt.clone())
+        });
+        let collapsed_files = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(3, super::GROWN_ROWS)
+                .placeholder("*.lock\npackage-lock.json\ndocs/**")
+                .default_value(settings.collapsed_files.join("\n"))
         });
         let interval = cx.new(|cx| {
             InputState::new(window, cx).default_value(settings.poll_interval_secs().to_string())
@@ -171,7 +178,7 @@ impl SettingsView {
                 }),
             );
         }
-        for area in [&prompt, &knowledge] {
+        for area in [&prompt, &collapsed_files, &knowledge] {
             subscriptions.push(cx.subscribe_in(area, window, |this, _, event, window, cx| {
                 if let InputEvent::Blur = event {
                     this.save(window, cx);
@@ -183,6 +190,7 @@ impl SettingsView {
             pat,
             query,
             prompt,
+            collapsed_files,
             interval,
             max_auto_reviews,
             pause_at_five_hour,
@@ -262,6 +270,7 @@ impl SettingsView {
         let mut settings = self.state.read(cx).settings.clone();
         settings.query = self.query.read(cx).value().to_string();
         settings.prompt = self.prompt.read(cx).value().to_string();
+        settings.collapsed_files = parse_patterns(&self.collapsed_files.read(cx).value());
         let interval = self.interval.read(cx).value();
         let Some(secs) = parse_interval(&interval) else {
             self.message = Some((false, t!("settings.bad_interval").to_string()));
@@ -792,6 +801,14 @@ impl Render for SettingsView {
                             this.save(window, cx);
                         })),
                 ),
+            ),
+            stacked(
+                General,
+                t!("settings.collapsed_files"),
+                Some(t!("settings.collapsed_files_hint").to_string()),
+                div()
+                    .debug_selector(|| "collapsed-files".into())
+                    .child(Textarea::new(&self.collapsed_files)),
             ),
             entry(
                 GitHub,

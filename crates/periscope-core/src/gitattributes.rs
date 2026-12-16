@@ -73,6 +73,21 @@ impl Generated {
     }
 }
 
+/// Whether `path`, relative to the repository's root, matches one of
+/// `patterns`, read as `.gitattributes` patterns at the root: a pattern
+/// without `/` matches a file's name in any folder, one with `/` the path
+/// from the root, and `**` any number of folders.
+pub fn matches_any(patterns: &[String], path: &str) -> bool {
+    patterns.iter().any(|pattern| {
+        Rule {
+            dir: String::new(),
+            pattern: pattern.clone(),
+            value: Some(true),
+        }
+        .matches(path)
+    })
+}
+
 impl Rule {
     fn matches(&self, path: &str) -> bool {
         let Some(rel) = path.strip_prefix(self.dir.as_str()) else {
@@ -280,6 +295,22 @@ mod tests {
         assert!(g.is_generated("bx.gen"));
         assert!(!g.is_generated("ax.gen"));
         assert!(g.is_generated("dir/with space.txt"));
+    }
+
+    #[test]
+    fn matches_any_reads_root_patterns() {
+        let patterns = vec![
+            "*.lock".to_string(),
+            "docs/**".to_string(),
+            "/go.sum".to_string(),
+        ];
+        assert!(matches_any(&patterns, "Cargo.lock"));
+        assert!(matches_any(&patterns, "web/yarn.lock"));
+        assert!(matches_any(&patterns, "docs/a/b.md"));
+        assert!(!matches_any(&patterns, "src/docs/b.md"));
+        assert!(matches_any(&patterns, "go.sum"));
+        assert!(!matches_any(&patterns, "sub/go.sum"));
+        assert!(!matches_any(&[], "Cargo.lock"));
     }
 
     #[test]
