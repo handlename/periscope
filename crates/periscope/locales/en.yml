@@ -190,6 +190,8 @@ settings:
   network: Let the agent access the network
   network_hint: "Off: the agent cannot reach the network. On: reviews and questions can fetch web pages (WebFetch) and search the web (WebSearch) without asking, for design documents, specs and other pages the PR links to. Pages that need you to sign in are out of reach. The PR's content can steer the agent to send what it read to a URL, so turn this on only for PRs from people you trust. When commands are also allowed, deny rules in ~/.claude/settings.json still apply, and Bash's own network access is up to those settings."
   hide_whitespace: Hide whitespace changes
+  collapsed_files: Collapsed files in the diff
+  collapsed_files_hint: "Files matching these patterns start collapsed in the Diff tab, like files .gitattributes marks linguist-generated. One pattern a line, as in .gitattributes: *.lock matches in any folder, docs/** everything under docs. Lines starting with # are ignored."
   usage_limit: Pause automatic reviews at
   five_hour: 5-hour usage
   seven_day: Weekly usage

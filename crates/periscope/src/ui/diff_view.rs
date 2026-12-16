@@ -40,12 +40,29 @@ pub fn to_git_patch(files: &[FileChange]) -> String {
     out
 }
 
-/// Files are parsed one by one so a patch the parser rejects drops only that
-/// file. With `hide_whitespace` changes of whitespace alone are left out.
-/// The `generated` files start collapsed, as on GitHub.
-pub fn new_state(
+/// The files the diff starts collapsed: the `generated` ones and those
+/// matching one of the user's `patterns` (`Settings::collapsed_files`).
+pub fn starts_collapsed(
     files: &[FileChange],
     generated: &HashSet<String>,
+    patterns: &[String],
+) -> HashSet<String> {
+    let mut out = generated.clone();
+    out.extend(
+        files
+            .iter()
+            .filter(|f| periscope_core::gitattributes::matches_any(patterns, &f.filename))
+            .map(|f| f.filename.clone()),
+    );
+    out
+}
+
+/// Files are parsed one by one so a patch the parser rejects drops only that
+/// file. With `hide_whitespace` changes of whitespace alone are left out.
+/// The `collapsed` files start collapsed, as generated files do on GitHub.
+pub fn new_state(
+    files: &[FileChange],
+    collapsed: &HashSet<String>,
     hide_whitespace: bool,
     cx: &mut App,
 ) -> Entity<DiffState> {
@@ -66,7 +83,7 @@ pub fn new_state(
         .collect();
     cx.new(|cx| {
         let mut state = DiffState::new(parsed, cx);
-        state.set_files_collapsed(generated.iter().cloned().map(SharedString::from), true, cx);
+        state.set_files_collapsed(collapsed.iter().cloned().map(SharedString::from), true, cx);
         state
     })
 }
@@ -288,6 +305,30 @@ pub fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generated_and_pattern_matched_files_start_collapsed() {
+        let file = |name: &str| FileChange {
+            filename: name.into(),
+            status: "modified".into(),
+            additions: 1,
+            deletions: 0,
+            patch: None,
+        };
+        let files = [
+            file("Cargo.lock"),
+            file("src/a.rs"),
+            file("api/b.pb.go"),
+            file("web/yarn.lock"),
+        ];
+        let generated = HashSet::from(["api/b.pb.go".to_string()]);
+        let mut got: Vec<String> = starts_collapsed(&files, &generated, &["*.lock".to_string()])
+            .into_iter()
+            .collect();
+        got.sort();
+        assert_eq!(got, ["Cargo.lock", "api/b.pb.go", "web/yarn.lock"]);
+        assert_eq!(starts_collapsed(&files, &generated, &[]), generated);
+    }
 
     #[test]
     fn git_patch_headers() {
