@@ -24,6 +24,23 @@ pub struct ReviewNote {
     pub call_tree: Vec<CallNode>,
 }
 
+impl ReviewNote {
+    /// Turns the escaped line breaks an agent left in the Markdown fields
+    /// into real ones (see [`crate::line_breaks::literal_breaks`]).
+    pub fn unescape_breaks(&mut self) {
+        let fields = std::iter::once(&mut self.summary)
+            .chain(&mut self.key_changes)
+            .chain(std::iter::once(&mut self.focus))
+            .chain(self.review_points.iter_mut().map(|p| &mut p.detail))
+            .chain(self.open_threads.iter_mut().map(|t| &mut t.summary));
+        for field in fields {
+            if let std::borrow::Cow::Owned(text) = crate::line_breaks::literal_breaks(field) {
+                *field = text;
+            }
+        }
+    }
+}
+
 /// One function of the call tree. The tree is flat: each node names its
 /// caller, and callers come before the functions they call.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -242,8 +259,9 @@ pub fn call_rows<'a>(nodes: &'a [CallNode], collapsed: &HashSet<String>) -> Vec<
 }
 
 pub fn parse_note(json: &serde_json::Value) -> Result<ReviewNote, NoteError> {
-    let note: ReviewNote =
+    let mut note: ReviewNote =
         serde_json::from_value(json.clone()).map_err(|e| NoteError::Schema(e.to_string()))?;
+    note.unescape_breaks();
     if let Some(diagram) = &note.diagram {
         for scene in &diagram.scenes {
             check_scene_ids(scene)?;
@@ -400,6 +418,18 @@ pub(crate) mod tests {
         let diagram = note.diagram.unwrap();
         assert_eq!(diagram.scenes.len(), 2);
         assert_eq!(diagram.scenes[0].nodes[1].kind, NodeKind::Store);
+    }
+
+    #[test]
+    fn parse_unescapes_line_breaks_in_markdown_fields() {
+        let mut v = sample();
+        v["summary"] = json!(r"First.\n\nSecond.");
+        v["review_points"][0]["detail"] = json!(r"Steps:\n- a\n- b");
+        v["review_points"][0]["title"] = json!(r"Split on \n\n");
+        let note = parse_note(&v).unwrap();
+        assert_eq!(note.summary, "First.\n\nSecond.");
+        assert_eq!(note.review_points[0].detail, "Steps:\n- a\n- b");
+        assert_eq!(note.review_points[0].title, r"Split on \n\n");
     }
 
     #[test]
