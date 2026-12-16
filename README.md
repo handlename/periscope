@@ -116,9 +116,13 @@ Changing the query or the poll interval also refreshes the list right away.
 
 ### The window
 
-The title bar shows the selected PR and has buttons for the command palette and Settings. The status bar at the bottom has the agent conversations pane toggle and the poll status on the left, and the PR pane toggle on the right. The menu bar has every command too, with its shortcut.
+The title bar shows the selected PR and has buttons for the command palette and Settings. The status bar at the bottom has the PR list and agent conversations pane toggles and the poll status on the left, and the zoom and PR pane toggles on the right. The menu bar has every command too, with its shortcut.
 
-Drag the dividers between the panes to resize them. Double-clicking a divider puts the pane beside it back at its default width: 260 pt for the PR list, 340 pt for the agent conversations pane and 600 pt for the PR pane. The note pane takes the rest.
+Drag the dividers between the panes to resize them. Double-clicking a divider puts the pane beside it back at its default width: 340 pt for the PR list, 280 pt for the agent conversations pane and 560 pt for the PR pane. The note pane takes the rest.
+
+When the window is too narrow for the open panes at those widths (with the note at 480 pt), as on a laptop, the PR list and the agent conversations leave the columns, so the note and the PR pane stay side by side. They open as drawers over the note instead: ⌘1 / ⌘2, ⌘B / ⌥⌘\ or their status bar buttons open one, and a click outside it, ⌘3 / ⌘4 or Enter in the PR list closes it. Widen the window and the columns come back.
+
+⇧Esc zooms the pane the keyboard is in to fill the window, as in Zed; press it again, or move to another pane, to put it back.
 
 ### The PR list
 
@@ -187,7 +191,9 @@ A fenced ` ```mermaid ` block in a note, a PR description, a comment, an answer 
 | ⌃1 / ⌃2 / ⌃3 | Description / Diff / Comments tab |
 | ⌘F | Find in the pane last clicked (note, PR or agent conversations); Enter / ⇧Enter or ⌘G / ⇧⌘G move between matches, Esc closes the find bar |
 | ⌘\\ | Show or hide the PR pane |
-| ⌥⌘\\ | Show or hide the agent conversations pane |
+| ⌥⌘\\ | Show or hide the agent conversations pane (in a narrow window, its drawer) |
+| ⌘B | Show or hide the PR list (in a narrow window, its drawer) |
+| ⇧Esc | Zoom the pane the keyboard is in to fill the window, or put it back |
 | ⌘? | Move the keyboard to the question to the agent, opening the agent conversations pane if it is hidden |
 | ⌘> | Quote the text or diff lines selected in the pane last clicked into the question to the agent. Code selected in the diff is quoted with the lines it was dragged across |
 | ⌃P / ⌃N | In a text field: move the cursor up / down a line (keymap.json can rebind them in the `Input` context) |
@@ -243,7 +249,7 @@ GitHub Actions runs `ci-core` on Linux for pull requests, and the full `ci` on m
 
 ### Previewing the UI
 
-A debug build started with `PERISCOPE_PREVIEW=light` or `PERISCOPE_PREVIEW=dark` shows made-up PRs from `crates/periscope/src/preview.rs` instead of polling GitHub. `PERISCOPE_PREVIEW_LOCALE=en` or `ja` picks the UI language (Japanese by default), and `PERISCOPE_PREVIEW_TAB=diff` or `comments` opens that tab of the PR pane. `PERISCOPE_PREVIEW_WINDOW=2100x1000` sets the window's size in points. The screenshots in this README are taken this way.
+A debug build started with `PERISCOPE_PREVIEW=light` or `PERISCOPE_PREVIEW=dark` shows made-up PRs from `crates/periscope/src/preview.rs` instead of polling GitHub. `PERISCOPE_PREVIEW_LOCALE=en` or `ja` picks the UI language (Japanese by default), and `PERISCOPE_PREVIEW_TAB=diff` or `comments` opens that tab of the PR pane. `PERISCOPE_PREVIEW_WINDOW=2100x1000` sets the window's size in points. `PERISCOPE_PREVIEW_LAYOUT=drawer` opens the PR list's drawer (in a window too narrow for the columns) and `zoom` zooms the PR pane. The screenshots in this README are taken this way.
 
 ```sh
 PERISCOPE_PREVIEW=dark PERISCOPE_PREVIEW_LOCALE=en PERISCOPE_PREVIEW_TAB=diff cargo run -p periscope

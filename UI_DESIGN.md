@@ -94,7 +94,16 @@ Every font size comes from the type scale in `theme::text`. No other size appear
 - Initial widths are 340px / 1fr / 1.15fr (the PR list can be dragged between 240px and 480px). The boundaries can be dragged with gpui-component's `h_resizable`. Widths are not saved to settings (they reset on restart)
 - Each pane scrolls on its own
 - The right pane can be collapsed (the artifact's "wide" view). Collapsed, the layout becomes two panes (340px / 1fr). It is toggled from a toolbar button and from the View menu; the shortcut is fixed in M3
-- There is no layout switch for narrow windows (a spec Non-Goal). The minimum window width is 900px so the three panes do not collapse
+- The PR list can be hidden too (⌘B, a `PanelLeft` toggle at the left of the status bar), as Zed's left dock
+
+### Narrow windows and zoom
+
+Wide displays keep the panes as columns. Laptops get the same panes without squeezing the note and the diff, after Zed's docks and zoom:
+
+- Narrow window: when the window is narrower than the open panes at their default widths (PR list 340px, agent conversations 280px when on, note 480px, PR pane 560px when open; `root::is_compact`), the PR list and the agent conversations leave the columns and the note and the PR pane share the width. Widening the window puts the columns back
+- Drawers: there the PR list and the agent conversations open as a drawer over the left edge of the body, at their default width: `bg`, `shadow_lg`, no scrim, the columns under it staying put. ⌘1 / ⌘2, ⌘B / ⌥⌘\ and the status bar toggles open one (one at a time); a click outside it (except in the status bar, whose toggles handle it), ⌘3 / ⌘4 or Enter in the PR list closes it. The agent conversations setting is not changed by its drawer
+- Zoom: ⇧Esc (Zed's key) draws the pane the keyboard is in over the whole body, in `bg`, as Zed's zoomed pane; ⇧Esc again or moving to another pane puts it back. A `Maximize` / `Minimize` toggle at the right of the status bar, before the PR pane toggle, is selected while a pane is zoomed
+- The minimum window width is 900px
 
 ### Keyboard focus
 
@@ -105,7 +114,7 @@ Every font size comes from the type scale in `theme::text`. No other size appear
 ### Title bar and status bar
 
 - Title bar: "periscope" and the selected PR's key and title on the left; a command field centered in the bar (an outline button 360px wide with a search icon, "Search PRs or run a command…" and the ⌘K key) that opens the command palette; the settings button on the right
-- Status bar (28px, `bg`, mono `text::XS`, `muted`): the agent pane toggle, refresh and poll time, and usage on the left; key hints (`kit::key_hint`: next PR, review, diff, editor, taken from the active keymap so user rebinding shows) and the PR pane toggle on the right. Key hints are hidden in Settings
+- Status bar (28px, `bg`, mono `text::XS`, `muted`): the PR list and agent pane toggles, refresh and poll time, and usage on the left; key hints (`kit::key_hint`: next PR, review, diff, editor, taken from the active keymap so user rebinding shows) and the zoom and PR pane toggles on the right. Key hints are hidden in Settings
 
 ### Left pane: PR list
 

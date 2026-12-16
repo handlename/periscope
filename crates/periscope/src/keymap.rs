@@ -37,6 +37,8 @@ pub const COMMANDS: &[(&str, &str)] = &[
         "periscope.view.toggleAgentPane",
         "periscope::ToggleAgentPane",
     ),
+    ("periscope.view.toggleListPane", "periscope::ToggleListPane"),
+    ("periscope.view.toggleZoom", "periscope::ToggleZoom"),
     ("periscope.view.toggleFileTree", "periscope::ToggleFileTree"),
     ("periscope.view.toggleChecks", "periscope::ToggleChecks"),
     (
@@ -153,6 +155,9 @@ pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
     (None, "cmd-,", "periscope.settings.open"),
     (None, "cmd-\\", "periscope.view.togglePrPane"),
     (None, "alt-cmd-\\", "periscope.view.toggleAgentPane"),
+    // Zed's keys for the left dock and for zoom.
+    (None, "cmd-b", "periscope.view.toggleListPane"),
+    (None, "shift-escape", "periscope.view.toggleZoom"),
     (None, "cmd-r", "periscope.review.start"),
     (None, "cmd-o", "periscope.pr.openInEditor"),
     (None, "shift-cmd-r", "periscope.list.refresh"),
