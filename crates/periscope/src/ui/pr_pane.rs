@@ -110,6 +110,20 @@ pub struct DraftEditor {
     _subscription: Subscription,
 }
 
+impl DraftEditor {
+    /// The fill on the lines a draft of several lines is being written on:
+    /// they stay selected until it is saved or cancelled, as on GitHub.
+    pub fn decoration(&self, cx: &App) -> Option<DiffDecoration> {
+        let range = &self.range;
+        (!self.on_file && (range.start() != range.end() || range.side() != range.end_side())).then(
+            || {
+                DiffDecoration::new(range.clone())
+                    .with_background(c(palette(cx).accent).opacity(alpha::SELECTED))
+            },
+        )
+    }
+}
+
 const EDITOR_ID: &str = "draft-editor";
 const LINE_EDITOR_ID: &str = "diff-open-line";
 const FILE_COMMENT_ID: &str = "diff-comment-file";
@@ -999,15 +1013,6 @@ impl PrPane {
         let decorations: Vec<DiffDecoration> = drafts
             .iter()
             .filter_map(|d| range_of(&d.comment))
-            .chain(
-                editor
-                    .filter(|e| {
-                        !e.on_file
-                            && (e.range.start() != e.range.end()
-                                || e.range.side() != e.range.end_side())
-                    })
-                    .map(|e| e.range.clone()),
-            )
             .map(|r| DiffDecoration::new(r).with_background(c(palette(cx).severity[1].1)))
             .chain(
                 self.highlight
@@ -1027,6 +1032,8 @@ impl PrPane {
                 ))
                 .with_background(c(palette(cx).surface))
             }))
+            // Supplied last so it wins over drafts and the cursor line.
+            .chain(editor.and_then(|e| e.decoration(cx)))
             .collect();
         let editor = editor.map(|e| {
             let original = if !e.on_file && e.range.side() == DiffSide::Modified {

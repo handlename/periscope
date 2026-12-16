@@ -2117,6 +2117,44 @@ fn a_selection_of_lines_becomes_a_range_draft(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_lines_a_draft_is_written_on_stay_selected(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let (state, pane) = cx.update(|_, cx| {
+        let r = root.read(cx);
+        (r.state.clone(), r.pr_pane.clone())
+    });
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    let range = DiffLineRange::new("src/lib.rs", DiffSide::Modified, 1, 2);
+    let decoration = cx.update(|window, cx| {
+        pane.update(cx, |p, cx| {
+            p.open_editor(&range, window, cx);
+            let e = p.editor.as_ref().unwrap();
+            e.decoration(cx)
+                .map(|d| (d.range().clone(), d.background()))
+        })
+    });
+    let selected = cx.update(|_, cx| {
+        crate::theme::c(crate::theme::palette(cx).accent).opacity(crate::theme::alpha::SELECTED)
+    });
+    assert_eq!(decoration, Some((range, Some(selected))));
+
+    // One line needs no fill: the editor sits right under it.
+    let one = cx.update(|window, cx| {
+        pane.update(cx, |p, cx| {
+            p.open_editor(
+                &DiffLineRange::new("src/lib.rs", DiffSide::Modified, 1, 1),
+                window,
+                cx,
+            );
+            p.editor.as_ref().unwrap().decoration(cx).is_none()
+        })
+    });
+    assert!(one);
+}
+
+#[gpui::test]
 fn palette_runs_commands_and_finds_prs(cx: &mut TestAppContext) {
     let (root, cx) = setup(cx);
     cx.simulate_keystrokes("cmd-k");
