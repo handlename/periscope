@@ -170,6 +170,8 @@ In the agent conversations, a code location in a question or an answer (`src/con
 
 A fenced ` ```mermaid ` block in a note, a PR description, a comment, an answer or a comment preview is drawn as a diagram in the colors of the light or dark appearance; **Source** above it shows the block's text and **Diagram** switches back. A block that cannot be drawn shows its text with the reason under it.
 
+A fenced ` ```svg ` block holding an `<svg>` element is drawn the same way, as an image in its own colors. The agent is told about both, so when a diagram or a figure explains an answer better than text, it draws one in the conversation.
+
 ## Keyboard shortcuts
 
 | Keys | Action |

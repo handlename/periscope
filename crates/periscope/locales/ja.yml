@@ -388,6 +388,7 @@ mermaid:
   show_source: ソース
   show_diagram: 図
   failed: "図を描けませんでした: %{reason}"
+  svg_failed: "画像を描けませんでした: %{reason}"
 agent_comments:
   added: "差分に下書きコメントを %{n} 件追加しました:"
   unplaced: "%{n} 件のコメントは追加できませんでした:"

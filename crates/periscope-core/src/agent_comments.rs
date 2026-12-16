@@ -30,9 +30,14 @@ pub fn instructions() -> String {
     )
 }
 
-/// The question as the agent gets it: the question, then [`instructions`].
+/// The question as the agent gets it: the question, then [`instructions`]
+/// and [`crate::mermaid::ANSWER_INSTRUCTIONS`].
 pub fn question_with_instructions(question: &str) -> String {
-    format!("{question}\n\n{}", instructions())
+    format!(
+        "{question}\n\n{}\n{}",
+        instructions(),
+        crate::mermaid::ANSWER_INSTRUCTIONS
+    )
 }
 
 /// One comment as the agent wrote it.
@@ -211,6 +216,7 @@ mod tests {
         let q = question_with_instructions("Comment on line 3");
         assert!(q.starts_with("Comment on line 3\n\n## Draft comments"));
         assert!(q.contains("```periscope-comments"));
+        assert!(q.ends_with(crate::mermaid::ANSWER_INSTRUCTIONS));
     }
 
     #[test]

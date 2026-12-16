@@ -1,4 +1,5 @@
-//! ` ```mermaid ` blocks of Markdown drawn as diagrams.
+//! ` ```mermaid ` and ` ```svg ` blocks of Markdown drawn as diagrams and
+//! images.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -11,7 +12,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::text::TextView;
 use gpui_component::{Sizable, h_flex, v_flex};
-use periscope_core::mermaid::{self, Part};
+use periscope_core::mermaid::{self, Drawing};
 use rust_i18n::t;
 
 use crate::theme::{DARK, LIGHT, Palette, c, radius};
@@ -23,6 +24,7 @@ thread_local! {
     static SOURCE_SHOWN: RefCell<HashSet<String>> = RefCell::default();
     // ponytail: drawn diagrams are kept for the life of the app; evict if memory matters.
     static DRAWN: RefCell<HashMap<(bool, String), Drawn>> = RefCell::default();
+    static SVGS: RefCell<HashMap<String, Drawn>> = RefCell::default();
     static DARK_SHOWN: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -40,15 +42,16 @@ fn hex(c: u32) -> String {
     format!("#{c:06x}")
 }
 
-/// `text` as Markdown under `id`, its Mermaid blocks drawn as diagrams and
+/// `text` as Markdown under `id`, its Mermaid blocks drawn as diagrams, its
+/// SVG blocks as images, and
 /// the code of its GitHub permalinks shown under it.
 pub fn render(id: &str, text: &str, md: &dyn Fn(String, String) -> TextView) -> AnyElement {
     super::permalink::with_cards(id, text, drawn_markdown(id, text, md), md)
 }
 
 fn drawn_markdown(id: &str, text: &str, md: &dyn Fn(String, String) -> TextView) -> AnyElement {
-    let parts = mermaid::split(text);
-    if !parts.iter().any(|p| matches!(p, Part::Fenced(_))) {
+    let parts = mermaid::drawings(text);
+    if !parts.iter().any(|p| !matches!(p, Drawing::Markdown(_))) {
         return md(id.to_string(), text.to_string()).into_any_element();
     }
     v_flex()
@@ -56,8 +59,9 @@ fn drawn_markdown(id: &str, text: &str, md: &dyn Fn(String, String) -> TextView)
         .children(parts.into_iter().enumerate().map(|(i, part)| {
             let id = format!("{id}-{i}");
             match part {
-                Part::Markdown(text) => md(id, text.to_string()).into_any_element(),
-                Part::Fenced(source) => diagram(id, source, md),
+                Drawing::Markdown(text) => md(id, text.to_string()).into_any_element(),
+                Drawing::Mermaid(source) => diagram(id, "mermaid", source, drawn(source), md),
+                Drawing::Svg(source) => diagram(id, "svg", source, drawn_svg(source), md),
             }
         }))
         .into_any_element()
@@ -87,20 +91,52 @@ fn drawn(source: &str) -> Result<Arc<Image>, String> {
     })
 }
 
-fn diagram(id: String, source: &str, md: &dyn Fn(String, String) -> TextView) -> AnyElement {
-    let code = md(format!("{id}-source"), format!("```mermaid\n{source}\n```"));
-    let image = match drawn(source) {
+/// The SVG image `source`, or why it cannot be drawn. It is drawn as
+/// written, in its own colors.
+fn drawn_svg(source: &str) -> Drawn {
+    SVGS.with_borrow_mut(|d| {
+        d.entry(source.to_string())
+            .or_insert_with(|| {
+                mermaid::check_svg(source).map(|()| {
+                    Arc::new(Image::from_bytes(
+                        ImageFormat::Svg,
+                        source.as_bytes().to_vec(),
+                    ))
+                })
+            })
+            .clone()
+    })
+}
+
+/// The block `source`, fenced as `lang`, as the image `drawn` with a button
+/// to show its source.
+fn diagram(
+    id: String,
+    lang: &str,
+    source: &str,
+    drawn: Drawn,
+    md: &dyn Fn(String, String) -> TextView,
+) -> AnyElement {
+    let code = md(format!("{id}-source"), format!("```{lang}\n{source}\n```"));
+    let image = match drawn {
         Ok(image) => image,
         Err(e) => {
             return v_flex()
                 .gap_1()
                 .child(code)
                 .child(
-                    super::kit::error_line(palette(), t!("mermaid.failed", reason = e))
-                        .debug_selector({
-                            let id = id.clone();
-                            move || format!("mermaid-error-{id}")
-                        }),
+                    super::kit::error_line(
+                        palette(),
+                        if lang == "svg" {
+                            t!("mermaid.svg_failed", reason = e)
+                        } else {
+                            t!("mermaid.failed", reason = e)
+                        },
+                    )
+                    .debug_selector({
+                        let id = id.clone();
+                        move || format!("mermaid-error-{id}")
+                    }),
                 )
                 .into_any_element();
         }

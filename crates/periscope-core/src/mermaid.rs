@@ -1,5 +1,5 @@
 //! Mermaid diagrams drawn as SVG that resvg can paint, by Pele (vendored,
-//! MIT) in an embedded QuickJS.
+//! MIT) in an embedded QuickJS, and SVG images written in Markdown.
 
 /// A piece of Markdown: plain Markdown, or the body of a fenced block.
 #[derive(Debug, PartialEq, Eq)]
@@ -16,24 +16,62 @@ pub fn split(text: &str) -> Vec<Part<'_>> {
 /// `text` cut at its blocks fenced as `lang`. A block that is never closed
 /// stays Markdown.
 pub fn fenced<'a>(text: &'a str, lang: &str) -> Vec<Part<'a>> {
+    fenced_any(text, &[lang])
+        .into_iter()
+        .map(|(lang, body)| match lang {
+            Some(_) => Part::Fenced(body),
+            None => Part::Markdown(body),
+        })
+        .collect()
+}
+
+/// A piece of Markdown as it is shown: plain Markdown, a Mermaid diagram or
+/// an SVG image.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Drawing<'a> {
+    Markdown(&'a str),
+    Mermaid(&'a str),
+    Svg(&'a str),
+}
+
+/// `text` cut at its ` ```mermaid ` and ` ```svg ` blocks.
+pub fn drawings(text: &str) -> Vec<Drawing<'_>> {
+    fenced_any(text, &["mermaid", "svg"])
+        .into_iter()
+        .map(|(lang, body)| match lang {
+            Some("mermaid") => Drawing::Mermaid(body),
+            Some(_) => Drawing::Svg(body),
+            None => Drawing::Markdown(body),
+        })
+        .collect()
+}
+
+/// `text` cut at its blocks fenced as one of `langs`: each piece with the
+/// language of its fence, or `None` for Markdown.
+fn fenced_any<'a, 'l>(text: &'a str, langs: &[&'l str]) -> Vec<(Option<&'l str>, &'a str)> {
     let mut parts = Vec::new();
     let mut rest = text;
     let mut markdown_start = 0;
     let mut offset = 0;
-    let mut open: Option<(usize, usize)> = None;
+    let mut open: Option<(&'l str, usize, usize)> = None;
     while !rest.is_empty() {
         let len = rest.find('\n').map_or(rest.len(), |i| i + 1);
         let line = rest[..len].trim();
         match open {
-            None if line.strip_prefix("```").is_some_and(|l| l.trim() == lang) => {
-                open = Some((offset, offset + len));
+            None => {
+                if let Some(lang) = line
+                    .strip_prefix("```")
+                    .and_then(|l| langs.iter().find(|lang| l.trim() == **lang))
+                {
+                    open = Some((lang, offset, offset + len));
+                }
             }
-            Some((fence, body)) if line == "```" => {
+            Some((lang, fence, body)) if line == "```" => {
                 let before = text[markdown_start..fence].trim_matches('\n');
                 if !before.trim().is_empty() {
-                    parts.push(Part::Markdown(before));
+                    parts.push((None, before));
                 }
-                parts.push(Part::Fenced(text[body..offset].trim_end()));
+                parts.push((Some(lang), text[body..offset].trim_end()));
                 markdown_start = offset + len;
                 open = None;
             }
@@ -44,9 +82,33 @@ pub fn fenced<'a>(text: &'a str, lang: &str) -> Vec<Part<'a>> {
     }
     let tail = text[markdown_start..].trim_matches('\n');
     if !tail.trim().is_empty() {
-        parts.push(Part::Markdown(tail));
+        parts.push((None, tail));
     }
     parts
+}
+
+/// Added after every question, so the agent knows it can answer with a
+/// diagram or an image, and how periscope draws them.
+pub const ANSWER_INSTRUCTIONS: &str = "## Diagrams\n\n\
+When a diagram or a picture explains your answer better than text (a flow, a sequence of calls, a state machine, dependencies, a layout), you may include one:\n\n\
+- A fenced code block whose info string is `mermaid` is drawn as a Mermaid diagram. Prefer it for flowcharts, sequence, class, state and ER diagrams.\n\
+- A fenced code block whose info string is `svg` holding one complete `<svg xmlns=\"http://www.w3.org/2000/svg\" ...>` element is drawn as an image, for figures Mermaid cannot express. Give it a `viewBox` and a `width`, keep it under 1 MiB, use no scripts, CSS animations or external resources, give text `font-family=\"Helvetica, Hiragino Sans, sans-serif\"`, and give text and shapes explicit colors that read on both light and dark backgrounds.\n\
+- Write the block inline in your answer; do not write it to a file.\n";
+
+/// The most bytes of an SVG image drawn from a ` ```svg ` block.
+pub const SVG_LIMIT_BYTES: usize = 1024 * 1024;
+
+/// Whether the SVG image `source` can be drawn, or why not.
+pub fn check_svg(source: &str) -> Result<(), String> {
+    if source.len() > SVG_LIMIT_BYTES {
+        return Err(format!(
+            "the image is larger than {} KiB",
+            SVG_LIMIT_BYTES / 1024
+        ));
+    }
+    usvg::Tree::from_str(source, &usvg::Options::default())
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 use std::cell::RefCell;
@@ -195,6 +257,31 @@ mod tests {
             vec![Part::Markdown("```mermaid\nflowchart LR")],
             "never closed"
         );
+    }
+
+    #[test]
+    fn mermaid_and_svg_blocks_are_cut_out() {
+        let text =
+            "Intro\n\n```mermaid\nflowchart LR\n```\n\n```svg\n<svg/>\n```\n\n```xml\n<a/>\n```";
+        assert_eq!(
+            drawings(text),
+            vec![
+                Drawing::Markdown("Intro"),
+                Drawing::Mermaid("flowchart LR"),
+                Drawing::Svg("<svg/>"),
+                Drawing::Markdown("```xml\n<a/>\n```"),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_svg_image_is_checked() {
+        let ok = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>"#;
+        assert_eq!(check_svg(ok), Ok(()));
+        assert!(check_svg("<svg").is_err(), "not XML");
+        assert!(check_svg("<html/>").is_err(), "not SVG");
+        let big = format!("<svg>{}</svg>", " ".repeat(SVG_LIMIT_BYTES));
+        assert!(check_svg(&big).unwrap_err().contains("KiB"));
     }
 
     #[test]

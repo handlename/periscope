@@ -12,3 +12,4 @@ rquickjs = "=0.15.0"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+usvg = "=0.49.0"
