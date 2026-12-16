@@ -996,7 +996,9 @@ fn point_view(
 }
 
 fn md(id: impl Into<SharedString>, text: &str) -> AnyElement {
-    super::markdown(super::find::Pane::Note, id, text)
+    // Notes saved before parse_note unescaped line breaks still have them.
+    let text = periscope_core::line_breaks::literal_breaks(text);
+    super::markdown(super::find::Pane::Note, id, text.into_owned())
 }
 
 fn excerpt(code: &CodeExcerpt, p: &Palette, mono: &SharedString) -> impl IntoElement {
