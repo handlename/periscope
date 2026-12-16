@@ -12,9 +12,7 @@ use gpui_component::diff::{
     Diff, DiffAnnotation, DiffDecoration, DiffGutterMarker, DiffLinePosition, DiffLineRange,
     DiffSide, DiffSpanHighlight, DiffState,
 };
-use gpui_component::input::{
-    Enter, Escape, IndentInline, InputEvent, InputState, MoveDown, MoveUp, Textarea, TextareaState,
-};
+use gpui_component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::link::Link;
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::tab::{Tab, TabBar};
@@ -35,9 +33,9 @@ use crate::icons::IconName;
 use crate::theme::{Palette, c, palette};
 use crate::theme::{alpha, radius, text};
 use crate::ui::find::{self, FindBar, FindOp, Findable};
-use crate::ui::review_form::ReviewForm;
+use crate::ui::review_form::{ReviewForm, Submitted};
 use crate::ui::threads::{self, JumpToThread, ThreadsView};
-use crate::ui::{details, diff_view, kit};
+use crate::ui::{details, diff_view, emoji, kit};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrTab {
@@ -484,47 +482,29 @@ impl PrPane {
     }
 
     /// The emoji offered for the `:name` at the draft's cursor, brought up to
-    /// date with the text, keeping the choice while the name is unchanged.
-    /// Closed choices open again only when the text `changed`.
+    /// date with the text (see `emoji::refresh`).
     fn emoji(&mut self, changed: bool, cx: &App) -> Option<&mut Completion> {
         let editor = self.editor.as_mut()?;
-        if editor.emoji.is_none() && !changed {
-            return None;
-        }
         let input = editor.input.read(cx);
-        let mut fresh = Completion::at(&input.value(), input.cursor());
-        if let (Some(fresh), Some(old)) = (&mut fresh, &editor.emoji)
-            && fresh.range == old.range
-            && fresh.choices == old.choices
-        {
-            fresh.selected = old.selected;
-        }
-        editor.emoji = fresh;
-        editor.emoji.as_mut()
+        emoji::refresh(&mut editor.emoji, input, changed)
     }
 
     /// Handles a key of the emoji choices; false when none are offered.
     pub fn emoji_key(
         &mut self,
-        key: EmojiKey,
+        key: emoji::Key,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(emoji) = self.emoji(false, cx) else {
+        let Some(editor) = self.editor.as_mut() else {
             return false;
         };
-        match key {
-            EmojiKey::Up => emoji.step(-1),
-            EmojiKey::Down => emoji.step(1),
-            EmojiKey::Accept => {
-                let (range, chosen) = (emoji.range.clone(), emoji.chosen());
-                self.insert_emoji(range, chosen.emoji, window, cx);
-            }
-            EmojiKey::Close => {
-                if let Some(e) = &mut self.editor {
-                    e.emoji = None;
-                }
-            }
+        let input = editor.input.read(cx);
+        let Some(accepted) = emoji::apply(&mut editor.emoji, input, key) else {
+            return false;
+        };
+        if let Some((range, chosen)) = accepted {
+            self.insert_emoji(range, chosen, window, cx);
         }
         cx.notify();
         true
@@ -533,19 +513,14 @@ impl PrPane {
     fn insert_emoji(
         &mut self,
         range: std::ops::Range<usize>,
-        emoji: &str,
+        chosen: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(editor) = &self.editor else {
             return;
         };
-        let emoji = emoji.to_string();
-        editor.input.update(cx, |s, cx| {
-            s.set_selected_range(range, cx);
-            s.replace(emoji, window, cx);
-            s.focus(window, cx);
-        });
+        emoji::insert(&editor.input, range, chosen, window, cx);
         self.emoji(true, cx);
     }
 
@@ -946,6 +921,15 @@ impl PrPane {
         };
         let state = self.state.clone();
         let form = cx.new(|cx| ReviewForm::new(state, key, window, cx));
+        // Once sent, the form is done: it closes and a toast says so.
+        cx.subscribe_in(&form, window, |this, form, _: &Submitted, window, cx| {
+            if this.review_form.as_ref() == Some(form) {
+                this.review_form = None;
+                crate::ui::root::focus_panes(window, cx);
+                cx.notify();
+            }
+        })
+        .detach();
         self.review_form = Some(form);
         cx.notify();
     }
@@ -1223,11 +1207,11 @@ impl PrPane {
                 }
                 if name.as_ref() == EDITOR_ID {
                     return match &editor {
-                        Some((input, preview, emoji, original)) => {
+                        Some((input, preview, completion, original)) => {
                             let preview = preview.then(|| {
                                 comment_preview(input, original, &details, &on_toggle, p, cx)
                             });
-                            draft_editor(input, preview, emoji.as_ref(), &pane, p)
+                            draft_editor(input, preview, completion.as_ref(), &pane, p)
                         }
                         None => div().into_any_element(),
                     };
@@ -1309,54 +1293,10 @@ fn annotation_box(p: &Palette) -> gpui::Div {
         .text_size(text::MD)
 }
 
-#[derive(Debug, Clone, Copy)]
-pub enum EmojiKey {
-    Up,
-    Down,
-    Accept,
-    Close,
-}
-
-/// The emoji offered for the `:name` being typed, the selected one marked.
-fn emoji_choices(completion: &Completion, pane: &Entity<PrPane>, p: &Palette) -> AnyElement {
-    let selected = completion.selected;
-    let soft = c(p.accent_soft);
-    v_flex()
-        .id("emoji-choices")
-        .debug_selector(|| "emoji-choices".into())
-        .py_1()
-        .rounded(radius::SM)
-        .border_1()
-        .border_color(c(p.line))
-        .bg(c(p.bg))
-        .children(completion.choices.iter().enumerate().map(|(i, choice)| {
-            let pane = pane.clone();
-            let range = completion.range.clone();
-            let emoji = choice.emoji;
-            let id = format!("emoji-{}", choice.shortcode);
-            h_flex()
-                .id(SharedString::from(id.clone()))
-                .debug_selector(move || id)
-                .gap_2()
-                .px_2()
-                .cursor_pointer()
-                .when(i == selected, |el| el.bg(soft))
-                .child(emoji)
-                .child(format!(":{}:", choice.shortcode))
-                .on_click(move |_, window, cx| {
-                    pane.update(cx, |this, cx| {
-                        this.insert_emoji(range.clone(), emoji, window, cx);
-                        cx.notify();
-                    });
-                })
-        }))
-        .into_any_element()
-}
-
 fn draft_editor(
     input: &Entity<TextareaState>,
     preview: Option<AnyElement>,
-    emoji: Option<&Completion>,
+    completion: Option<&Completion>,
     pane: &Entity<PrPane>,
     p: &Palette,
 ) -> AnyElement {
@@ -1380,89 +1320,79 @@ fn draft_editor(
     };
     // While emoji are offered, these keys choose among them instead of
     // reaching the input.
-    let key = |key: EmojiKey| {
+    let on_key: emoji::OnKey = {
         let pane = pane.clone();
-        move |window: &mut Window, cx: &mut App| {
-            if pane.update(cx, |this, cx| this.emoji_key(key, window, cx)) {
-                cx.stop_propagation();
-            }
-        }
+        Rc::new(move |key, window, cx| pane.update(cx, |this, cx| this.emoji_key(key, window, cx)))
     };
-    let (up, down, enter, tab, escape) = (
-        key(EmojiKey::Up),
-        key(EmojiKey::Down),
-        key(EmojiKey::Accept),
-        key(EmojiKey::Accept),
-        key(EmojiKey::Close),
-    );
-    annotation_box(p)
-        .id(EDITOR_ID)
-        .key_context("DraftEditor")
-        .debug_selector(|| EDITOR_ID.into())
-        .capture_action(move |_: &MoveUp, window, cx| up(window, cx))
-        .capture_action(move |_: &MoveDown, window, cx| down(window, cx))
-        .capture_action(move |e: &Enter, window, cx| {
-            if !e.secondary {
-                enter(window, cx);
-            }
-        })
-        .capture_action(move |_: &IndentInline, window, cx| tab(window, cx))
-        .capture_action(move |_: &Escape, window, cx| escape(window, cx))
-        .child(
-            h_flex()
-                .gap_1()
-                .child(mode(
-                    "draft-write",
-                    t!("draft.write").to_string(),
-                    !previewing,
-                ))
-                .child(mode(
-                    "draft-preview",
-                    t!("draft.preview").to_string(),
-                    previewing,
-                )),
-        )
-        .child(match preview {
-            Some(preview) => preview,
-            None => Textarea::new(input).into_any_element(),
-        })
-        .when_some(emoji.filter(|_| !previewing), |el, emoji| {
-            el.child(emoji_choices(emoji, pane, p))
-        })
-        .child(
-            h_flex()
-                .gap_2()
-                .child(
-                    Button::new("draft-save")
-                        .primary()
-                        .xsmall()
-                        .label(t!("draft.save").to_string())
-                        .tooltip(t!("draft.save_tip").to_string())
-                        .on_click(move |_, _, cx: &mut App| {
-                            save.update(cx, |this, cx| this.save_draft(cx));
-                        }),
-                )
-                .child(
-                    Button::new("draft-post")
-                        .outline()
-                        .xsmall()
-                        .label(t!("draft.post").to_string())
-                        .tooltip(t!("draft.post_tip").to_string())
-                        .on_click(move |_, _, cx: &mut App| {
-                            post.update(cx, |this, cx| this.post_comment(cx));
-                        }),
-                )
-                .child(
-                    Button::new("draft-cancel")
-                        .ghost()
-                        .xsmall()
-                        .label(t!("draft.cancel").to_string())
-                        .on_click(move |_, _, cx: &mut App| {
-                            cancel.update(cx, |this, cx| this.discard_editor(cx));
-                        }),
-                ),
-        )
-        .into_any_element()
+    emoji::capture_keys(
+        annotation_box(p)
+            .id(EDITOR_ID)
+            .key_context("DraftEditor")
+            .debug_selector(|| EDITOR_ID.into()),
+        on_key,
+    )
+    .child(
+        h_flex()
+            .gap_1()
+            .child(mode(
+                "draft-write",
+                t!("draft.write").to_string(),
+                !previewing,
+            ))
+            .child(mode(
+                "draft-preview",
+                t!("draft.preview").to_string(),
+                previewing,
+            )),
+    )
+    .child(match preview {
+        Some(preview) => preview,
+        None => Textarea::new(input).into_any_element(),
+    })
+    .when_some(completion.filter(|_| !previewing), |el, completion| {
+        let pane = pane.clone();
+        let on_pick: emoji::OnPick = Rc::new(move |range, chosen, window, cx| {
+            pane.update(cx, |this, cx| {
+                this.insert_emoji(range, chosen, window, cx);
+                cx.notify();
+            })
+        });
+        el.child(emoji::choices("emoji", completion, on_pick, p))
+    })
+    .child(
+        h_flex()
+            .gap_2()
+            .child(
+                Button::new("draft-save")
+                    .primary()
+                    .xsmall()
+                    .label(t!("draft.save").to_string())
+                    .tooltip(t!("draft.save_tip").to_string())
+                    .on_click(move |_, _, cx: &mut App| {
+                        save.update(cx, |this, cx| this.save_draft(cx));
+                    }),
+            )
+            .child(
+                Button::new("draft-post")
+                    .outline()
+                    .xsmall()
+                    .label(t!("draft.post").to_string())
+                    .tooltip(t!("draft.post_tip").to_string())
+                    .on_click(move |_, _, cx: &mut App| {
+                        post.update(cx, |this, cx| this.post_comment(cx));
+                    }),
+            )
+            .child(
+                Button::new("draft-cancel")
+                    .ghost()
+                    .xsmall()
+                    .label(t!("draft.cancel").to_string())
+                    .on_click(move |_, _, cx: &mut App| {
+                        cancel.update(cx, |this, cx| this.discard_editor(cx));
+                    }),
+            ),
+    )
+    .into_any_element()
 }
 
 /// The draft comment rendered as GitHub would show it.

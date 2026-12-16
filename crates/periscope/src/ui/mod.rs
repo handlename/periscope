@@ -4,6 +4,7 @@ pub mod call_tree;
 pub mod details;
 pub mod diagram;
 pub mod diff_view;
+pub mod emoji;
 pub mod find;
 pub mod keybindings;
 pub mod kit;

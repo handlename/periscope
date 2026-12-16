@@ -1,15 +1,15 @@
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AppContext, Bounds, Context, DismissEvent, DispatchPhase, Entity, FocusHandle, Focusable,
-    InteractiveElement, IntoElement, MouseDownEvent, ParentElement, Pixels, Render, Styled,
-    Subscription, Window, actions, canvas, div, px, relative,
+    AnyElement, AppContext, Bounds, Context, DismissEvent, DispatchPhase, Entity, FocusHandle,
+    Focusable, InteractiveElement, IntoElement, MouseDownEvent, ParentElement, Pixels, Render,
+    StatefulInteractiveElement, Styled, Subscription, Window, actions, canvas, div, px, relative,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::kbd::Kbd;
 use gpui_component::resizable::{ResizableState, h_resizable, resizable_panel};
 use gpui_component::status_bar::StatusBar;
 use gpui_component::{
-    ActiveTheme, Disableable, IconName, Selectable, Sizable, TitleBar, h_flex, v_flex,
+    ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable, TitleBar, h_flex, v_flex,
 };
 use rust_i18n::t;
 
@@ -824,6 +824,77 @@ impl Focusable for RootView {
     }
 }
 
+impl RootView {
+    /// The toast, centered over the bottom of the panes, just above the
+    /// status bar. The pointer on it keeps it shown.
+    fn toast_view(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let toast = self.state.read(cx).toast.clone()?;
+        let p = palette(cx);
+        let hover = self.state.clone();
+        let dismiss = self.state.clone();
+        let show = toast.pr.clone().map(|key| {
+            div().debug_selector(|| "toast-show".into()).child(
+                Button::new("toast-show")
+                    .ghost()
+                    .xsmall()
+                    .label(t!("toast.show_comments").to_string())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let key = key.clone();
+                        this.state.update(cx, |s, cx| {
+                            if s.selected.as_ref() != Some(&key) {
+                                s.select(key, cx);
+                            }
+                            s.dismiss_toast(cx);
+                        });
+                        this.right_open = true;
+                        this.drawer = None;
+                        this.pr_pane
+                            .update(cx, |p, cx| p.set_tab(PrTab::Comments, cx));
+                        cx.notify();
+                    })),
+            )
+        });
+        Some(
+            h_flex()
+                .absolute()
+                .left_0()
+                .w_full()
+                .bottom(px(STATUS_BAR_HEIGHT))
+                .pb_3()
+                .justify_center()
+                .child(
+                    kit::toast(p)
+                        .id("toast")
+                        .debug_selector(|| "toast".into())
+                        .occlude()
+                        .on_hover(move |hovered, _, cx| {
+                            hover.update(cx, |s, cx| {
+                                if *hovered {
+                                    s.pause_toast();
+                                } else {
+                                    s.resume_toast(cx);
+                                }
+                            });
+                        })
+                        .child(Icon::new(IconName::CircleCheck).small().text_color(c(p.ok)))
+                        .child(toast.text)
+                        .children(show)
+                        .child(
+                            Button::new("toast-dismiss")
+                                .ghost()
+                                .xsmall()
+                                .icon(IconName::Close)
+                                .tooltip(t!("toast.dismiss").to_string())
+                                .on_click(move |_, _, cx| {
+                                    dismiss.update(cx, |s, cx| s.dismiss_toast(cx));
+                                }),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Permalinks met while drawing are fetched once the frame is drawn,
@@ -1368,6 +1439,7 @@ impl Render for RootView {
             .child(title_bar)
             .child(div().flex_1().min_h_0().child(body))
             .child(status_bar)
+            .when_some(self.toast_view(cx), |el, toast| el.child(toast))
             .when_some(self.settings.clone(), |el, settings| {
                 el.child(
                     div()

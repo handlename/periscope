@@ -270,7 +270,6 @@ review:
   request_changes: 変更を依頼
   sending: 送信中…
   failed: 送信に失敗しました。下書きは残っています
-  sent: レビューを送信しました。
 threads:
   on_file: ファイル
   suggested_change: 変更の提案
@@ -442,3 +441,9 @@ keys:
   copy_name: "コマンド名をコピー"
   copy_id: "コマンド ID をコピー"
   copy_keys: "キーをコピー"
+toast:
+  review_comment: "%{pr} にコメントを送信しました"
+  review_approve: "%{pr} を承認しました"
+  review_request_changes: "%{pr} に変更を依頼しました"
+  show_comments: "コメントを表示"
+  dismiss: "閉じる"

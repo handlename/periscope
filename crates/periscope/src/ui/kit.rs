@@ -245,3 +245,23 @@ pub fn not_in_diff_tag(p: &Palette, id: impl Into<gpui::ElementId>) -> gpui::Sta
 pub fn scrim() -> gpui::Hsla {
     gpui::black().opacity(alpha::SCRIM)
 }
+
+/// A toast: a short message floating at the bottom of the window, like Zed's
+/// status toast. A `surface` card with a `line` border, the `LG` radius and a
+/// large shadow, `MD` `fg` text; the caller adds an icon, the text, and
+/// ghost buttons.
+pub fn toast(p: &Palette) -> Div {
+    h_flex()
+        .flex_none()
+        .gap_2()
+        .py_1p5()
+        .pl_3()
+        .pr_1p5()
+        .rounded(radius::LG)
+        .border_1()
+        .border_color(c(p.line))
+        .bg(c(p.surface))
+        .shadow_lg()
+        .text_size(text::MD)
+        .text_color(c(p.fg))
+}
