@@ -82,10 +82,10 @@ Every font size comes from the type scale in `theme::text`. No other size appear
 
 ```
 ┌ PR list (340px) ┬ Note (1fr)    ┬ PR body (1.15fr)          ┐
-│ search          │ facts         │ title, state              │
-│ group headings  │ summary       │ [Description] [Diff] tabs │
-│ PRs ...         │ focus         │ body / diff + file list   │
-│                 │ review_points │                           │
+│ search          │ summary       │ title, meta, facts        │
+│ group headings  │ focus         │ [Description] [Diff] tabs │
+│ PRs ...         │ review_points │ body / diff + file list   │
+│                 │ call tree     │                           │
 │                 │ diagram       │                           │
 │                 │ questions     │                           │
 └─────────────────┴───────────────┴───────────────────────────┘
@@ -120,8 +120,7 @@ Every font size comes from the type scale in `theme::text`. No other size appear
 ### Center pane: note
 
 - A flat panel (`kit::panel`): no fill or border, sitting on the pane's `bg`. Groups are separated by section headings and hairlines, not boxes
-- Above the title, a mono `XS` `muted` line: `owner/repo#n · author → base · head` (short SHA, with the author's avatar)
-- Under the title, facts as `kit::fact_chip`s (hairline `line` outline, mono `XS`, `muted`), wrapping. Only parts that carry a state are colored: the file count with `+n` in `ok` and `−n` in the must color, CI as `● CI passed` in `ok` / must / should for passed / failed / running, then the review state and the effort
+- The note has no header of its own: the PR's title, meta line and facts are in the PR pane's header, so they are not shown twice
 - Focus: an `accent_soft` box with an `accent` border at `alpha::SOFT_BORDER`
 - Review points: the severity as an uppercase mono word in its color, with no fill (`kit::severity_tag`, in a 72px column); on the right the title (semibold), location (mono `text::SM`, `muted`), detail, and code excerpt. The severity filters sit in the section heading: `REVIEW POINTS · MUST 1 · SHOULD 2 …` (mono uppercase). A click toggles a severity; one that is on is in its color, one that is off is `muted` at `alpha::DIMMED`
 - Call tree: one box per function, colored by its change. A location whose file is in the diff is an `accent` link to its lines; lines the diff does not show get `kit::not_in_diff_tag`. Each box with a location ends its header with a ghost `xsmall` `ArrowUpRight` button that opens it in the editor (as Zed's "open file" icon buttons)
@@ -131,7 +130,8 @@ Every font size comes from the type scale in `theme::text`. No other size appear
 
 ### Right pane: PR body
 
-- Sticky header: title, state, an "open on GitHub" link, and tabs (Description / Diff). The selected tab has a 2px `accent` underline
+- Sticky header: title, then a mono `XS` `muted` meta line `owner/repo#n · author → base · head` (short SHA, with the author's avatar), then a row with the facts on the left and the refresh, "open on GitHub" and "open in editor" actions on the right, then the CI checks line, the stack, and tabs (Description / Diff / Comments). The selected tab has a 2px `accent` underline
+- Facts: `kit::fact_chip`s (hairline `line` outline, mono `XS`, `muted`), wrapping. Only parts that carry a state are colored: the file count with `+n` in `ok` and `−n` in the must color, CI as `● CI passed` in `ok` / must / should for passed / failed / running (only when the PR has no checks line, which shows CI itself), then the note's review state and effort
 - Description: Markdown (gpui-component `TextView`)
 - Diff: one collapsible block per file, with a 230px file list fixed on the right (can be hidden). Hunk headers use the `accent_soft` background
 - Review points in the diff: each point the diff shows has a marker in the gutter lane at its first shown line, always visible: its severity's icon (must `CircleAlert`, should `TriangleAlert`, question `CircleQuestionMark`, nit `Info`) in the severity color. Clicking it focuses the point in the note and marks its lines. The lines of the point last opened are marked with `accent` at `alpha::SELECTED`, and opening a point scrolls its lines to the middle of the view

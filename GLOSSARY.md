@@ -104,7 +104,7 @@ The figure was taken from a debug build with one-off tooling and is not generate
 | 10 | Draft | `is_draft` | Draft | ドラフト | A draft PR. Its title is muted |
 | 11 | Clone path not set | `unconfigured` | Clone path not set / Set clone path… | クローン先未設定 / クローン先を設定… | A PR whose repository has no clone path, with the button that picks one in Finder |
 | 12 | Note pane | `NotePane` | — | — | The review note of the selected PR, right of the agent conversations pane |
-| 13 | Facts | `NotePane::facts` | Author / Base / Files / head / CI / Review state / Effort | 作成者 / ベース / ファイル / head / CI / レビュー状態 / 工数 | One line of facts about the PR and its note |
+| 13 | Facts | `pr_pane::meta_line`, `pr_pane::facts` | Author / Base / Files / head / CI / Review state / Effort | 作成者 / ベース / ファイル / head / CI / レビュー状態 / 工数 | The facts about the PR and its note, in the PR pane's header under the title (moved there from the note pane) |
 | 14 | Summary | `ReviewNote::summary`, `key_changes` | Summary | 概要 | What the PR does, then its key changes as a list. Rendered as Markdown |
 | 15 | Focus | `ReviewNote::focus` | Focus | 注目点 | What a reviewer should check first |
 | 16 | Severity filter | `NotePane::filters` | must / should / question / nit | must / should / question / nit | Shows or hides the review points of each severity |

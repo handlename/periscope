@@ -435,6 +435,27 @@ fn select_pr_switches_panes(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_facts_are_in_the_pr_pane_header(cx: &mut TestAppContext) {
+    let (_root, cx) = setup(cx);
+    let row = bounds(cx, format!("pr-row-{}", key(1).file_stem())).expect("row of PR 1");
+    cx.simulate_click(row.center(), Modifiers::default());
+    cx.run_until_parked();
+    let pr = bounds(cx, "pr-pane".into()).expect("the PR pane");
+    let note = bounds(cx, "note-pane".into()).expect("the note pane");
+    for id in ["pr-meta", "pr-facts", "fact-files", "fact-effort"] {
+        let b = bounds(cx, id.into()).unwrap_or_else(|| panic!("{id} is shown"));
+        assert!(pr.contains(&b.center()), "{id} is in the PR pane");
+        assert!(!note.contains(&b.center()), "{id} is not in the note pane");
+    }
+    let title = bounds(cx, format!("pr-title-{}", key(1).file_stem())).unwrap();
+    let facts = bounds(cx, "pr-facts".into()).unwrap();
+    assert!(
+        title.bottom() <= facts.top(),
+        "the facts sit under the title"
+    );
+}
+
+#[gpui::test]
 fn details_in_a_description_start_folded_and_open_on_click(cx: &mut TestAppContext) {
     let mut s = state();
     if let Some(PrBody::Loaded { meta, .. }) = s.bodies.get_mut(&key(1)) {
