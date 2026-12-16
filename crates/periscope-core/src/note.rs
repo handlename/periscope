@@ -90,6 +90,14 @@ pub struct ReviewPoint {
     pub location: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code: Option<CodeExcerpt>,
+    /// Taken back after a conversation showed it does not hold. Set by
+    /// periscope (`point_edits`), never by the agent's review.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub withdrawn: bool,
+    /// How the point read before each change made after the review, oldest
+    /// first. Set by periscope, never by the agent's review.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub revisions: Vec<crate::point_edits::Revision>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -607,6 +615,8 @@ pub(crate) mod tests {
                 lines: vec!["a".into(), "b".into(), "c".into()],
                 highlight_line: Some(30),
             }),
+            withdrawn: false,
+            revisions: vec![],
         };
         assert_eq!(
             point.target(),

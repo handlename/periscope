@@ -327,6 +327,7 @@ impl PrPane {
             .review_points
             .iter()
             .enumerate()
+            .filter(|(_, r)| !r.withdrawn)
             .filter_map(|(ix, r)| {
                 let t = r.target()?;
                 let at = (t.start..=t.end.max(t.start))

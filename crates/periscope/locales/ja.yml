@@ -123,6 +123,16 @@ note:
   open_in_diff: 差分でこの行を表示
   not_in_diff: "差分外"
   not_in_diff_tip: "この行は差分に含まれていません(この PR で変更のないファイルまたは行です)。"
+  edited: 編集済み
+  history_show: 変更履歴を表示
+  history_hide: 変更履歴を隠す
+  history_question: "質問 %{n} から"
+  history_restored: 手動で戻しました
+  history_restore: 戻す
+  history_restore_tip: この変更の前の状態に指摘を戻す
+  history_title_was: "変更前のタイトル:"
+  history_detail_was: "変更前の内容:"
+  withdrawn: 取り下げ
   call_tree: 呼び出しツリー
   no_selection: 一覧から PR を選んでください。
   none: この PR のノートはまだありません。
@@ -389,6 +399,16 @@ agent_comments:
   line_not_in_diff: この行は PR の差分にありません
   range_not_in_one_hunk: 行が差分の同じハンクにありません
   error: "回答中の下書きコメントを読み取れなかったため、追加しませんでした: %{reason}"
+point_edits:
+  changed: "%{n} 件の指摘を変更しました:"
+  skipped: "%{n} 件の指摘の変更を適用しませんでした:"
+  withdrawn: 取り下げ
+  reinstated: 取り下げを撤回
+  title_changed: タイトルを修正
+  detail_changed: 内容を修正
+  no_such_point: その番号の指摘はありません
+  no_change: 変更しても指摘は変わりません
+  error: "回答の指摘の変更を読み取れなかったため、適用していません: %{reason}"
 pane:
   list: PR 一覧
   agents: エージェント
