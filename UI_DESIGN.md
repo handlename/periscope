@@ -132,6 +132,8 @@ Wide displays keep the panes as columns. Laptops get the same panes without sque
 - The note has no header of its own: the PR's title, meta line and facts are in the PR pane's header, so they are not shown twice
 - Focus: an `accent_soft` box with an `accent` border at `alpha::SOFT_BORDER`
 - Review points: the severity as an uppercase mono word in its color, with no fill (`kit::severity_tag`, in a 72px column); on the right the title (semibold), location (mono `text::SM`, `muted`), detail, and code excerpt. The severity filters sit in the section heading: `REVIEW POINTS · MUST 1 · SHOULD 2 …` (mono uppercase). A click toggles a severity; one that is on is in its color, one that is off is `muted` at `alpha::DIMMED`
+- A review point changed after the review (ADR 22) has `kit::edited_tag` after its location, like the "edited" mark of a chat message: quiet, and the history opens only on a click. The history sits under the point's detail, newest first, separated by `line` hairlines: time and source (`XS`, `muted`), the reason, the severity change as two severity tags with an arrow, the old title struck through and the old detail with a `line` rule on its left, and a ghost `xsmall` **Restore** button
+- A withdrawn point keeps its place: its severity word at `alpha::DIMMED` with a `Neutral` "withdrawn" badge under it, its title struck through in `muted`, and its detail at `alpha::SETTLED`
 - Call tree: one box per function, colored by its change. A location whose file is in the diff is an `accent` link to its lines; lines the diff does not show get `kit::not_in_diff_tag`. Each box with a location ends its header with a ghost `xsmall` `ArrowUpRight` button that opens it in the editor (as Zed's "open file" icon buttons)
 - Code excerpt: a bordered block with the path as its header. The target line has `accent` rules above and below
 - On failure: the panel shows the reason and a re-review button
@@ -270,6 +272,7 @@ Sizes that are layout, not style (pane widths, the 72px severity column, the dia
 | `error_line(p, message)` | A one-line failure in the must color |
 | `scrim()` | The backdrop color behind a modal overlay |
 | `hint(p, message)` | An empty state or footer note |
+| `edited_tag(p, id, open)` | "edited" (`Pencil`, `XS`, `muted`, hoverable) after the location of a review point changed since the review; a click opens its edit history, and `open` keeps it in `fg` while the history shows |
 | `not_in_diff_tag(p, id)` | "not in the diff" (`EyeOff`, `XS`, `muted`, with a tooltip) next to a location the PR's diff does not show: review points and call tree functions |
 
 Multi-line text fields grow with their text: create the `TextareaState` with `.auto_grow(min_rows, ui::GROWN_ROWS)` and give the `Textarea` no fixed height.

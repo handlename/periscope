@@ -16,6 +16,7 @@ pub mod line_breaks;
 pub mod mermaid;
 pub mod note;
 pub mod permalink;
+pub mod point_edits;
 pub mod poll;
 pub mod pr;
 pub mod prompt;

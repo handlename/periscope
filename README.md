@@ -164,6 +164,8 @@ A `<details>` section in a PR description or comment is shown as its summary wit
 
 Ask the agent in a question to comment on the diff (for example "leave the first two points as comments on their lines") and it adds draft comments to those lines. They show in the Diff tab like drafts you write, to edit, remove or send with the review you submit; nothing is posted until then. The answer lists the comments added and any it could not put on the diff, such as a line outside the PR's changes, with the comment's text.
 
+When a conversation shows that a review point does not hold as written (you explain context that settles it, or the agent finds on a second look that it is wrong, already handled, or over- or understated), the agent updates the note itself: it changes the point's severity, rewrites its title or detail, or withdraws it, and says so at the end of its answer with the reason. A withdrawn point stays in the note, struck through and marked "withdrawn", and no longer counts toward the severity counts in the PR list, the note, or the diff gutter. A changed point shows a small "edited" mark next to its location; click it to see each change with its time, the question it came from, the reason, and the old severity, title or detail. **Restore** on a change puts the point back as it read before it; the restore is kept in the history too.
+
 In the agent conversations, a code location in a question or an answer (`src/config.rs:42`, `src/config.rs:L40-L44`, `src/config.rs#L7`, bare or as inline code) is a link that opens the Diff tab at those lines, when the PR's diff has the file; a location of a file outside the diff stays plain text.
 
 ### Diagrams

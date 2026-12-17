@@ -11,6 +11,7 @@ use periscope_core::agent_comments::Unplaced;
 use periscope_core::checks::{Check, rollup};
 use periscope_core::diff::Side;
 use periscope_core::knowledge::{KnowledgeState, PROFILE_BATCH, new_questions};
+use periscope_core::point_edits::{self, Applied, Skipped};
 use periscope_core::pr::{CiState, PrKey, PrSummary};
 use periscope_core::prompt::{FileChange, PrMeta};
 use periscope_core::queue::{JobKind, ReviewJob, ReviewQueue};
@@ -812,6 +813,29 @@ impl AppState {
 
     /// Saves the question and queues it behind any running job. It resumes the
     /// PR's Claude Code session, so a PR without a note cannot be asked.
+    /// Puts review point `point` of `key`'s note back as it read before its
+    /// revision `revision`. The restore is kept as a revision of its own.
+    pub fn restore_point(
+        &mut self,
+        key: &PrKey,
+        point: usize,
+        revision: usize,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(p) = self
+            .records
+            .get_mut(key)
+            .and_then(|r| r.note.as_mut())
+            .and_then(|n| n.review_points.get_mut(point))
+        else {
+            return;
+        };
+        if p.restore(revision, &utc_timestamp(now_secs())) {
+            self.save_record(key);
+            cx.notify();
+        }
+    }
+
     pub fn ask(&mut self, key: PrKey, text: String, cx: &mut Context<Self>) {
         let Some(record) = self.records.get_mut(&key) else {
             return;
@@ -819,9 +843,7 @@ impl AppState {
         if record.reviewed_head_sha.is_none() || text.trim().is_empty() {
             return;
         }
-        let secs = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
+        let secs = now_secs();
         let id = record.next_question_id();
         record.questions.push(Question {
             id,
@@ -1124,12 +1146,26 @@ impl AppState {
                 record.finish_review_err(reason.clone());
                 Err(reason)
             }
-            (JobKind::Ask { question_id }, result) => {
+            (JobKind::Ask { question_id }, mut result) => {
                 let mut head = record.reviewed_head_sha.clone();
+                // Changes to the review points apply to the note as it is now.
+                let applied = match (&mut result, record.note.as_mut()) {
+                    (Ok(JobOutcome::Answered(o)), Some(note)) => point_edits::apply(
+                        note,
+                        std::mem::take(&mut o.point_edits),
+                        &utc_timestamp(now_secs()),
+                        *question_id,
+                    ),
+                    _ => Vec::new(),
+                };
                 if let Some(q) = record.question_mut(*question_id) {
                     head = q.head_sha.clone().or(head);
                     match &result {
-                        Ok(JobOutcome::Answered(o)) => q.answer = Some(answer_with_comments(o)),
+                        Ok(JobOutcome::Answered(o)) => {
+                            let mut answer = answer_with_comments(o);
+                            answer.push_str(&point_changes(&applied, o.points_error.as_deref()));
+                            q.answer = Some(answer.trim().to_string());
+                        }
                         Err(reason) => q.error = Some(reason.clone()),
                         Ok(other) => q.error = Some(format!("unexpected job outcome: {other:?}")),
                     }
@@ -1241,6 +1277,94 @@ fn answer_with_comments(o: &AskOutcome) -> String {
         ));
     }
     out.trim_end().to_string()
+}
+
+/// Seconds since the Unix epoch.
+pub(crate) fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// What became of the review point changes in an answer, for the end of the
+/// answer as the question history keeps it. Empty when there were none.
+pub(crate) fn point_changes(applied: &[Applied], error: Option<&str>) -> String {
+    let mut out = String::new();
+    let changed: Vec<_> = applied
+        .iter()
+        .filter_map(|a| match a {
+            Applied::Changed {
+                ix,
+                before,
+                after,
+                reason,
+            } => Some((ix, before, after, reason)),
+            Applied::Skipped { .. } => None,
+        })
+        .collect();
+    if !changed.is_empty() {
+        out.push_str(&format!(
+            "\n\n---\n\n**{}**\n\n",
+            t!("point_edits.changed", n = changed.len())
+        ));
+        for (ix, before, after, reason) in changed {
+            let mut what = Vec::new();
+            if before.severity != after.severity {
+                what.push(format!(
+                    "{} → {}",
+                    crate::ui::pr_list::severity_label(before.severity),
+                    crate::ui::pr_list::severity_label(after.severity)
+                ));
+            }
+            if before.withdrawn != after.withdrawn {
+                what.push(if after.withdrawn {
+                    t!("point_edits.withdrawn").to_string()
+                } else {
+                    t!("point_edits.reinstated").to_string()
+                });
+            }
+            if before.title != after.title {
+                what.push(t!("point_edits.title_changed").to_string());
+            }
+            if before.detail != after.detail {
+                what.push(t!("point_edits.detail_changed").to_string());
+            }
+            out.push_str(&format!(
+                "- #{} {}: {}",
+                ix + 1,
+                after.title,
+                what.join(", ")
+            ));
+            if !reason.is_empty() {
+                out.push_str(&format!(" — {reason}"));
+            }
+            out.push('\n');
+        }
+    }
+    let skipped: Vec<_> = applied
+        .iter()
+        .filter_map(|a| match a {
+            Applied::Skipped { edit, why } => Some((edit.point, why)),
+            Applied::Changed { .. } => None,
+        })
+        .collect();
+    if !skipped.is_empty() {
+        out.push_str(&format!(
+            "\n\n**{}**\n\n",
+            t!("point_edits.skipped", n = skipped.len())
+        ));
+        for (point, why) in skipped {
+            let why = match why {
+                Skipped::NoSuchPoint => t!("point_edits.no_such_point"),
+                Skipped::NoChange => t!("point_edits.no_change"),
+            };
+            out.push_str(&format!("- #{point}: {why}\n"));
+        }
+    }
+    if let Some(e) = error {
+        out.push_str(&format!("\n\n**{}**", t!("point_edits.error", reason = e)));
+    }
+    out
 }
 
 /// What the PR list shows for a PR's first-pass review.

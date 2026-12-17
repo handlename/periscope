@@ -59,6 +59,9 @@ Code, documentation, ADRs, and UI copy in periscope use the terms in these table
 | Step | `Step` | Step | ステップ | One stage of diagram emphasis; stepping forward highlights stages in order |
 | Question | `Question` | Question | 質問 | A question to the agent about a PR, with its answer (Markdown), time, and state |
 | Answer | `Answer` | Answer | 回答 | The agent's answer to a question (Markdown) |
+| Review point change | `PointEdit` | — | — | A change to a review point (severity, title, detail, withdrawal) that the agent writes in a ` ```periscope-points ` block of an answer when the conversation shows the point does not hold as written. periscope applies it to the note at once |
+| Withdrawn | `ReviewPoint::withdrawn` | withdrawn | 取り下げ | A review point the agent took back after a conversation. It stays in the note, struck through, and is left out of the severity counts |
+| Edit history | `Revision` | edited / Restore | 編集済み / 戻す | How a review point read before each change made after the review, with the time, the question and the reason. Opened from the point's "edited" mark; Restore puts the point back as it read before a change |
 | Agent draft comment | `SuggestedComment` | — | — | A comment on diff lines that the agent writes in a ` ```periscope-comments ` block of an answer when a question asks for it. periscope checks its lines against the diff and adds it as a draft comment |
 
 ## Local git and storage

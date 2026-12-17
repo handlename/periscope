@@ -383,14 +383,17 @@ impl PrListView {
         let note = state.records.get(&key).and_then(|r| r.note.as_ref());
         let count = |s: Severity| {
             note.map_or(0, |n| {
-                n.review_points.iter().filter(|r| r.severity == s).count()
+                periscope_core::point_edits::standing(&n.review_points)
+                    .filter(|r| r.severity == s)
+                    .count()
             })
         };
         let mut badges = h_flex().gap_1p5();
         for s in [Severity::Must, Severity::Should] {
             let n = count(s);
             if n > 0 {
-                badges = badges.child(kit::count_tag(p, s, n));
+                let id = format!("count-{}-{}", key.file_stem(), severity_label(s));
+                badges = badges.child(kit::count_tag(p, s, n).debug_selector(move || id));
             }
         }
         let status: Option<(IconName, SharedString, u32, Option<String>)> =
