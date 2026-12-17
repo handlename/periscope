@@ -151,6 +151,7 @@ pub fn view(pane: Pane, id: SharedString, text: String) -> TextView {
             }
         };
         view.on_reveal(move |line, window, _| reveal(&scroll, line, window))
+            .on_link_click(|url, _, window, cx| super::open_link(url, window, cx))
     })
 }
 
