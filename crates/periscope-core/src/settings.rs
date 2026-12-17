@@ -61,6 +61,11 @@ pub struct Settings {
     pub knowledge_profile: bool,
     /// Light or dark colors, or whichever macOS uses.
     pub appearance: Appearance,
+    /// The color theme used in light mode, by name (Zed's `theme.light`).
+    /// A name the app does not bundle falls back to the default.
+    pub light_theme: String,
+    /// The color theme used in dark mode, by name (Zed's `theme.dark`).
+    pub dark_theme: String,
     /// Whether the agent gets Bash, with Claude Code's own permission
     /// settings deciding which commands run (ADR 20).
     pub allow_external_commands: bool,
@@ -103,6 +108,8 @@ impl Default for Settings {
             collapsed_files: Vec::new(),
             knowledge_profile: true,
             appearance: Appearance::System,
+            light_theme: DEFAULT_LIGHT_THEME.into(),
+            dark_theme: DEFAULT_DARK_THEME.into(),
             allow_external_commands: false,
             allow_network: false,
             ui_font_family: None,
@@ -324,6 +331,11 @@ pub enum Locale {
     Ja,
 }
 
+/// The theme used in light mode until another is chosen.
+pub const DEFAULT_LIGHT_THEME: &str = "Periscope Light";
+/// The theme used in dark mode until another is chosen.
+pub const DEFAULT_DARK_THEME: &str = "Periscope Dark";
+
 /// The color scheme of the UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -482,6 +494,14 @@ mod tests {
         assert_eq!(parse_font_size("3", CODE_FONT_SIZES), Some(8));
         assert_eq!(parse_font_size("13pt", CODE_FONT_SIZES), Some(13));
         assert_eq!(parse_font_size("big", UI_FONT_SIZES), None);
+    }
+
+    #[test]
+    fn themes_default_to_periscope_and_keep_their_names() {
+        let s: Settings = serde_json::from_str(r#"{"dark_theme": "Gruvbox Dark"}"#).unwrap();
+        assert_eq!(s.dark_theme, "Gruvbox Dark");
+        assert_eq!(s.light_theme, DEFAULT_LIGHT_THEME);
+        assert_eq!(Settings::default().dark_theme, DEFAULT_DARK_THEME);
     }
 
     #[test]

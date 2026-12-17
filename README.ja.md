@@ -106,7 +106,7 @@ GitHub の検索は、トークンで読めないリポジトリをエラーな�
 - **モデル**: 一次レビュー用と質問用のモデル。それぞれ `claude --model` に渡されます。メニューから別名（`opus`、`sonnet`、`haiku`）かモデル ID（`claude-opus-5-5`、`claude-sonnet-5-5`、`claude-haiku-5-5`）を選ぶか、別のモデル ID を入力します。空欄なら Claude Code の既定のモデルを使います。空白を含む値や `-` で始まる値はフラグと解釈されないよう拒否されます。エージェントとの対話ペインには、各セッションが使ったモデルが表示されます。
 - **知識プロファイル**: 既定でオン。回答済みの質問が 3 件たまるごとに、periscope は Claude Code にそれらをまとめさせ、あなたが詳しいこと・詳しくないことを短い Markdown のプロファイルにします。このプロファイルをその後の一次レビューと回答に渡し、あなたの知識に合わせて説明させます。プロファイルは `settings.json` と同じ場所の `knowledge.md` で、設定画面でも任意のエディタでも編集できます。更新には質問用のモデルを使い、ツールなしで空のディレクトリで実行し、自動レビューが止まっている間は待機します。オフにすると更新も利用も止まります。
 - **リポジトリとクローン先**: **リポジトリを追加…** でローカルクローンのフォルダを選ぶと、github.com の git remote（`origin` を優先）から `owner/repo` を取り出します。クローン先が設定されていないリポジトリの PR は「クローン先未設定」と表示され、レビューされません。その PR の **クローン先を設定…** から Finder でクローンを選べます。
-- **テーマ**: システム（macOS の外観に従う。既定）、ライト、ダーク。
+- **外観**、**ライトテーマ**、**ダークテーマ**: 外観はシステム（macOS の外観に従う。既定）、ライト、ダークのいずれか。ライトテーマとダークテーマはそれぞれのモードで使うカラーテーマで、Zed の `theme` 設定にならっています。既定のテーマ（Periscope Light と Periscope Dark）のほかに、One、Ayu、Gruvbox、Solarized、Catppuccin を同梱しています。差分のシンタックスハイライトと Mermaid の図もテーマに従います。`appearance`、`light_theme`、`dark_theme` として保存されます。
 - **UI フォント**と**コードフォント**: インストール済みのフォントとサイズを、それぞれ別に選べます（Zed の UI フォントとバッファフォントにあたります）。UI フォントはラベルや本文に使われ、ほかの文字サイズと余白もこのサイズに合わせて変わります（既定は Inter の 14pt。Inter がなければシステムフォント）。コードフォントはコード・パス・SHA の等幅フォントで、サイズは差分・コード抜粋・レビュースレッドに適用され、UI フォントのサイズには連動しません（既定は JetBrains Mono の 12pt。なければ Menlo）。フォントメニューの先頭の**既定**で既定のフォントに戻ります。設定には `ui_font_family`、`ui_font_size`、`code_font_family`、`code_font_size` として保存されます。
 - **言語**: 英語か日本語。レビューノートと回答もこの言語で書かれます。
 - **差分**: **空白の変更を隠す** をオンにすると、`git diff -w` と同じく空白だけの変更を差分タブから除きます。空白だけが変わった行は変更なしとして新しい内容で表示されます。コマンドパレットの **PR pane: Show or hide whitespace changes in the diff** でも切り替えられます。 **diff で折りたたむファイル** には、`.gitattributes` で `linguist-generated` のファイルに加えて差分タブで最初から折りたたむファイルのパターンを 1 行に 1 つ書きます。パターンは `.gitattributes` と同じく読まれます（`*.lock` はどのフォルダでも一致、`/go.sum` はルートだけ、`docs/**` は `docs` 以下すべて）。`#` で始まる行は無視されます。
@@ -184,7 +184,7 @@ PR の説明やコメント内の `<details>` セクションは、矢印付き�
 
 ### 図
 
-ノート、PR の説明、コメント、回答、コメントのプレビュー内の ` ```mermaid ` のフェンスブロックは、ライト / ダークの外観に合わせた色で図として描画されます。上の **ソース** でブロックのテキストを表示し、**図** で戻ります。描画できないブロックは、テキストとその理由を表示します。
+ノート、PR の説明、コメント、回答、コメントのプレビュー内の ` ```mermaid ` のフェンスブロックは、使用中のテーマの色で図として描画されます。上の **ソース** でブロックのテキストを表示し、**図** で戻ります。描画できないブロックは、テキストとその理由を表示します。
 
 `<svg>` 要素を書いた ` ```svg ` のフェンスブロックも同じように、SVG 自身の色の画像として描画されます。エージェントにはこの両方を伝えているので、文章より図のほうが分かりやすい回答では、エージェントが対話の中に図を描きます。
 
@@ -293,7 +293,7 @@ claude mcp add --transport http periscope-dev http://127.0.0.1:47800/mcp
 
 ## 謝辞
 
-アイコンは [Lucide](https://lucide.dev)（ISC License）のもので、gpui-kit-assets に同梱されています。絵文字のショートコードは GitHub のもので、[emojis](https://crates.io/crates/emojis) クレート（MIT または Apache-2.0。Unicode のデータは Unicode License v3）から取得しています。Mermaid の図は [Pele](https://pele.run) 1.13.0（MIT License）で描画しています。Pele はライセンスとともに `crates/periscope-core/vendor/pele` に同梱され、[rquickjs](https://crates.io/crates/rquickjs) クレート（MIT License）を通じて [QuickJS](https://bellard.org/quickjs/)（MIT License）上で動きます。
+アイコンは [Lucide](https://lucide.dev)（ISC License）のもので、gpui-kit-assets に同梱されています。絵文字のショートコードは GitHub のもので、[emojis](https://crates.io/crates/emojis) クレート（MIT または Apache-2.0。Unicode のデータは Unicode License v3）から取得しています。同梱のカラーテーマは One（Atom）、Ayu、Gruvbox（Zed が同梱するテーマ経由）、Solarized、Catppuccin の色を使っており、いずれも MIT License です。[THEME_LICENSES.md](THEME_LICENSES.md) を参照してください。Mermaid の図は [Pele](https://pele.run) 1.13.0（MIT License）で描画しています。Pele はライセンスとともに `crates/periscope-core/vendor/pele` に同梱され、[rquickjs](https://crates.io/crates/rquickjs) クレート（MIT License）を通じて [QuickJS](https://bellard.org/quickjs/)（MIT License）上で動きます。
 
 ## ライセンス
 

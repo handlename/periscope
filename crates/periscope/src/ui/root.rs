@@ -907,7 +907,7 @@ impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Permalinks met while drawing are fetched once the frame is drawn,
         // and any left over at the next draw of the window.
-        super::mermaid::set_dark(cx.theme().is_dark());
+        super::mermaid::set_palette(palette(cx));
         super::permalink::fetch_wanted(&self.state, cx);
         let state = self.state.clone();
         window.on_next_frame(move |_, cx| super::permalink::fetch_wanted(&state, cx));
