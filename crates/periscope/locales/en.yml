@@ -203,11 +203,15 @@ settings:
   no_match: "No settings match."
   applies_now: "Changes apply right away. Text fields save when you leave them or press Return."
   search_placeholder: "Search settings"
-  appearance: "Theme"
+  appearance: "Appearance"
   appearance_system: "System"
   appearance_light: "Light"
   appearance_dark: "Dark"
   appearance_hint: "System follows the macOS appearance and switches with it."
+  light_theme: "Light theme"
+  light_theme_hint: "The theme used when the appearance is Light, or System while macOS is light."
+  dark_theme: "Dark theme"
+  dark_theme_hint: "The theme used when the appearance is Dark, or System while macOS is dark."
   ui_font: UI font
   ui_font_hint: "The font and size of labels and text. Every other text size follows the size. Default: Inter, or the system font."
   code_font: Code font

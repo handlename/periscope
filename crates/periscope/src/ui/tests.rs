@@ -4016,6 +4016,56 @@ fn the_theme_follows_the_appearance_setting(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_light_and_dark_themes_follow_their_settings(cx: &mut TestAppContext) {
+    use gpui_component::ActiveTheme;
+    use periscope_core::settings::Appearance;
+    let (root, cx) = setup_with(cx, state());
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    let save = |cx: &mut VisualTestContext, appearance, light: &str, dark: &str| {
+        cx.update(|_, cx| {
+            state.update(cx, |s, cx| {
+                let mut settings = s.settings.clone();
+                settings.appearance = appearance;
+                settings.light_theme = light.into();
+                settings.dark_theme = dark.into();
+                s.save_settings(settings, cx).ok();
+            })
+        });
+        cx.run_until_parked();
+    };
+    let gruvbox = crate::theme::theme_named("Gruvbox Dark", true);
+    save(cx, Appearance::Dark, "One Light", "Gruvbox Dark");
+    assert_eq!(
+        cx.update(|_, cx| crate::theme::palette(cx).name),
+        "Gruvbox Dark"
+    );
+    assert_eq!(
+        cx.update(|_, cx| cx.theme().background),
+        crate::theme::c(gruvbox.bg)
+    );
+    save(cx, Appearance::Light, "One Light", "Gruvbox Dark");
+    assert_eq!(
+        cx.update(|_, cx| crate::theme::palette(cx).name),
+        "One Light"
+    );
+    // A name the app does not bundle falls back to the default theme.
+    save(cx, Appearance::Light, "No Such Theme", "Gruvbox Dark");
+    assert_eq!(
+        cx.update(|_, cx| crate::theme::palette(cx).name),
+        crate::theme::LIGHT.name
+    );
+}
+
+#[gpui::test]
+fn settings_list_the_light_and_dark_themes(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    cx.simulate_resize(size(px(1800.), px(2000.)));
+    cx.update(|window, cx| root.update(cx, |r, cx| r.open_settings(window, cx)));
+    assert!(bounds(cx, "light-theme".into()).is_some());
+    assert!(bounds(cx, "dark-theme".into()).is_some());
+}
+
+#[gpui::test]
 fn the_ui_and_code_fonts_follow_their_settings(cx: &mut TestAppContext) {
     use gpui::px;
     use gpui_component::ActiveTheme;

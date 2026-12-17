@@ -8,11 +8,15 @@ This document is periscope's design system: the tokens (color, type, spacing, ra
 
 ## 1. Color tokens
 
-Light / dark is chosen in Settings: System (follows the macOS appearance and switches with it, the default), Light, or Dark. It is saved as `Settings.appearance`. `theme::apply` maps the chosen palette onto the gpui-component theme; `theme::set_appearance` switches it at runtime.
+Light / dark is chosen in Settings, after Zed's `theme` setting (`mode`, `light`, `dark`): the **Appearance** is System (follows the macOS appearance and switches with it, the default), Light, or Dark, and a **Light theme** and a **Dark theme** each pick one of the bundled themes for that mode. They are saved as `Settings.appearance`, `light_theme` and `dark_theme` (theme names; an unknown name falls back to the default). `theme::apply` maps the chosen palette onto the gpui-component theme; `theme::set_theme` switches it at runtime. There is no loading of custom themes.
+
+Every theme is a `Palette` in `theme::THEMES`, with the same tokens. The defaults, Periscope Light and Periscope Dark, are the tables below. The bundled ones are One, Ayu and Gruvbox (with the colors of the themes Zed bundles), Solarized and Catppuccin; their licenses are in [THEME_LICENSES.md](THEME_LICENSES.md). A bundled theme takes `bg` from the editor background, `surface` from the elevated surface, `fg`, `muted`, `line` (the subtle border), `accent`, `ok` (created) and the must and should colors (error, warning) from its source, and a purple of the theme for question; the nit color is `muted`. Its soft colors and `accent_soft` are mixed onto `bg` (soft 12% light / 16% dark, `accent_soft` 10% / 14%). Text on an accent fill (primary buttons) is `bg` or `fg`, whichever contrasts more with `accent` (`theme::on_accent`). Text fields and code editors sit on the lighter of `bg` and `surface` in a light theme and on `bg` in a dark one.
+
+Code that needs the colors calls `theme::palette(cx)`; it never assumes the default palettes, so every view, the diff and its syntax colors, and Mermaid diagrams follow the theme.
 
 The palette follows the "Pro Tool" direction: near-neutral grays, one indigo accent, and hairline rules instead of boxes.
 
-| Token | Used for | Light | Dark |
+| Token | Used for | Periscope Light | Periscope Dark |
 |---|---|---|---|
 | `bg` | Window background, PR list background, code headers | `#fbfbfc` | `#0e0e10` |
 | `surface` | Panels, cards, inputs, selected and hovered rows | `#ffffff` | `#1c1c21` |
@@ -172,7 +176,7 @@ Wide displays keep the panes as columns. Laptops get the same panes without sque
 - Right: the category's title (`text::TITLE`), then one row per setting separated by `line` hairlines: the label (medium) and its hint (`kit::hint`) on the left, the control (300px) on the right. Wide controls (textareas, the repository list, models) sit under the label
 - Settings apply as they change: buttons, switches and menus save at once; a text field saves when it loses focus or on Return; a textarea when it loses focus. There is no Save button. A footer line (mono `text::XS`) shows the last result or a failure in the must color
 - UI font and Code font are each a searchable menu of the installed families (Default first) beside a size field with − and + steppers
-- Theme is three cards, each a small picture of the window in that theme (System is half light, half dark) above its name; the chosen card has a 2px `accent` outline. Language is segmented outline buttons; on/off settings are gpui-component `Switch`es
+- Appearance is three cards, each a small picture of the window in the chosen light or dark theme (System is half light, half dark) above its name; the chosen card has a 2px `accent` outline. Light theme and Dark theme are each a menu of the bundled themes for that mode. Language is segmented outline buttons; on/off settings are gpui-component `Switch`es
 
 ## 4. Diagram
 

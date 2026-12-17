@@ -1087,8 +1087,9 @@ impl AppState {
             .store
             .save_settings(&settings)
             .map_err(|e| e.to_string());
-        if settings.appearance != self.settings.appearance {
-            crate::theme::set_appearance(settings.appearance, cx);
+        let theme = |s: &Settings| (s.appearance, s.light_theme.clone(), s.dark_theme.clone());
+        if theme(&settings) != theme(&self.settings) {
+            crate::theme::set_theme(&settings, cx);
         }
         let fonts = |s: &Settings| {
             (
