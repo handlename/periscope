@@ -85,6 +85,19 @@ pub enum SubmitState {
     Sent,
 }
 
+/// How long a toast stays when the pointer is not on it (Zed's default).
+pub const TOAST_DURATION: Duration = Duration::from_secs(10);
+
+/// A short message at the bottom of the window that goes away by itself,
+/// like Zed's status toast: the outcome of something whose own view closed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Toast {
+    pub id: u64,
+    pub text: String,
+    /// The PR it is about; the toast offers to show its comments.
+    pub pr: Option<PrKey>,
+}
+
 pub struct AppState {
     pub settings: Settings,
     pub records: HashMap<PrKey, PrRecord>,
@@ -125,6 +138,10 @@ pub struct AppState {
     pub refreshes: HashMap<PrKey, u64>,
     pub drafts: HashMap<PrKey, Vec<Draft>>,
     pub submits: HashMap<PrKey, SubmitState>,
+    pub toast: Option<Toast>,
+    next_toast_id: u64,
+    /// Hides the toast when it ends; dropped while the pointer is on it.
+    toast_timer: Option<Task<()>>,
     next_draft_id: u64,
     pub(crate) store: Store,
     jobs: Option<Jobs>,
@@ -182,6 +199,9 @@ impl AppState {
             thread_errors: HashMap::new(),
             drafts: HashMap::new(),
             submits: HashMap::new(),
+            toast: None,
+            next_toast_id: 0,
+            toast_timer: None,
             next_draft_id: 0,
             store,
             jobs,
@@ -800,6 +820,15 @@ impl AppState {
                             ds.retain(|d| !sent_ids.contains(&d.id));
                         }
                         s.load_threads(key.clone(), cx);
+                        let pr = key.to_string();
+                        let text = match event {
+                            ReviewEvent::Comment => t!("toast.review_comment", pr = pr),
+                            ReviewEvent::Approve => t!("toast.review_approve", pr = pr),
+                            ReviewEvent::RequestChanges => {
+                                t!("toast.review_request_changes", pr = pr)
+                            }
+                        };
+                        s.show_toast(text.to_string(), Some(key.clone()), cx);
                         SubmitState::Sent
                     }
                     Err(e) => SubmitState::Failed(e.to_string()),
@@ -809,6 +838,46 @@ impl AppState {
             });
         })
         .detach();
+    }
+
+    /// Shows `text` as the toast, in place of any shown one, for
+    /// `TOAST_DURATION`.
+    pub fn show_toast(&mut self, text: String, pr: Option<PrKey>, cx: &mut Context<Self>) {
+        self.next_toast_id += 1;
+        self.toast = Some(Toast {
+            id: self.next_toast_id,
+            text,
+            pr,
+        });
+        self.resume_toast(cx);
+        cx.notify();
+    }
+
+    pub fn dismiss_toast(&mut self, cx: &mut Context<Self>) {
+        self.toast_timer = None;
+        if self.toast.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Keeps the toast while the pointer is on it.
+    pub fn pause_toast(&mut self) {
+        self.toast_timer = None;
+    }
+
+    /// Hides the toast `TOAST_DURATION` from now.
+    pub fn resume_toast(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.toast.as_ref().map(|t| t.id) else {
+            return;
+        };
+        self.toast_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(TOAST_DURATION).await;
+            let _ = this.update(cx, |s, cx| {
+                if s.toast.as_ref().is_some_and(|t| t.id == id) {
+                    s.dismiss_toast(cx);
+                }
+            });
+        }));
     }
 
     /// Saves the question and queues it behind any running job. It resumes the

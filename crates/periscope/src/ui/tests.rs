@@ -662,6 +662,76 @@ fn draft_shown_in_diff_and_submitted(cx: &mut TestAppContext) {
         );
     });
     assert_eq!(cx.update(|_, cx| body.read(cx).value().to_string()), "");
+    // Sent, the form closes and a toast says so in its place.
+    assert!(cx.update(|_, cx| pane.read(cx).review_form.is_none()));
+    assert!(bounds(cx, "review-form".into()).is_none());
+    assert!(bounds(cx, "toast".into()).is_some());
+    let toast = cx.update(|_, cx| state.read(cx).toast.clone().expect("toast"));
+    assert_eq!(toast.pr, Some(key(1)));
+    assert!(toast.text.contains("acme/app#1"), "{}", toast.text);
+
+    // Its button shows the PR's comments, where the review now is.
+    let show = bounds(cx, "toast-show".into()).expect("show comments");
+    cx.simulate_click(show.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(cx.update(|_, cx| pane.read(cx).tab), PrTab::Comments);
+    assert!(bounds(cx, "toast".into()).is_none());
+}
+
+#[gpui::test]
+fn a_toast_goes_away_by_itself_unless_hovered(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.show_toast("Done".into(), None, cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, "toast".into()).is_some());
+    assert!(
+        bounds(cx, "toast-show".into()).is_none(),
+        "no PR, no button"
+    );
+
+    cx.update(|_, cx| state.update(cx, |s, _| s.pause_toast()));
+    cx.executor()
+        .advance_clock(crate::app_state::TOAST_DURATION * 2);
+    cx.run_until_parked();
+    assert!(bounds(cx, "toast".into()).is_some(), "kept while hovered");
+
+    cx.update(|_, cx| state.update(cx, |s, cx| s.resume_toast(cx)));
+    cx.executor()
+        .advance_clock(crate::app_state::TOAST_DURATION);
+    cx.run_until_parked();
+    assert!(bounds(cx, "toast".into()).is_none());
+}
+
+#[gpui::test]
+fn emoji_are_completed_in_the_review_summary(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    cx.update(|window, cx| pane.update(cx, |p, cx| p.open_review_form(window, cx)));
+    cx.run_until_parked();
+    let form = cx.update(|_, cx| pane.read(cx).review_form.clone().unwrap());
+    let body = cx.update(|_, cx| form.read(cx).body.clone());
+    cx.update(|window, cx| body.update(cx, |b, cx| b.focus(window, cx)));
+    let text = |cx: &mut VisualTestContext| cx.update(|_, cx| body.read(cx).value().to_string());
+
+    cx.simulate_input("Ship it :rocke");
+    cx.run_until_parked();
+    assert!(bounds(cx, "review-emoji-choices".into()).is_some());
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(text(cx), "Ship it 🚀");
+    assert!(bounds(cx, "review-emoji-choices".into()).is_none());
+    assert!(bounds(cx, "review-form".into()).is_some(), "the form stays");
+
+    cx.simulate_input(" :tad");
+    cx.run_until_parked();
+    let tada = bounds(cx, "review-emoji-tada".into()).unwrap();
+    cx.simulate_click(tada.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(text(cx), "Ship it 🚀 🎉");
 }
 
 #[gpui::test]
@@ -708,6 +778,11 @@ fn the_review_button_toggles_the_form_and_commands_submit(cx: &mut TestAppContex
         cx.update(|_, cx| state.read(cx).submits.get(&key(1)).cloned()),
         Some(SubmitState::Sent)
     );
+    assert!(
+        bounds(cx, "review-form".into()).is_none(),
+        "sent, it closes"
+    );
+    assert!(bounds(cx, "toast".into()).is_some());
 }
 
 #[gpui::test]

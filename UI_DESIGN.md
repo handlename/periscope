@@ -116,6 +116,16 @@ Wide displays keep the panes as columns. Laptops get the same panes without sque
 - Title bar: "periscope" and the selected PR's key and title on the left; a command field centered in the bar (an outline button 360px wide with a search icon, "Search PRs or run a command…" and the ⌘K key) that opens the command palette; the settings button on the right
 - Status bar (28px, `bg`, mono `text::XS`, `muted`): the PR list and agent pane toggles, refresh and poll time, and usage on the left; key hints (`kit::key_hint`: next PR, review, diff, editor, taken from the active keymap so user rebinding shows) and the zoom and PR pane toggles on the right. Key hints are hidden in Settings
 
+### Toasts
+
+- Like Zed's status toast: one short message centered over the bottom of the panes, 12px above the status bar (`kit::toast`), for the outcome of something whose own view has closed, such as a submitted review (the review form closes once it is sent)
+- A `CircleCheck` icon in `ok`, the text naming what happened and to which PR ("Approved acme/app#12"), an optional ghost action ("Show comments"), and a ghost close button
+- It goes away after 10 seconds (Zed's default); the pointer on it keeps it. A new toast replaces the shown one. Failures are not toasts: they stay next to what failed (the review form stays open with its error and drafts)
+
+### Text fields
+
+- Fields where GitHub Markdown is written (the draft comment editor, the review summary) complete `:shortcode` emoji: the choices are listed under the field (`ui::emoji::choices`), and ↑ / ↓, Enter or Tab, and Esc pick among them before the field sees those keys
+
 ### Left pane: PR list
 
 - A search field at the top (sticky). It filters by title, `owner/repo#n`, and author
@@ -272,6 +282,7 @@ Sizes that are layout, not style (pane widths, the 72px severity column, the dia
 | `error_line(p, message)` | A one-line failure in the must color |
 | `scrim()` | The backdrop color behind a modal overlay |
 | `hint(p, message)` | An empty state or footer note |
+| `toast(p)` | A short message floating at the bottom of the window (see Toasts below): `surface` card, `line` border, `LG` radius, large shadow, `MD` text |
 | `edited_tag(p, id, open)` | "edited" (`Pencil`, `XS`, `muted`, hoverable) after the location of a review point changed since the review; a click opens its edit history, and `open` keeps it in `fg` while the history shows |
 | `not_in_diff_tag(p, id)` | "not in the diff" (`EyeOff`, `XS`, `muted`, with a tooltip) next to a location the PR's diff does not show: review points and call tree functions |
 

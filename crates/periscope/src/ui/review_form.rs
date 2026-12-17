@@ -1,13 +1,15 @@
 use std::rc::Rc;
 
+use gpui::prelude::FluentBuilder;
 use gpui::{
-    AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    Render, SharedString, Styled, Window, div,
+    AppContext, Context, Entity, EventEmitter, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, Render, SharedString, Styled, Subscription, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::input::{Textarea, TextareaState};
+use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::{ActiveTheme, Disableable, Sizable, h_flex, v_flex};
 use periscope_core::diff::Side;
+use periscope_core::emoji::Completion;
 use periscope_core::pr::PrKey;
 use rust_i18n::t;
 
@@ -15,19 +17,28 @@ use crate::app_state::{AppState, SubmitState};
 use crate::github::ReviewEvent;
 use crate::theme::text;
 use crate::theme::{c, palette};
-use crate::ui::{details, find, pr_pane, threads};
+use crate::ui::{details, emoji, find, pr_pane, threads};
 
 /// The body and event of a review that carries the PR's drafts.
 pub struct ReviewForm {
     state: Entity<AppState>,
     key: PrKey,
     pub body: Entity<TextareaState>,
-    /// Whether a review of this form is being sent, so the body is cleared
-    /// once it is sent.
+    /// The emoji offered for the `:name` being typed in the body.
+    pub emoji: Option<Completion>,
+    /// Whether a review of this form is being sent, so the form closes once
+    /// it is sent.
     sending: bool,
     /// The `<details>` sections in the drafts whose folding was flipped.
     details: details::Toggled,
+    _subscription: Subscription,
 }
+
+/// The review of the form was sent; the form is done and closes. A toast
+/// says it was sent.
+pub struct Submitted;
+
+impl EventEmitter<Submitted> for ReviewForm {}
 
 impl ReviewForm {
     pub fn new(
@@ -47,6 +58,7 @@ impl ReviewForm {
                     Some(SubmitState::Sent) => {
                         this.sending = false;
                         this.body.update(cx, |b, cx| b.set_value("", window, cx));
+                        cx.emit(Submitted);
                     }
                     Some(SubmitState::Failed(_)) => this.sending = false,
                     _ => {}
@@ -60,13 +72,53 @@ impl ReviewForm {
                 .auto_grow(4, super::GROWN_ROWS)
                 .placeholder(t!("review.body_placeholder").to_string())
         });
+        let subscription = cx.subscribe(&body, |this, _, event: &InputEvent, cx| {
+            if let InputEvent::Change = event {
+                this.refresh_emoji(true, cx);
+                cx.notify();
+            }
+        });
         Self {
             state,
             key,
             body,
+            emoji: None,
             sending: false,
             details: details::Toggled::new(),
+            _subscription: subscription,
         }
+    }
+
+    fn refresh_emoji(&mut self, changed: bool, cx: &mut Context<Self>) {
+        emoji::refresh(&mut self.emoji, self.body.read(cx), changed);
+    }
+
+    /// Handles a key of the emoji choices; false when none are offered.
+    pub fn emoji_key(
+        &mut self,
+        key: emoji::Key,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(accepted) = emoji::apply(&mut self.emoji, self.body.read(cx), key) else {
+            return false;
+        };
+        if let Some((range, chosen)) = accepted {
+            self.insert_emoji(range, chosen, window, cx);
+        }
+        cx.notify();
+        true
+    }
+
+    fn insert_emoji(
+        &mut self,
+        range: std::ops::Range<usize>,
+        chosen: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        emoji::insert(&self.body, range, chosen, window, cx);
+        self.refresh_emoji(true, cx);
     }
 
     pub fn key(&self) -> &PrKey {
@@ -177,64 +229,90 @@ impl Render for ReviewForm {
                 format!("{}: {reason}", t!("review.failed")),
                 p.severity[0].0,
             )),
-            Some(SubmitState::Sent) => Some((t!("review.sent").to_string(), p.ok)),
+            // The form closes once sent and a toast says so.
+            Some(SubmitState::Sent) => None,
             None if !state.has_pat => Some((t!("list.no_pat").to_string(), p.muted)),
             None => None,
         };
-        v_flex()
-            .id("review-form")
-            .debug_selector(|| "review-form".into())
-            .gap_2()
-            .px_4()
-            .py_3()
-            .border_b_1()
-            .border_color(c(p.line))
-            .bg(c(p.bg))
-            .text_size(text::MD)
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(c(p.fg))
-                            .child(t!("review.title").to_string()),
+        let on_key: emoji::OnKey = {
+            let form = cx.entity().downgrade();
+            Rc::new(move |key, window, cx| {
+                form.update(cx, |this, cx| this.emoji_key(key, window, cx))
+                    .unwrap_or(false)
+            })
+        };
+        let on_pick: emoji::OnPick = {
+            let form = cx.entity().downgrade();
+            Rc::new(move |range, chosen, window, cx| {
+                form.update(cx, |this, cx| {
+                    this.insert_emoji(range, chosen, window, cx);
+                    cx.notify();
+                })
+                .ok();
+            })
+        };
+        let choices = self
+            .emoji
+            .as_ref()
+            .map(|completion| emoji::choices("review-emoji", completion, on_pick, p));
+        emoji::capture_keys(
+            v_flex()
+                .id("review-form")
+                .debug_selector(|| "review-form".into()),
+            on_key,
+        )
+        .gap_2()
+        .px_4()
+        .py_3()
+        .border_b_1()
+        .border_color(c(p.line))
+        .bg(c(p.bg))
+        .text_size(text::MD)
+        .child(
+            h_flex()
+                .gap_2()
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(c(p.fg))
+                        .child(t!("review.title").to_string()),
+                )
+                .child(
+                    div()
+                        .text_color(c(p.muted))
+                        .child(t!("review.drafts", n = drafts).to_string()),
+                ),
+        )
+        .children((outdated > 0).then(|| {
+            div()
+                .text_color(c(p.severity[1].0))
+                .child(t!("review.outdated", n = outdated).to_string())
+        }))
+        .children(draft_rows)
+        .child(Textarea::new(&self.body))
+        .when_some(choices, |el, choices| el.child(choices))
+        .children(status.map(|(text, color)| div().text_color(c(color)).child(text)))
+        .child(
+            h_flex()
+                .gap_2()
+                .child(event_button(
+                    "review-comment",
+                    t!("review.comment").to_string(),
+                    ReviewEvent::Comment,
+                ))
+                .child(
+                    event_button(
+                        "review-approve",
+                        t!("review.approve").to_string(),
+                        ReviewEvent::Approve,
                     )
-                    .child(
-                        div()
-                            .text_color(c(p.muted))
-                            .child(t!("review.drafts", n = drafts).to_string()),
-                    ),
-            )
-            .children((outdated > 0).then(|| {
-                div()
-                    .text_color(c(p.severity[1].0))
-                    .child(t!("review.outdated", n = outdated).to_string())
-            }))
-            .children(draft_rows)
-            .child(Textarea::new(&self.body))
-            .children(status.map(|(text, color)| div().text_color(c(color)).child(text)))
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(event_button(
-                        "review-comment",
-                        t!("review.comment").to_string(),
-                        ReviewEvent::Comment,
-                    ))
-                    .child(
-                        event_button(
-                            "review-approve",
-                            t!("review.approve").to_string(),
-                            ReviewEvent::Approve,
-                        )
-                        .primary(),
-                    )
-                    .child(event_button(
-                        "review-request-changes",
-                        t!("review.request_changes").to_string(),
-                        ReviewEvent::RequestChanges,
-                    )),
-            )
+                    .primary(),
+                )
+                .child(event_button(
+                    "review-request-changes",
+                    t!("review.request_changes").to_string(),
+                    ReviewEvent::RequestChanges,
+                )),
+        )
     }
 }

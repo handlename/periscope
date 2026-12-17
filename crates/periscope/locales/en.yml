@@ -280,7 +280,6 @@ review:
   request_changes: Request changes
   sending: Sending…
   failed: Submitting failed. The drafts are kept
-  sent: Review submitted.
 threads:
   on_file: file
   suggested_change: Suggested change
@@ -463,3 +462,9 @@ keys:
   copy_name: "Copy command name"
   copy_id: "Copy command ID"
   copy_keys: "Copy keys"
+toast:
+  review_comment: "Commented on %{pr}"
+  review_approve: "Approved %{pr}"
+  review_request_changes: "Requested changes on %{pr}"
+  show_comments: "Show comments"
+  dismiss: "Dismiss"
