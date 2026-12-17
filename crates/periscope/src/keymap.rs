@@ -124,6 +124,14 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ),
     ("periscope.note.previousStep", "periscope::PrevStep"),
     ("periscope.note.nextStep", "periscope::NextStep"),
+    ("periscope.diagram.zoomIn", "periscope::DiagramZoomIn"),
+    ("periscope.diagram.zoomOut", "periscope::DiagramZoomOut"),
+    (
+        "periscope.diagram.actualSize",
+        "periscope::DiagramActualSize",
+    ),
+    ("periscope.diagram.fit", "periscope::DiagramFit"),
+    ("periscope.diagram.close", "periscope::CloseDiagram"),
 ];
 
 /// The action a command ID names; anything else is taken as an action name.
@@ -144,7 +152,7 @@ pub fn command_id(action: &str) -> Option<&'static str> {
 
 /// The panes while no text field has the keyboard and Settings is closed:
 /// where plain letter keys act.
-pub const PANES_NOT_TYPING: &str = "Panes && !Input && !Settings";
+pub const PANES_NOT_TYPING: &str = "Panes && !Input && !Settings && !DiagramViewer";
 
 /// (context, keystrokes, command ID)
 pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
@@ -217,6 +225,21 @@ pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
     (Some("Settings"), "escape", "periscope.settings.close"),
     // The key that opens Settings closes it again.
     (Some("Settings"), "cmd-,", "periscope.settings.close"),
+    // Zed's image viewer keys.
+    (Some("DiagramViewer"), "cmd-=", "periscope.diagram.zoomIn"),
+    (Some("DiagramViewer"), "cmd-+", "periscope.diagram.zoomIn"),
+    (Some("DiagramViewer"), "cmd--", "periscope.diagram.zoomOut"),
+    (
+        Some("DiagramViewer"),
+        "cmd-0",
+        "periscope.diagram.actualSize",
+    ),
+    (
+        Some("DiagramViewer"),
+        "shift-cmd-0",
+        "periscope.diagram.fit",
+    ),
+    (Some("DiagramViewer"), "escape", "periscope.diagram.close"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

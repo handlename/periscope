@@ -356,6 +356,11 @@ cmd:
   zoom: "Window: Zoom"
   show_commands: "View: Command palette"
   close_settings: "periscope: Close settings"
+  diagram_zoom_in: "Diagram: Zoom in"
+  diagram_zoom_out: "Diagram: Zoom out"
+  diagram_actual_size: "Diagram: Actual size"
+  diagram_fit: "Diagram: Fit to view"
+  diagram_close: "Diagram: Close the enlarged diagram"
   focus_list: "Pane: Focus the PR list"
   focus_agents: "Pane: Focus the agent conversations"
   focus_question: "Conversation: Focus the question input"
@@ -430,8 +435,16 @@ reaction:
 mermaid:
   show_source: Source
   show_diagram: Diagram
+  enlarge: Enlarge
   failed: "Could not draw the diagram: %{reason}"
   svg_failed: "Could not draw the image: %{reason}"
+diagram_viewer:
+  title: Diagram
+  zoom_in: Zoom in
+  zoom_out: Zoom out
+  fit: Fit to view
+  actual_size: Actual size
+  close: Close
 agent_comments:
   added: "Added %{n} draft comment(s) to the diff:"
   unplaced: "Could not add %{n} comment(s):"

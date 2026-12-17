@@ -356,6 +356,11 @@ cmd:
   zoom: "ウインドウ: 拡大/縮小"
   show_commands: "表示: コマンドパレット"
   close_settings: "periscope: 設定を閉じる"
+  diagram_zoom_in: "図: 拡大"
+  diagram_zoom_out: "図: 縮小"
+  diagram_actual_size: "図: 実寸"
+  diagram_fit: "図: 全体を表示"
+  diagram_close: "図: 拡大表示を閉じる"
   focus_list: "ペイン: PR 一覧にフォーカス"
   focus_agents: "ペイン: エージェントとの対話にフォーカス"
   focus_question: "対話: 質問の入力欄にフォーカス"
@@ -430,8 +435,16 @@ reaction:
 mermaid:
   show_source: ソース
   show_diagram: 図
+  enlarge: 拡大表示
   failed: "図を描けませんでした: %{reason}"
   svg_failed: "画像を描けませんでした: %{reason}"
+diagram_viewer:
+  title: 図
+  zoom_in: 拡大
+  zoom_out: 縮小
+  fit: 全体を表示
+  actual_size: 実寸
+  close: 閉じる
 agent_comments:
   added: "差分に下書きコメントを %{n} 件追加しました:"
   unplaced: "%{n} 件のコメントは追加できませんでした:"

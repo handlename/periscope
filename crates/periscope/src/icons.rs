@@ -17,6 +17,7 @@ gpui_kit_assets::icon_assets!(
         CircleQuestionMark,
         Diff,
         ExternalLink,
+        Expand,
         EyeOff,
         FaceGrinning,
         FaceSlightlyFrowning,
