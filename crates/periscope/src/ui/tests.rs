@@ -189,10 +189,14 @@ fn bounds(cx: &mut VisualTestContext, selector: String) -> Option<Bounds<Pixels>
 }
 
 #[gpui::test]
-fn three_panes_render(cx: &mut TestAppContext) {
+fn the_panes_render_from_the_pr_list_to_the_agent_conversations(cx: &mut TestAppContext) {
     let (_, cx) = setup(cx);
-    for pane in ["pane-list", "pane-agents", "pane-note", "pane-pr"] {
-        assert!(bounds(cx, pane.into()).is_some(), "{pane} is missing");
+    let order: Vec<_> = ["pane-list", "pane-pr", "pane-note", "pane-agents"]
+        .into_iter()
+        .map(|pane| bounds(cx, pane.into()).unwrap_or_else(|| panic!("{pane} is missing")))
+        .collect();
+    for pair in order.windows(2) {
+        assert!(pair[0].right() <= pair[1].left(), "left to right");
     }
 }
 
@@ -2258,7 +2262,7 @@ fn double_clicking_a_divider_restores_the_default_width(cx: &mut TestAppContext)
         })
     };
     cx.update(|window, cx| panes.update(cx, |s, cx| s.resize_panel(0, px(380.), window, cx)));
-    let pr_before = widths(cx)[3];
+    let note_before = widths(cx)[2];
     assert_eq!(widths(cx)[0], 380.);
 
     let at = point(px(381.), px(300.));
@@ -2280,7 +2284,7 @@ fn double_clicking_a_divider_restores_the_default_width(cx: &mut TestAppContext)
     cx.run_until_parked();
     let after = widths(cx);
     assert_eq!(after[0], crate::ui::root::PANE_WIDTHS[0]);
-    assert_eq!(after[3], pr_before, "only the list's split moves");
+    assert_eq!(after[2], note_before, "only the list's split moves");
 }
 
 #[gpui::test]
@@ -2316,8 +2320,8 @@ fn agent_pane_hides_and_remembers(cx: &mut TestAppContext) {
     let note = bounds(cx, format!("note-{}", key(1).file_stem())).unwrap();
     let agents = bounds(cx, "pane-agents".into()).unwrap();
     assert!(
-        agents.right() <= note.left(),
-        "the agent pane sits left of the note"
+        note.right() <= agents.left(),
+        "the agent pane sits right of the note"
     );
 
     cx.dispatch_action(ToggleAgentPane);
@@ -4438,7 +4442,7 @@ fn cmd_up_and_down_select_prs_from_any_pane(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("cmd-up");
     assert_eq!(selected(cx), Some(key(2)));
     // From the PR pane, ⌘↓ goes back down.
-    cx.simulate_keystrokes("cmd-4 cmd-down");
+    cx.simulate_keystrokes("cmd-2 cmd-down");
     assert_eq!(selected(cx), Some(key(1)));
     cx.simulate_keystrokes("cmd-3");
     assert_eq!(point(cx), at);
@@ -4454,7 +4458,7 @@ fn up_and_down_select_prs_only_in_the_pr_list(cx: &mut TestAppContext) {
     let selected = |cx: &mut VisualTestContext| cx.update(|_, cx| state.read(cx).selected.clone());
 
     // In the PR pane, ↑ / ↓ and K / J leave the PR alone.
-    cx.simulate_keystrokes("cmd-4");
+    cx.simulate_keystrokes("cmd-2");
     assert_eq!(cx.update(|_, cx| root.read(cx).pane_focus), PaneFocus::Pr);
     cx.simulate_keystrokes("up k");
     assert_eq!(selected(cx), Some(key(1)));
@@ -4660,7 +4664,7 @@ fn review_points_are_marked_in_the_diff_gutter(cx: &mut TestAppContext) {
 #[test]
 fn the_panes_need_their_default_widths_as_columns() {
     use crate::ui::root::is_compact;
-    // All four panes: 340 + 280 + 480 + 560.
+    // All four panes: 340 + 560 + 480 + 280.
     assert!(is_compact(1440., true, true));
     assert!(!is_compact(1660., true, true));
     // Without the agent conversations the three panes fit a laptop.
@@ -4681,8 +4685,8 @@ fn a_narrow_window_opens_the_list_and_agents_as_drawers(cx: &mut TestAppContext)
     let note = bounds(cx, "pane-note".into()).unwrap();
     let pr = bounds(cx, "pane-pr".into()).unwrap();
     assert!(
-        note.right() <= pr.left(),
-        "the note and the PR pane side by side"
+        pr.right() <= note.left(),
+        "the PR pane and the note side by side"
     );
 
     cx.dispatch_action(FocusListPane);
@@ -4690,8 +4694,8 @@ fn a_narrow_window_opens_the_list_and_agents_as_drawers(cx: &mut TestAppContext)
     let list = bounds(cx, "pane-list".into()).unwrap();
     assert!(drawer.contains(&list.center()));
     assert!(
-        drawer.left() <= note.left() && drawer.right() > note.left(),
-        "over the note"
+        drawer.left() <= pr.left() && drawer.right() > pr.left(),
+        "from the left edge, over the PR pane"
     );
     assert_eq!(
         bounds(cx, "pane-note".into()),
@@ -4708,6 +4712,10 @@ fn a_narrow_window_opens_the_list_and_agents_as_drawers(cx: &mut TestAppContext)
     cx.dispatch_action(FocusAgentPane);
     let drawer = bounds(cx, "drawer".into()).expect("the agents drawer opens");
     assert!(drawer.contains(&bounds(cx, "pane-agents".into()).unwrap().center()));
+    assert!(
+        drawer.right() >= note.right() && drawer.left() < note.right(),
+        "from the right edge, over the note"
+    );
     // The agent pane setting is left alone.
     let state = cx.update(|_, cx| root.read(cx).state.clone());
     assert!(cx.update(|_, cx| state.read(cx).settings.agent_pane));

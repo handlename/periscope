@@ -155,8 +155,8 @@ pub fn set_menus(cx: &mut gpui::App) {
             item("menu.palette", Box::new(ToggleCommandPalette)),
             MenuItem::separator(),
             item("menu.toggle_list", Box::new(ToggleListPane)),
-            item("menu.toggle_agents", Box::new(ToggleAgentPane)),
             item("menu.toggle_pr", Box::new(ToggleRightPane)),
+            item("menu.toggle_agents", Box::new(ToggleAgentPane)),
             item("menu.toggle_files", Box::new(ToggleFileTree)),
             item("menu.toggle_checks", Box::new(ToggleChecks)),
             item("menu.toggle_zoom", Box::new(ToggleZoom)),
@@ -171,9 +171,9 @@ pub fn set_menus(cx: &mut gpui::App) {
             item("menu.next_pr", Box::new(SelectNextPr)),
             MenuItem::separator(),
             item("menu.focus_list", Box::new(FocusListPane)),
-            item("menu.focus_agents", Box::new(FocusAgentPane)),
-            item("menu.focus_note", Box::new(FocusNotePane)),
             item("menu.focus_pr", Box::new(FocusPrPane)),
+            item("menu.focus_note", Box::new(FocusNotePane)),
+            item("menu.focus_agents", Box::new(FocusAgentPane)),
             item("menu.focus_question", Box::new(FocusQuestion)),
             MenuItem::separator(),
             item("menu.prev_step", Box::new(PrevStep)),
@@ -201,9 +201,14 @@ pub fn set_menus(cx: &mut gpui::App) {
     ]);
 }
 
-/// The default width of each pane, left to right; double-clicking a divider
-/// restores the pane beside it that is not the note pane.
-pub const PANE_WIDTHS: [f32; 4] = [340., 280., 480., 560.];
+/// The default width of each pane, left to right: the PR list, the PR pane,
+/// the note and the agent conversations, from the coarsest information to
+/// the finest. Double-clicking a divider restores the pane beside it that is
+/// not the note pane.
+pub const PANE_WIDTHS: [f32; 4] = [340., 560., 480., 280.];
+const LIST_PANE: usize = 0;
+const PR_PANE: usize = 1;
+const AGENT_PANE: usize = 3;
 /// The width of the floating settings panel.
 const SETTINGS_WIDTH: f32 = 960.;
 /// The width of the command field in the title bar.
@@ -226,14 +231,15 @@ pub fn divider_at(x: f32, left: f32, sizes: &[f32]) -> Option<usize> {
 }
 
 /// Whether a window `width` wide is too narrow for the panes as columns at
-/// their default widths: the PR list, the agent conversations when
-/// `agents` is on, the note, and the PR pane when `pr` is open. Then the PR
-/// list and the agent conversations open as drawers over the note.
+/// their default widths: the PR list, the PR pane when `pr` is open, the
+/// note, and the agent conversations when `agents` is on. Then the PR list
+/// and the agent conversations open as drawers from the left and the right
+/// edges.
 pub fn is_compact(width: f32, agents: bool, pr: bool) -> bool {
-    let needed = PANE_WIDTHS[0]
-        + if agents { PANE_WIDTHS[1] } else { 0. }
+    let needed = PANE_WIDTHS[LIST_PANE]
+        + if pr { PANE_WIDTHS[PR_PANE] } else { 0. }
         + PANE_WIDTHS[NOTE_PANE]
-        + if pr { PANE_WIDTHS[3] } else { 0. };
+        + if agents { PANE_WIDTHS[AGENT_PANE] } else { 0. };
     width < needed
 }
 
@@ -285,9 +291,9 @@ pub fn focus_panes(window: &mut Window, cx: &mut gpui::App) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PaneFocus {
     List,
-    Agent,
-    Note,
     Pr,
+    Note,
+    Agent,
 }
 
 pub struct RootView {
@@ -298,13 +304,14 @@ pub struct RootView {
     pub note: Entity<NotePane>,
     pub pr_pane: Entity<PrPane>,
     pub settings: Option<Entity<SettingsView>>,
-    pub right_open: bool,
+    pub pr_open: bool,
     /// Whether the PR list is a column (when the window is wide enough).
     pub list_open: bool,
     /// The pane drawn over the whole window, as Zed's zoom.
     pub zoomed: Option<PaneFocus>,
-    /// The PR list or agent conversations drawn as a drawer over the note,
-    /// when the window is too narrow for them as columns.
+    /// The PR list or agent conversations drawn as a drawer over the
+    /// columns, from the left or the right edge, when the window is too
+    /// narrow for them as columns.
     pub drawer: Option<PaneFocus>,
     /// Whether the window was too narrow for the panes as columns when it
     /// was last drawn (see `is_compact`).
@@ -358,7 +365,7 @@ impl RootView {
                 cx.notify();
             }),
             cx.subscribe(&note, |this, _, RevealPoint(target), cx| {
-                this.right_open = true;
+                this.pr_open = true;
                 this.pr_pane.update(cx, |p, cx| p.reveal(target, cx));
                 cx.notify();
             }),
@@ -370,7 +377,7 @@ impl RootView {
             note,
             pr_pane,
             settings: None,
-            right_open: true,
+            pr_open: true,
             list_open: true,
             zoomed: None,
             drawer: None,
@@ -393,6 +400,7 @@ impl RootView {
         if std::env::var_os("PERISCOPE_PREVIEW").is_some() {
             match std::env::var("PERISCOPE_PREVIEW_LAYOUT").as_deref() {
                 Ok("drawer") => this.drawer = Some(PaneFocus::List),
+                Ok("agents-drawer") => this.drawer = Some(PaneFocus::Agent),
                 Ok("zoom") => {
                     this.pane_focus = PaneFocus::Pr;
                     this.zoomed = Some(PaneFocus::Pr);
@@ -448,7 +456,7 @@ impl RootView {
             PaneFocus::List if self.compact => self.drawer = Some(PaneFocus::List),
             PaneFocus::List => self.list_open = true,
             PaneFocus::Pr => {
-                self.right_open = true;
+                self.pr_open = true;
                 self.drawer = None;
             }
             PaneFocus::Note => self.drawer = None,
@@ -502,7 +510,7 @@ impl RootView {
                     return;
                 }
                 if let Some(target) = note.focused_target(cx) {
-                    self.right_open = true;
+                    self.pr_open = true;
                     self.pr_pane.update(cx, |p, cx| p.reveal(&target, cx));
                     cx.notify();
                 }
@@ -542,7 +550,7 @@ impl RootView {
         let (Some(target), Some(body)) = (note.focused_target(cx), note.focused_comment(cx)) else {
             return;
         };
-        self.right_open = true;
+        self.pr_open = true;
         self.pr_pane.update(cx, |p, cx| {
             p.reveal(&target, cx);
             p.open_editor(
@@ -608,7 +616,7 @@ impl RootView {
     pub fn find(&mut self, op: FindOp, window: &mut Window, cx: &mut Context<Self>) {
         let pane = match self.find_pane {
             find::Pane::Agent if !self.agents_shown(cx) => find::Pane::Note,
-            find::Pane::Pr if !self.right_open => find::Pane::Note,
+            find::Pane::Pr if !self.pr_open => find::Pane::Note,
             pane => pane,
         };
         match pane {
@@ -702,7 +710,7 @@ impl RootView {
         });
         // Turning the column on can leave the window too narrow for it; it
         // then opens as a drawer.
-        if on && is_compact(self.width, true, self.right_open) {
+        if on && is_compact(self.width, true, self.pr_open) {
             self.drawer = Some(PaneFocus::Agent);
         }
         cx.notify();
@@ -750,9 +758,9 @@ impl RootView {
     }
 
     /// Shows or hides the PR pane.
-    fn toggle_right_pane(&mut self) {
-        self.right_open = !self.right_open;
-        if !self.right_open && self.zoomed == Some(PaneFocus::Pr) {
+    fn toggle_pr_pane(&mut self) {
+        self.pr_open = !self.pr_open;
+        if !self.pr_open && self.zoomed == Some(PaneFocus::Pr) {
             self.zoomed = None;
         }
     }
@@ -767,7 +775,7 @@ impl RootView {
             self.zoomed = Some(pane);
             self.drawer = None;
             if pane == PaneFocus::Pr {
-                self.right_open = true;
+                self.pr_open = true;
             }
         }
         cx.notify();
@@ -827,10 +835,10 @@ impl RootView {
             .debug_selector(move || selector.into())
             .capture_any_mouse_down(cx.listener(move |this, _, _, cx| this.mark_pane(pane, cx)))
             .size_full()
-            .when(matches!(pane, PaneFocus::List | PaneFocus::Agent), |el| {
+            .when(matches!(pane, PaneFocus::List | PaneFocus::Pr), |el| {
                 el.border_r_1()
             })
-            .when(pane == PaneFocus::Pr, |el| el.border_l_1())
+            .when(pane == PaneFocus::Agent, |el| el.border_l_1())
             .border_color(c(p.line))
             .flex()
             .flex_col()
@@ -903,7 +911,7 @@ impl RootView {
                             }
                             s.dismiss_toast(cx);
                         });
-                        this.right_open = true;
+                        this.pr_open = true;
                         this.drawer = None;
                         this.pr_pane
                             .update(cx, |p, cx| p.set_tab(PrTab::Comments, cx));
@@ -964,7 +972,7 @@ impl Render for RootView {
         let in_settings = self.settings.is_some();
         let agents_open = self.state.read(cx).settings.agent_pane;
         self.width = f32::from(window.viewport_size().width);
-        let compact = is_compact(self.width, agents_open, self.right_open);
+        let compact = is_compact(self.width, agents_open, self.pr_open);
         if compact != self.compact {
             self.compact = compact;
             if !compact {
@@ -1124,22 +1132,25 @@ impl Render for RootView {
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_list_pane(cx))),
             )
             .left(
-                Button::new("toggle-agents")
+                Button::new("toggle-pr")
                     .ghost()
                     .xsmall()
-                    .icon(IconName::Bot)
-                    .selected(agents_shown && !in_settings)
+                    .icon(crate::icons::IconName::FileDiff)
+                    .selected(self.pr_open && !in_settings)
                     .disabled(in_settings)
                     .tooltip_with_action(
-                        if agents_shown {
-                            t!("root.hide_agents").to_string()
+                        if self.pr_open {
+                            t!("root.hide_pr").to_string()
                         } else {
-                            t!("root.show_agents").to_string()
+                            t!("root.show_pr").to_string()
                         },
-                        &ToggleAgentPane,
+                        &ToggleRightPane,
                         None,
                     )
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_agent_pane(cx))),
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.toggle_pr_pane();
+                        cx.notify();
+                    })),
             )
             .left(
                 h_flex()
@@ -1208,25 +1219,22 @@ impl Render for RootView {
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_zoom(cx))),
             )
             .right(
-                Button::new("toggle-right")
+                Button::new("toggle-agents")
                     .ghost()
                     .xsmall()
-                    .icon(IconName::PanelRight)
-                    .selected(self.right_open && !in_settings)
+                    .icon(IconName::Bot)
+                    .selected(agents_shown && !in_settings)
                     .disabled(in_settings)
                     .tooltip_with_action(
-                        if self.right_open {
-                            t!("root.hide_pr").to_string()
+                        if agents_shown {
+                            t!("root.hide_agents").to_string()
                         } else {
-                            t!("root.show_pr").to_string()
+                            t!("root.show_agents").to_string()
                         },
-                        &ToggleRightPane,
+                        &ToggleAgentPane,
                         None,
                     )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.toggle_right_pane();
-                        cx.notify();
-                    })),
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_agent_pane(cx))),
             );
         let floating = |pane: PaneFocus| {
             self.zoomed == Some(pane) || (self.compact && self.drawer == Some(pane))
@@ -1246,9 +1254,11 @@ impl Render for RootView {
             .drawer
             .filter(|d| self.compact && self.zoomed != Some(*d))
             .map(|d| {
-                let width = match d {
-                    PaneFocus::Agent => PANE_WIDTHS[1],
-                    _ => PANE_WIDTHS[0],
+                // The PR list slides in from the left edge and the agent
+                // conversations from the right, each at its column's side.
+                let (width, right) = match d {
+                    PaneFocus::Agent => (PANE_WIDTHS[AGENT_PANE], true),
+                    _ => (PANE_WIDTHS[LIST_PANE], false),
                 };
                 div()
                     .id("drawer")
@@ -1256,7 +1266,8 @@ impl Render for RootView {
                     .occlude()
                     .absolute()
                     .top_0()
-                    .left_0()
+                    .when(right, |el| el.right_0())
+                    .when(!right, |el| el.left_0())
                     .h_full()
                     .w(px(width))
                     .bg(c(p.bg))
@@ -1292,26 +1303,26 @@ impl Render for RootView {
                     .child(
                         resizable_panel()
                             .visible(self.list_open && !self.compact)
-                            .size(px(PANE_WIDTHS[0]))
+                            .size(px(PANE_WIDTHS[LIST_PANE]))
                             .size_range(px(240.)..px(480.))
                             .child(list_column),
                     )
                     .child(
                         resizable_panel()
-                            .visible(agents_open && !self.compact)
-                            .size(px(PANE_WIDTHS[1]))
-                            .child(agents_column),
+                            .visible(self.pr_open)
+                            .size(px(PANE_WIDTHS[PR_PANE]))
+                            .child(pr_column),
                     )
                     .child(
                         resizable_panel()
-                            .size(px(PANE_WIDTHS[2]))
+                            .size(px(PANE_WIDTHS[NOTE_PANE]))
                             .child(note_column),
                     )
                     .child(
                         resizable_panel()
-                            .visible(self.right_open)
-                            .size(px(PANE_WIDTHS[3]))
-                            .child(pr_column),
+                            .visible(agents_open && !self.compact)
+                            .size(px(PANE_WIDTHS[AGENT_PANE]))
+                            .child(agents_column),
                     ),
             )
             .child(divider_reset(self.panes.clone()))
@@ -1330,7 +1341,7 @@ impl Render for RootView {
                 cx.listener(|this, _: &CloseSettings, window, cx| this.close_settings(window, cx)),
             )
             .on_action(cx.listener(|this, _: &ToggleRightPane, _, cx| {
-                this.toggle_right_pane();
+                this.toggle_pr_pane();
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ToggleAgentPane, _, cx| this.toggle_agent_pane(cx)))
@@ -1418,7 +1429,7 @@ impl Render for RootView {
             }))
             .on_action(
                 cx.listener(|this, RevealLines(target): &RevealLines, _, cx| {
-                    this.right_open = true;
+                    this.pr_open = true;
                     this.pr_pane.update(cx, |p, cx| p.reveal(target, cx));
                     cx.notify();
                 }),
@@ -1452,7 +1463,7 @@ impl Render for RootView {
                 this.view_diagram(&d.lang, &d.source, window, cx)
             }))
             .on_action(cx.listener(|this, OpenCommit(commit): &OpenCommit, _, cx| {
-                this.right_open = true;
+                this.pr_open = true;
                 this.pr_pane
                     .update(cx, |p, cx| p.open_commit(commit.clone(), cx));
                 cx.notify();
