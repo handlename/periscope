@@ -2020,14 +2020,19 @@ fn a_stack_is_grouped_and_listed_in_the_pr_pane(cx: &mut TestAppContext) {
         |n: u64, cx: &mut VisualTestContext| bounds(cx, format!("pr-row-{}", key(n).file_stem()));
     assert!(row_of(1, cx).is_some());
     assert!(row_of(2, cx).is_none(), "folded under the first PR");
+    assert!(bounds(cx, format!("stack-hidden-{}", key(1).file_stem())).is_some());
+    assert!(
+        bounds(cx, format!("stacked-{}", key(1).file_stem())).is_none(),
+        "the first PR's stack icon is the toggle"
+    );
     let toggle = bounds(cx, format!("stack-toggle-{}", key(1).file_stem())).unwrap();
     cx.simulate_click(toggle.center(), Modifiers::default());
     cx.run_until_parked();
     let selected = |cx: &mut VisualTestContext| cx.update(|_, cx| state.read(cx).selected.clone());
     assert_eq!(selected(cx), None, "the toggle does not open the PR");
-    for n in [1, 2] {
-        assert!(bounds(cx, format!("stacked-{}", key(n).file_stem())).is_some());
-    }
+    assert!(bounds(cx, format!("stack-toggle-{}", key(1).file_stem())).is_some());
+    assert!(bounds(cx, format!("stacked-{}", key(2).file_stem())).is_some());
+    assert!(bounds(cx, format!("stack-hidden-{}", key(1).file_stem())).is_none());
     let y = |n: u64, cx: &mut VisualTestContext| {
         bounds(cx, format!("pr-row-{}", key(n).file_stem()))
             .unwrap()

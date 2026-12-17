@@ -210,34 +210,25 @@ fn grouping_menu(by: PrGrouping, p: &Palette) -> impl IntoElement + use<> {
         )
 }
 
-/// Opens or folds the stack a row heads, with how many PRs are folded.
+/// The stack icon of the row that heads a stack: clicking it opens or folds
+/// the rest of the stack, without opening the PR.
 fn stack_toggle(
     key: &PrKey,
     open: bool,
-    hidden: usize,
     state: &Entity<AppState>,
     p: &Palette,
 ) -> impl IntoElement + use<> {
     let id = format!("stack-toggle-{}", key.file_stem());
     let (key, state) = (key.clone(), state.clone());
-    h_flex()
+    div()
         .id(SharedString::from(id.clone()))
         .debug_selector(move || id)
-        .px_1()
+        .flex_none()
+        .p_0p5()
         .rounded(radius::SM)
-        .text_color(c(p.accent))
-        .hover(|d| d.bg(c(p.bg)))
-        .child(
-            Icon::new(if open {
-                IconName::ChevronDown
-            } else {
-                IconName::ChevronRight
-            })
-            .size_3(),
-        )
-        .when(hidden > 0, |d| {
-            d.child(t!("list.stack_hidden", count = hidden).to_string())
-        })
+        .text_color(c(if open { p.accent } else { p.muted }))
+        .hover(|d| d.bg(c(p.bg)).text_color(c(p.fg)))
+        .child(Icon::new(IconName::Layers).size_3())
         .tooltip(move |window, cx| {
             gpui_component::tooltip::Tooltip::new(if open {
                 t!("list.stack_fold").to_string()
@@ -254,6 +245,23 @@ fn stack_toggle(
                 }
                 cx.notify();
             });
+        })
+}
+
+/// How many PRs are folded under the row that heads a stack.
+fn stack_hidden(key: &PrKey, hidden: usize, p: &Palette) -> impl IntoElement + use<> {
+    let id = format!("stack-hidden-{}", key.file_stem());
+    div()
+        .id(SharedString::from(id.clone()))
+        .debug_selector(move || id)
+        .flex_none()
+        .text_color(c(p.accent))
+        .child(t!("list.stack_hidden", count = hidden).to_string())
+        .tooltip(move |window, cx| {
+            gpui_component::tooltip::Tooltip::new(
+                t!("list.stack_hidden_tip", count = hidden).to_string(),
+            )
+            .build(window, cx)
         })
 }
 
@@ -463,15 +471,11 @@ impl PrListView {
                     .child(format!("{}#{}", key.repo, key.number)),
             )
             .children(pr.ci.map(|ci| ci_mark(ci, &key, p)))
-            .children(folded.map(|hidden| {
-                stack_toggle(
-                    &key,
-                    state.open_stacks.contains(&key),
-                    hidden,
-                    &self.state,
-                    p,
-                )
-            }));
+            .children(
+                folded
+                    .filter(|hidden| *hidden > 0)
+                    .map(|hidden| stack_hidden(&key, hidden, p)),
+            );
         let age_label = age(&pr.updated_at, now_secs()).map(|a| {
             let stem = key.file_stem();
             let label = match a {
@@ -610,7 +614,15 @@ impl PrListView {
                                 }),
                         )
                     })
-                    .children(depth.map(|_| {
+                    .when_some(depth.filter(|_| folded.is_some()), |el, _| {
+                        el.child(stack_toggle(
+                            &key,
+                            state.open_stacks.contains(&key),
+                            &self.state,
+                            p,
+                        ))
+                    })
+                    .children(depth.filter(|_| folded.is_none()).map(|_| {
                         let id = format!("stacked-{}", key.file_stem());
                         div()
                             .id(SharedString::from(id.clone()))
