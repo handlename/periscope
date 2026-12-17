@@ -1217,6 +1217,7 @@ impl PrPane {
                             toggled: &details,
                             on_toggle: &on_toggle,
                             mono: cx.theme().mono_font_family.clone(),
+                            key: &key,
                         },
                         reply,
                         p,
@@ -1226,7 +1227,7 @@ impl PrPane {
                     return match &editor {
                         Some((input, preview, emoji, original)) => {
                             let preview = preview.then(|| {
-                                comment_preview(input, original, &details, &on_toggle, p, cx)
+                                comment_preview(input, original, &details, &on_toggle, &key, p, cx)
                             });
                             draft_editor(input, preview, emoji.as_ref(), &pane, p)
                         }
@@ -1246,6 +1247,7 @@ impl PrPane {
                             toggled: &details,
                             on_toggle: &on_toggle,
                             mono: cx.theme().mono_font_family.clone(),
+                            key: &key,
                         },
                         p,
                         cx,
@@ -1472,6 +1474,7 @@ fn comment_preview(
     original: &[DiffLine],
     toggled: &details::Toggled,
     on_toggle: &details::OnToggle,
+    key: &PrKey,
     p: &Palette,
     cx: &App,
 ) -> AnyElement {
@@ -1490,6 +1493,7 @@ fn comment_preview(
                 toggled,
                 on_toggle,
                 mono: cx.theme().mono_font_family.clone(),
+                key,
             },
             &|id, text| {
                 gpui_component::text::TextView::markdown(SharedString::from(id), text)
@@ -1868,7 +1872,7 @@ impl Render for PrPane {
                                 super::find::view(
                                     super::find::Pane::Pr,
                                     SharedString::from(id),
-                                    periscope_core::line_breaks::hard_breaks(&text),
+                                    threads::linked(&text, &key),
                                 )
                                 .image_source(crate::images::source)
                                 .selectable(true)
