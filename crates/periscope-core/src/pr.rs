@@ -32,6 +32,21 @@ impl PrKey {
         )
     }
 
+    /// The permalink of a review comment (a comment on lines of the diff).
+    pub fn review_comment_url(&self, id: u64) -> String {
+        format!("{}#discussion_r{id}", self.html_url())
+    }
+
+    /// The permalink of a comment on the PR's conversation.
+    pub fn issue_comment_url(&self, id: u64) -> String {
+        format!("{}#issuecomment-{id}", self.html_url())
+    }
+
+    /// The permalink of a submitted review.
+    pub fn review_url(&self, id: u64) -> String {
+        format!("{}#pullrequestreview-{id}", self.html_url())
+    }
+
     /// The stem of the PR record file: `{owner}__{repo}__{number}`.
     pub fn file_stem(&self) -> String {
         format!("{}__{}__{}", self.owner, self.repo, self.number)
@@ -236,6 +251,19 @@ pub fn reviewers(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comment_permalinks() {
+        let key = PrKey {
+            owner: "acme".into(),
+            repo: "app".into(),
+            number: 7,
+        };
+        let pr = "https://github.com/acme/app/pull/7";
+        assert_eq!(key.review_comment_url(3), format!("{pr}#discussion_r3"));
+        assert_eq!(key.issue_comment_url(4), format!("{pr}#issuecomment-4"));
+        assert_eq!(key.review_url(5), format!("{pr}#pullrequestreview-5"));
+    }
 
     #[test]
     fn age_of_timestamps() {

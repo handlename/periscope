@@ -282,6 +282,9 @@ review:
   failed: 送信に失敗しました。下書きは残っています
   sent: レビューを送信しました。
 threads:
+  open_link: GitHub で開く
+  copy_link: リンクをコピー
+  link_copied: リンクをコピーしました
   on_file: ファイル
   suggested_change: 変更の提案
   send_tip: 返信をすぐに送信します (⌘Enter)
