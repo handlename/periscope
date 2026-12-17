@@ -13,7 +13,7 @@ use periscope_core::emoji::Completion;
 use periscope_core::pr::PrKey;
 use rust_i18n::t;
 
-use crate::app_state::{AppState, SubmitState};
+use crate::app_state::{AppState, SubmitState, UnsentTarget};
 use crate::github::ReviewEvent;
 use crate::theme::text;
 use crate::theme::{c, palette};
@@ -72,6 +72,10 @@ impl ReviewForm {
                 .auto_grow(4, super::GROWN_ROWS)
                 .placeholder(t!("review.body_placeholder").to_string())
         });
+        // The summary written before the form last closed unsent.
+        if let Some(text) = state.update(cx, |s, _| s.take_unsent(&key, &UnsentTarget::Review)) {
+            body.update(cx, |b, cx| b.set_value(text, window, cx));
+        }
         let subscription = cx.subscribe(&body, |this, _, event: &InputEvent, cx| {
             if let InputEvent::Change = event {
                 this.refresh_emoji(true, cx);

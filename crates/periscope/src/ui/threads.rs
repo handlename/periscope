@@ -18,7 +18,7 @@ use periscope_core::thread::CommentThread;
 use periscope_core::{issue_refs, line_breaks};
 use rust_i18n::t;
 
-use crate::app_state::{AppState, ReplyTarget, ThreadsBody};
+use crate::app_state::{AppState, ReplyTarget, ThreadsBody, UnsentTarget};
 use crate::github::{
     IssueComment, PrReview, Reaction, ReactionGroup, ReactionTarget, Reactions, ReviewVerdict,
 };
@@ -66,6 +66,8 @@ pub struct ThreadsView {
     state: Entity<AppState>,
     pub input: Entity<TextareaState>,
     pub replying: Option<ReplyTarget>,
+    /// The PR of the reply being written.
+    reply_key: Option<PrKey>,
     /// Folded sections of comments the user opened or closed.
     details: details::Toggled,
 }
@@ -91,6 +93,7 @@ impl ThreadsView {
             state,
             input,
             replying: None,
+            reply_key: None,
             details: details::Toggled::new(),
         }
     }
@@ -101,11 +104,30 @@ impl ThreadsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.close_reply(cx);
+        let key = self.state.read(cx).selected.clone();
+        let text = key.as_ref().and_then(|key| {
+            self.state
+                .update(cx, |s, _| s.take_unsent(key, &unsent_target(&target)))
+        });
         self.input.update(cx, |s, cx| {
-            s.set_value("", window, cx);
+            s.set_value(text.unwrap_or_default(), window, cx);
             s.focus(window, cx);
         });
         self.replying = Some(target);
+        self.reply_key = key;
+        cx.notify();
+    }
+
+    /// Closes the reply box, keeping what was written in it for when the
+    /// reply to the same comment opens again.
+    pub fn close_reply(&mut self, cx: &mut Context<Self>) {
+        let (Some(target), Some(key)) = (self.replying.take(), self.reply_key.take()) else {
+            return;
+        };
+        let text = self.input.read(cx).value().to_string();
+        self.state
+            .update(cx, |s, _| s.keep_unsent(&key, unsent_target(&target), text));
         cx.notify();
     }
 
@@ -114,9 +136,13 @@ impl ThreadsView {
             return;
         };
         let body = self.input.read(cx).value().trim().to_string();
-        let Some(target) = self.replying.take().filter(|_| !body.is_empty()) else {
+        if body.is_empty() || self.replying.is_none() {
+            return;
+        }
+        let Some(target) = self.replying.take() else {
             return;
         };
+        self.reply_key = None;
         self.state
             .update(cx, |s, cx| s.reply(key, target, body, cx));
         self.input.update(cx, |s, cx| s.set_value("", window, cx));
@@ -126,12 +152,21 @@ impl ThreadsView {
     /// The reply button of `target`, or the box to write the reply in.
     pub fn reply_box(&self, target: ReplyTarget, cx: &mut Context<Self>) -> AnyElement {
         if self.replying.as_ref() != Some(&target) {
+            let state = self.state.read(cx);
+            let unsent = state
+                .selected
+                .as_ref()
+                .is_some_and(|key| state.unsent(key, &unsent_target(&target)).is_some());
             return h_flex()
                 .child(
                     Button::new(SharedString::from(format!("reply-{}", target_id(&target))))
                         .ghost()
                         .xsmall()
-                        .label(t!("threads.reply").to_string())
+                        .label(if unsent {
+                            t!("threads.reply_unsent").to_string()
+                        } else {
+                            t!("threads.reply").to_string()
+                        })
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.start_reply(target.clone(), window, cx)
                         })),
@@ -160,15 +195,18 @@ impl ThreadsView {
                         Button::new("reply-cancel")
                             .ghost()
                             .xsmall()
-                            .label(t!("draft.cancel").to_string())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.replying = None;
-                                cx.notify();
-                            })),
+                            .label(t!("draft.close").to_string())
+                            .tooltip(t!("draft.close_tip").to_string())
+                            .on_click(cx.listener(|this, _, _, cx| this.close_reply(cx))),
                     ),
             )
             .into_any_element()
     }
+}
+
+/// What a reply to `target` is kept under when its box closes unsent.
+fn unsent_target(target: &ReplyTarget) -> UnsentTarget {
+    UnsentTarget::Reply(target_id(target))
 }
 
 fn target_id(target: &ReplyTarget) -> String {

@@ -278,6 +278,12 @@ draft:
   placeholder: この行へのコメントを書く
   save: レビューコメントに追加
   cancel: キャンセル
+  close: 閉じる
+  close_tip: 書いた内容を残し、このコメントをまた開いたときに続きから書けるようにします
+  discard: 破棄
+  unsent: 未送信のコメント
+  resume: 続きを書く
+  unsaved_edit: "未保存の編集あり"
   label: 下書き
   remove: 削除
 question:
@@ -313,6 +319,7 @@ threads:
   none: コメントはまだありません。
   resolved: 解決済み
   outdated: 古い差分
+  reply_unsent: 返信の続きを書く
   reply: 返信
   reply_placeholder: 返信を書く
   send: 返信を送信

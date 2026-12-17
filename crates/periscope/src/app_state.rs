@@ -90,6 +90,27 @@ pub struct Draft {
     pub head_sha: String,
 }
 
+/// What a comment input writes on: the text left in it when it closes
+/// unsent is kept under this, and comes back when it opens there again.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum UnsentTarget {
+    /// The summary of the review in the review form.
+    Review,
+    /// A new comment on lines `start` to `end` of `path`, each with its side.
+    Lines {
+        path: String,
+        start: (Side, u32),
+        end: (Side, u32),
+    },
+    /// A new comment on the whole file at the path.
+    File(String),
+    /// An edit of the draft with this id.
+    Draft(u64),
+    /// A reply to the review thread or conversation comment with this id
+    /// (as `threads::target_id` names it).
+    Reply(String),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SubmitState {
     Sending,
@@ -152,6 +173,9 @@ pub struct AppState {
     /// files know to rebuild.
     pub refreshes: HashMap<PrKey, u64>,
     pub drafts: HashMap<PrKey, Vec<Draft>>,
+    /// The text of comment inputs closed without sending, per PR and what
+    /// they write on. Like drafts, it lives only in memory.
+    pub unsent: HashMap<PrKey, HashMap<UnsentTarget, String>>,
     pub submits: HashMap<PrKey, SubmitState>,
     pub toast: Option<Toast>,
     next_toast_id: u64,
@@ -214,6 +238,7 @@ impl AppState {
             commit_bodies: HashMap::new(),
             thread_errors: HashMap::new(),
             drafts: HashMap::new(),
+            unsent: HashMap::new(),
             submits: HashMap::new(),
             toast: None,
             next_toast_id: 0,
@@ -818,7 +843,36 @@ impl AppState {
         if let Some(drafts) = self.drafts.get_mut(key) {
             drafts.retain(|d| d.id != id);
         }
+        self.take_unsent(key, &UnsentTarget::Draft(id));
         cx.notify();
+    }
+
+    /// Keeps `text` as what was written on `target` and not sent; blank text
+    /// forgets it instead.
+    pub fn keep_unsent(&mut self, key: &PrKey, target: UnsentTarget, text: String) {
+        if text.trim().is_empty() {
+            self.take_unsent(key, &target);
+        } else {
+            self.unsent
+                .entry(key.clone())
+                .or_default()
+                .insert(target, text);
+        }
+    }
+
+    /// Takes the text kept for `target`, if any.
+    pub fn take_unsent(&mut self, key: &PrKey, target: &UnsentTarget) -> Option<String> {
+        let texts = self.unsent.get_mut(key)?;
+        let text = texts.remove(target);
+        if texts.is_empty() {
+            self.unsent.remove(key);
+        }
+        text
+    }
+
+    /// The text kept for `target`, if any.
+    pub fn unsent(&self, key: &PrKey, target: &UnsentTarget) -> Option<&String> {
+        self.unsent.get(key)?.get(target)
     }
 
     /// Drafts written on a head older than the PR's latest one.
@@ -866,6 +920,9 @@ impl AppState {
                         // Drafts added while sending stay for the next review.
                         if let Some(ds) = s.drafts.get_mut(&key) {
                             ds.retain(|d| !sent_ids.contains(&d.id));
+                        }
+                        for id in &sent_ids {
+                            s.take_unsent(&key, &UnsentTarget::Draft(*id));
                         }
                         s.load_threads(key.clone(), cx);
                         let pr = key.to_string();

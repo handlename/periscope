@@ -17,14 +17,16 @@ use periscope_core::prompt::{CommitInfo, FileChange, PrMeta};
 use periscope_core::record::PrRecord;
 use periscope_core::settings::{PrGrouping, Settings};
 
-use crate::app_state::{AppState, PrBody, ReplyTarget, ReviewDisplay, SubmitState, ThreadsBody};
+use crate::app_state::{
+    AppState, PrBody, ReplyTarget, ReviewDisplay, SubmitState, ThreadsBody, UnsentTarget,
+};
 use crate::claude::ClaudeCodeRunner;
 use crate::env::Tools;
 use crate::git::Git;
 use crate::github::{GitHubClient, Reaction, ReactionTarget, ReviewEvent};
 use crate::poller::Jobs;
 use crate::store::Store;
-use crate::ui::pr_pane::PrTab;
+use crate::ui::pr_pane::{PrPane, PrTab};
 use crate::ui::question::{LogOwner, QuestionStatus, question_status};
 use crate::ui::root::{
     ApproveReview, GroupByCreatedNewest, GroupByCreatedOldest, GroupByRepository, OpenCommit,
@@ -4698,4 +4700,219 @@ fn commit_hashes_link_to_the_prs_commits(cx: &mut TestAppContext) {
             "Fixed in [`a1b2c3d`](https://github.com/acme/app/commit/{FIRST_COMMIT}) and [`0123456`](https://github.com/acme/app/commit/{SECOND_COMMIT}), not 0123456."
         )
     );
+}
+
+/// The text in the draft editor, or None when it is closed.
+fn editor_text(pane: &Entity<PrPane>, cx: &mut VisualTestContext) -> Option<String> {
+    cx.update(|_, cx| {
+        pane.read(cx)
+            .editor
+            .as_ref()
+            .map(|e| e.input.read(cx).value().to_string())
+    })
+}
+
+#[gpui::test]
+fn a_comment_closed_unsent_comes_back(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let (state, pane) = cx.update(|_, cx| {
+        let r = root.read(cx);
+        (r.state.clone(), r.pr_pane.clone())
+    });
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    // The new line 1, and the old line 1 it replaced.
+    let line = |n| match n {
+        1 => DiffLineRange::new("src/lib.rs", DiffSide::Modified, 1, 1),
+        _ => DiffLineRange::new("src/lib.rs", DiffSide::Original, 1, 1),
+    };
+    cx.update(|window, cx| {
+        pane.update(cx, |p, cx| {
+            p.open_editor(&line(1), window, cx);
+            let input = p.editor.as_ref().unwrap().input.clone();
+            input.update(cx, |s, cx| s.set_value("Why new?\nSecond line", window, cx));
+        })
+    });
+    cx.run_until_parked();
+
+    // Close keeps the text, shown under the line with its first line.
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.close_editor(cx)));
+    cx.run_until_parked();
+    assert_eq!(editor_text(&pane, cx), None);
+    let unsent = "unsent-src/lib.rs-Right1-Right1";
+    assert!(bounds(cx, unsent.into()).is_some());
+
+    // Opening another line keeps the first comment unsent too.
+    cx.update(|window, cx| pane.update(cx, |p, cx| p.open_editor(&line(2), window, cx)));
+    assert_eq!(editor_text(&pane, cx).as_deref(), Some(""));
+    cx.update(|window, cx| {
+        pane.update(cx, |p, cx| {
+            let input = p.editor.as_ref().unwrap().input.clone();
+            input.update(cx, |s, cx| s.set_value("On the old line", window, cx));
+        })
+    });
+    cx.update(|window, cx| pane.update(cx, |p, cx| p.open_editor(&line(1), window, cx)));
+    assert_eq!(
+        editor_text(&pane, cx).as_deref(),
+        Some("Why new?\nSecond line")
+    );
+    cx.update(|_, cx| {
+        let s = state.read(cx);
+        let target = |side| UnsentTarget::Lines {
+            path: "src/lib.rs".into(),
+            start: (side, 1),
+            end: (side, 1),
+        };
+        assert!(
+            s.unsent(&key(1), &target(Side::Right)).is_none(),
+            "taken back"
+        );
+        assert_eq!(
+            s.unsent(&key(1), &target(Side::Left)).map(String::as_str),
+            Some("On the old line")
+        );
+    });
+
+    // Saved, it is no longer unsent.
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.save_draft(cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, unsent.into()).is_none());
+
+    // Discard drops the other one, from its row in the diff.
+    let other = "unsent-src/lib.rs-Left1-Left1";
+    let discard = bounds(cx, format!("{other}-discard")).expect("discard button");
+    cx.simulate_click(discard.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(bounds(cx, other.into()).is_none());
+    assert!(cx.update(|_, cx| state.read(cx).unsent.is_empty()));
+
+    // Discard in the editor drops what was written.
+    cx.update(|window, cx| {
+        pane.update(cx, |p, cx| {
+            p.open_file_editor("src/lib.rs", window, cx);
+            let input = p.editor.as_ref().unwrap().input.clone();
+            input.update(cx, |s, cx| s.set_value("On the file", window, cx));
+        })
+    });
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.close_editor(cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, "unsent-src/lib.rs".into()).is_some());
+    let resume = bounds(cx, "unsent-src/lib.rs-resume".into()).expect("continue button");
+    cx.simulate_click(resume.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(editor_text(&pane, cx).as_deref(), Some("On the file"));
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.discard_editor(cx)));
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| state.read(cx).unsent.is_empty()));
+}
+
+#[gpui::test]
+fn an_edit_of_a_draft_closed_unsaved_comes_back(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let (state, pane) = cx.update(|_, cx| {
+        let r = root.read(cx);
+        (r.state.clone(), r.pr_pane.clone())
+    });
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    write_draft(&root, cx, 1, "First");
+    let id = cx.update(|_, cx| state.read(cx).drafts[&key(1)][0].id);
+    cx.update(|window, cx| {
+        pane.update(cx, |p, cx| {
+            p.edit_draft(id, window, cx);
+            let input = p.editor.as_ref().unwrap().input.clone();
+            input.update(cx, |s, cx| s.set_value("First, edited", window, cx));
+        })
+    });
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.close_editor(cx)));
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let s = state.read(cx);
+        assert_eq!(s.drafts[&key(1)][0].comment.body, "First", "not saved");
+        assert!(s.unsent(&key(1), &UnsentTarget::Draft(id)).is_some());
+    });
+    cx.update(|window, cx| pane.update(cx, |p, cx| p.edit_draft(id, window, cx)));
+    assert_eq!(editor_text(&pane, cx).as_deref(), Some("First, edited"));
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.close_editor(cx)));
+
+    // Removing the draft forgets its edit.
+    cx.update(|_, cx| state.update(cx, |s, cx| s.remove_draft(&key(1), id, cx)));
+    assert!(cx.update(|_, cx| state.read(cx).unsent.is_empty()));
+}
+
+#[gpui::test]
+fn a_review_summary_closed_unsent_comes_back(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let (state, pane) = cx.update(|_, cx| {
+        let r = root.read(cx);
+        (r.state.clone(), r.pr_pane.clone())
+    });
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    cx.dispatch_action(ToggleReviewForm);
+    cx.run_until_parked();
+    let form = cx.update(|_, cx| pane.read(cx).review_form.clone().unwrap());
+    let body = cx.update(|_, cx| form.read(cx).body.clone());
+    cx.update(|window, cx| body.update(cx, |b, cx| b.set_value("Nice work", window, cx)));
+    cx.dispatch_action(ToggleReviewForm);
+    cx.run_until_parked();
+    assert!(bounds(cx, "review-form".into()).is_none());
+
+    // Another PR's form starts empty, and keeps its own summary.
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(2), cx)));
+    cx.dispatch_action(ToggleReviewForm);
+    cx.run_until_parked();
+    let form = cx.update(|_, cx| pane.read(cx).review_form.clone().unwrap());
+    let body = cx.update(|_, cx| form.read(cx).body.clone());
+    assert_eq!(cx.update(|_, cx| body.read(cx).value().to_string()), "");
+    cx.update(|window, cx| body.update(cx, |b, cx| b.set_value("For PR 2", window, cx)));
+
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ToggleReviewForm);
+    cx.run_until_parked();
+    let form = cx.update(|_, cx| pane.read(cx).review_form.clone().unwrap());
+    let body = cx.update(|_, cx| form.read(cx).body.clone());
+    assert_eq!(
+        cx.update(|_, cx| body.read(cx).value().to_string()),
+        "Nice work"
+    );
+    cx.update(|_, cx| {
+        let s = state.read(cx);
+        assert_eq!(
+            s.unsent(&key(2), &UnsentTarget::Review).map(String::as_str),
+            Some("For PR 2")
+        );
+    });
+}
+
+#[gpui::test]
+fn a_reply_closed_unsent_comes_back(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let _mocks = thread_mocks(&mut server);
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    let threads = cx.update(|_, cx| root.read(cx).pr_pane.read(cx).threads.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        threads.update(cx, |t, cx| {
+            t.start_reply(ReplyTarget::Thread(12), window, cx)
+        })
+    });
+    cx.run_until_parked();
+    cx.simulate_input("Will fix");
+    cx.update(|_, cx| threads.update(cx, |t, cx| t.close_reply(cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, "reply-box".into()).is_none());
+
+    cx.update(|window, cx| {
+        threads.update(cx, |t, cx| {
+            t.start_reply(ReplyTarget::Thread(12), window, cx)
+        })
+    });
+    let text = cx.update(|_, cx| threads.read(cx).input.read(cx).value().to_string());
+    assert_eq!(text, "Will fix");
 }
