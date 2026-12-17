@@ -154,18 +154,19 @@ pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
     (None, "cmd-m", "periscope.window.minimize"),
     (None, "cmd-,", "periscope.settings.open"),
     (None, "cmd-\\", "periscope.view.togglePrPane"),
-    (None, "alt-cmd-\\", "periscope.view.toggleAgentPane"),
-    // Zed's keys for the left dock and for zoom.
+    // Zed's keys for the left and right docks and for zoom.
     (None, "cmd-b", "periscope.view.toggleListPane"),
+    (None, "alt-cmd-b", "periscope.view.toggleAgentPane"),
     (None, "shift-escape", "periscope.view.toggleZoom"),
     (None, "cmd-r", "periscope.review.start"),
     (None, "cmd-o", "periscope.pr.openInEditor"),
     (None, "shift-cmd-r", "periscope.list.refresh"),
     (None, "alt-cmd-r", "periscope.pr.refresh"),
+    // Left to right, as the panes are laid out.
     (None, "cmd-1", "periscope.pane.focusList"),
-    (None, "cmd-2", "periscope.pane.focusAgents"),
+    (None, "cmd-2", "periscope.pane.focusPr"),
     (None, "cmd-3", "periscope.pane.focusNote"),
-    (None, "cmd-4", "periscope.pane.focusPr"),
+    (None, "cmd-4", "periscope.pane.focusAgents"),
     (None, "ctrl-1", "periscope.pr.showDescription"),
     (None, "ctrl-2", "periscope.pr.showDiff"),
     (None, "ctrl-3", "periscope.pr.showComments"),

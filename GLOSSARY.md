@@ -106,20 +106,20 @@ The figure was taken from a debug build with one-off tooling and is not generate
 | 9 | Reviewer | `Reviewer`, `ReviewerState` | Circle / Pencil / Diff / Check icon | Circle / Pencil / Diff / Check アイコン | A requested reviewer or someone who reviewed: review requested, commented, changes requested, approved |
 | 10 | Draft | `is_draft` | Draft | ドラフト | A draft PR. Its title is muted |
 | 11 | Clone path not set | `unconfigured` | Clone path not set / Set clone path… | クローン先未設定 / クローン先を設定… | A PR whose repository has no clone path, with the button that picks one in Finder |
-| 12 | Note pane | `NotePane` | — | — | The review note of the selected PR, right of the agent conversations pane |
+| 12 | Note pane | `NotePane` | — | — | The review note of the selected PR, between the PR pane and the agent conversations pane |
 | 13 | Facts | `pr_pane::meta_line`, `pr_pane::facts` | Author / Base / Files / head / CI / Review state / Effort | 作成者 / ベース / ファイル / head / CI / レビュー状態 / 工数 | The facts about the PR and its note, in the PR pane's header under the title (moved there from the note pane) |
 | 14 | Summary | `ReviewNote::summary`, `key_changes` | Summary | 概要 | What the PR does, then its key changes as a list. Rendered as Markdown |
 | 15 | Focus | `ReviewNote::focus` | Focus | 注目点 | What a reviewer should check first |
 | 16 | Severity filter | `NotePane::filters` | must / should / question / nit | must / should / question / nit | Shows or hides the review points of each severity |
 | 17 | Review point | `ReviewPoint` | Show these lines in the diff | 差分でこの行を表示 | One finding: severity, title, location, detail. A location with a file and line links to the diff (`PointTarget`) |
 | 18 | Code excerpt | `CodeExcerpt` | — | — | The lines a review point is about, with the line it points at highlighted |
-| 19 | PR pane | `PrPane` | — | — | The right pane: the PR on GitHub. Hidden and shown with ⌘\\ |
+| 19 | PR pane | `PrPane` | — | — | The pane right of the PR list: the PR on GitHub. Hidden and shown with ⌘\\ |
 | 20 | Stack | `PrPane::stack_line`, `stack::stack_of` | Stack | スタック | The open PRs stacked with this one (a PR whose base is another's head), bottom first. The listed ones open on click; the others are only shown |
 | 21 | Tabs | `PrTab` | Description / Diff / Comments | 説明 / 差分 / コメント | The PR's description, diff and comment threads (⌘1 / ⌘2 / ⌘3) |
 | 22 | Submit review | `ReviewSubmission` | Submit review (N) | レビューを送信 (N) | Opens the review form; N is the number of draft comments |
 | 23 | Diff view | `diff` | — | — | The PR's diff, file by file. A draft comment starts from the "+" on a line |
 | 24 | File list | — | Hide file list | ファイル一覧を隠す | The changed files with their added and removed lines; selecting one scrolls the diff to it |
-| 25 | Window buttons | `RootView` | Hide agent pane / Hide PR pane / Command Palette / Settings | 対話ペインを隠す / PR ペインを隠す / コマンドパレット / 設定 | Icon buttons. The status bar has the agent conversations pane toggle on the left and the PR pane toggle on the right; the title bar has the command palette and the Settings view |
+| 25 | Window buttons | `RootView` | Hide agent pane / Hide PR pane / Command Palette / Settings | 対話ペインを隠す / PR ペインを隠す / コマンドパレット / 設定 | Icon buttons. The status bar has the PR pane toggle on the left and the agent conversations pane toggle on the right; the title bar has the command palette and the Settings view |
 | — | Unread badge | `PrRecord::seen`, `unread-{stem}` | — | — | A dot before the PR key: the PR has activity on GitHub or a new note since it was last opened |
 | — | Title bar | `TitleBar` | — | — | The top of the window, drawn by the app beside the traffic lights: the selected PR, the command palette button and the Settings button |
 | — | Status bar | `StatusBar` | — | — | The bottom of the window: the pane toggles and the poll status |
@@ -128,5 +128,5 @@ The figure was taken from a debug build with one-off tooling and is not generate
 | — | Draft preview | `DraftEditor::preview` | Write / Preview | 編集 / プレビュー | The draft comment rendered as Markdown, as GitHub shows it; ⇧⌘P switches between it and the input |
 | — | Quote selection | `RootView::add_selection`, `quote::quote` | Conversation: Quote the selection in the question | 対話: 選択範囲を質問に引用 | ⌘> adds the text selected in the pane last clicked to the question to the agent: Markdown text as a block quote naming the pane, diff lines as a fenced block with `path:line`. Opens the agent conversations pane |
 | — | Command palette | `CommandPalette` | Command Palette | コマンドパレット | Every command with its command ID and shortcut (⌘K); after `#`, the PRs in the list |
-| — | Agent conversations pane | `AgentPane` | Agent conversations | エージェントとの対話 | The pane between the PR list and the note pane: the review's session log, then the questions to the agent, each with the latest line of its session's log right under it and its answer below; clicking a log line shows the whole log. The question input stays at the bottom. Hidden and shown with ⌥⌘\\; whether it is shown is saved in the settings |
+| — | Agent conversations pane | `AgentPane` | Agent conversations | エージェントとの対話 | The rightmost pane, right of the note pane: the review's session log, then the questions to the agent, each with the latest line of its session's log right under it and its answer below; clicking a log line shows the whole log. The question input stays at the bottom. Hidden and shown with ⌥⌘B; whether it is shown is saved in the settings |
 | — | Call tree | `ReviewNote::call_tree`, `CallNode` | Call tree / Added / Changed / Existing | 呼び出しツリー / 追加 / 変更 / 既存 | The functions the PR adds or changes and the calls between them, drawn as boxes. Each box with callees folds. A function the diff shows links to its lines there (`CallNode::target`); the others are greyed out |

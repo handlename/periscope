@@ -28,9 +28,9 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.settings.close` | Close Settings | `escape` | `Settings` |
 | `periscope.settings.close` | Close Settings | `cmd-,` | `Settings` |
 | `periscope.pane.focusList` | Move the keyboard to the PR list | `cmd-1` |  |
-| `periscope.pane.focusAgents` | Move the keyboard to the agent conversations | `cmd-2` |  |
+| `periscope.pane.focusPr` | Move the keyboard to the PR pane | `cmd-2` |  |
 | `periscope.pane.focusNote` | Move the keyboard to the note | `cmd-3` |  |
-| `periscope.pane.focusPr` | Move the keyboard to the PR pane | `cmd-4` |  |
+| `periscope.pane.focusAgents` | Move the keyboard to the agent conversations | `cmd-4` |  |
 | `periscope.pane.selectPrevious` | In the PR list, the previous PR; in the note, the previous review point; nothing in the other panes | `up`, `k` | `Panes` (`k`: `Panes && !Input && !Settings`) |
 | `periscope.pane.selectNext` | In the PR list, the next PR; in the note, the next review point; nothing in the other panes | `down`, `j` | `Panes` (`j`: `Panes && !Input && !Settings`) |
 | `periscope.note.commentOnPoint` | Start a draft review comment from the focused review point | `c` | `Panes && !Input && !Settings` |
@@ -68,7 +68,7 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.note.previousStep` | Previous diagram step | `left` | `Panes` |
 | `periscope.note.nextStep` | Next diagram step | `right` | `Panes` |
 | `periscope.view.togglePrPane` | Show or hide the PR pane | `cmd-\` |  |
-| `periscope.view.toggleAgentPane` | Show or hide the agent conversations pane (in a narrow window, its drawer) | `alt-cmd-\` |  |
+| `periscope.view.toggleAgentPane` | Show or hide the agent conversations pane (in a narrow window, its drawer) | `alt-cmd-b` |  |
 | `periscope.view.toggleListPane` | Show or hide the PR list (in a narrow window, its drawer) | `cmd-b` |  |
 | `periscope.view.toggleZoom` | Zoom the pane the keyboard is in to fill the window, or put it back | `shift-escape` |  |
 | `periscope.view.toggleFileTree` | Show or hide the file list |  |  |
