@@ -240,6 +240,35 @@ pub fn not_in_diff_tag(p: &Palette, id: impl Into<gpui::ElementId>) -> gpui::Sta
         })
 }
 
+/// Marks a review point changed after the review (from a conversation, or
+/// restored by the user): a `Pencil` icon and "edited" in `XS` `muted`, the
+/// way a chat marks an edited message. A click opens the edit history, so it
+/// takes a hover; `open` keeps it in `fg` while the history is shown.
+pub fn edited_tag(p: &Palette, id: impl Into<gpui::ElementId>, open: bool) -> gpui::Stateful<Div> {
+    use gpui::{InteractiveElement, StatefulInteractiveElement};
+    let fg = if open { p.fg } else { p.muted };
+    h_flex()
+        .id(id)
+        .flex_none()
+        .gap_0p5()
+        .px_0p5()
+        .rounded(radius::SM)
+        .cursor_pointer()
+        .text_size(text::XS)
+        .text_color(c(fg))
+        .hover(|s| s.bg(c(p.surface)).text_color(c(p.fg)))
+        .child(gpui_component::Icon::new(crate::icons::IconName::Pencil).xsmall())
+        .child(rust_i18n::t!("note.edited").to_string())
+        .tooltip(move |window, cx| {
+            gpui_component::tooltip::Tooltip::new(if open {
+                rust_i18n::t!("note.history_hide").to_string()
+            } else {
+                rust_i18n::t!("note.history_show").to_string()
+            })
+            .build(window, cx)
+        })
+}
+
 /// The backdrop color behind a modal overlay: black at `alpha::SCRIM` in both
 /// appearances.
 pub fn scrim() -> gpui::Hsla {

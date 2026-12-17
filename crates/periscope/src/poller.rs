@@ -16,6 +16,7 @@ use periscope_core::knowledge::{
     ProfileQuestion, build_profile_prompt, question_with_context, reader_context,
 };
 use periscope_core::note::REVIEW_NOTE_SCHEMA;
+use periscope_core::point_edits::{self, PointEdit};
 use periscope_core::pr::PrKey;
 use periscope_core::prompt::{DIFF_LIMIT_BYTES, build_review_prompt};
 use periscope_core::queue::{JobKind, ReviewJob};
@@ -41,10 +42,15 @@ pub enum JobOutcome {
     WorktreeRemoved,
 }
 
-/// An answer, and the draft comments the agent wrote in it (ADR 18).
+/// An answer, and the draft comments (ADR 18) and review point changes
+/// (ADR 22) the agent wrote in it.
 #[derive(Debug)]
 pub struct AskOutcome {
     pub answer: Answer,
+    /// Changes to the note's review points, applied by `AppState`.
+    pub point_edits: Vec<PointEdit>,
+    /// Why the review point changes could not be read; none were applied.
+    pub points_error: Option<String>,
     /// Comments on lines of the PR's diff, to add as drafts.
     pub comments: Vec<DraftComment>,
     /// Comments GitHub would refuse, and why.
@@ -57,10 +63,46 @@ impl AskOutcome {
     fn plain(answer: Answer) -> Self {
         Self {
             answer,
+            point_edits: Vec::new(),
+            points_error: None,
             comments: Vec::new(),
             unplaced: Vec::new(),
             comments_error: None,
         }
+    }
+}
+
+/// The question as the agent gets it, followed by the review points as they
+/// read now and how to change them.
+fn with_point_instructions(
+    question: String,
+    points: &[periscope_core::note::ReviewPoint],
+) -> String {
+    let points = point_edits::instructions(points);
+    if points.is_empty() {
+        question
+    } else {
+        format!("{}\n\n{points}", question.trim_end())
+    }
+}
+
+/// Takes the review point changes out of `answer`. A block that cannot be
+/// read stays in the answer, with the reason.
+fn take_point_edits(answer: Answer) -> (Answer, Vec<PointEdit>, Option<String>) {
+    match point_edits::extract(&answer.markdown) {
+        point_edits::Extracted::None => (answer, Vec::new(), None),
+        point_edits::Extracted::Invalid(e) => (answer, Vec::new(), Some(e)),
+        point_edits::Extracted::Edits {
+            answer: markdown,
+            edits,
+        } => (
+            Answer {
+                markdown,
+                session_id: answer.session_id,
+            },
+            edits,
+            None,
+        ),
     }
 }
 
@@ -161,10 +203,13 @@ impl Jobs {
         let result = self.runner.ask(&AskRequest {
             cwd: wt.clone(),
             session_id,
-            question: question_with_instructions(&question_with_context(
-                &question.text,
-                &self.profile(settings),
-            )),
+            question: with_point_instructions(
+                question_with_instructions(&question_with_context(
+                    &question.text,
+                    &self.profile(settings),
+                )),
+                record.note.as_ref().map_or(&[][..], |n| &n.review_points),
+            ),
             model: settings.ask_model.clone(),
             timeout: ASK_TIMEOUT,
             log: Some(self.store.new_log_path(key, &format!("ask-{question_id}"))),
@@ -172,7 +217,12 @@ impl Jobs {
         });
         self.ensure_untouched(&wt, &before, settings)?;
         let answer = result.map_err(|e| e.to_string())?;
-        Ok(JobOutcome::Answered(self.take_comments(key, answer)))
+        let (answer, point_edits, points_error) = take_point_edits(answer);
+        Ok(JobOutcome::Answered(AskOutcome {
+            point_edits,
+            points_error,
+            ..self.take_comments(key, answer)
+        }))
     }
 
     /// Takes the draft comments out of `answer` and keeps those on lines of

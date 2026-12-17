@@ -69,7 +69,7 @@ pub enum Extracted {
 
 /// Takes the last `periscope-comments` block out of `markdown`.
 pub fn extract(markdown: &str) -> Extracted {
-    let Some((before, json, after)) = find_block(markdown) else {
+    let Some((before, json, after)) = find_block(markdown, FENCE) else {
         return Extracted::None;
     };
     match serde_json::from_str::<Vec<SuggestedComment>>(json) {
@@ -84,8 +84,11 @@ pub fn extract(markdown: &str) -> Extracted {
 }
 
 /// `(before, body, after)` of the last block whose opening fence is
-/// ```` ```periscope-comments ````, at any fence length of three or more.
-fn find_block(markdown: &str) -> Option<(&str, &str, &str)> {
+/// ```` ```{fence} ````, at any fence length of three or more.
+pub(crate) fn find_block<'a>(
+    markdown: &'a str,
+    fence: &str,
+) -> Option<(&'a str, &'a str, &'a str)> {
     let mut found = None;
     let mut offset = 0;
     let mut open: Option<(usize, usize, usize)> = None; // (start, body start, fence length)
@@ -93,7 +96,7 @@ fn find_block(markdown: &str) -> Option<(&str, &str, &str)> {
         let trimmed = line.trim();
         let ticks = trimmed.chars().take_while(|&c| c == '`').count();
         match open {
-            None if ticks >= 3 && trimmed[ticks..].trim() == FENCE => {
+            None if ticks >= 3 && trimmed[ticks..].trim() == fence => {
                 open = Some((offset, offset + line.len(), ticks));
             }
             Some((start, body, len)) if ticks >= len && trimmed.len() == ticks => {

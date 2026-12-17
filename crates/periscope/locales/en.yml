@@ -125,6 +125,16 @@ note:
   open_in_diff: Show these lines in the diff
   not_in_diff: "not in the diff"
   not_in_diff_tip: "The diff does not show these lines: the file or the lines are unchanged in this PR."
+  edited: edited
+  history_show: Show what changed
+  history_hide: Hide what changed
+  history_question: "from question %{n}"
+  history_restored: restored by you
+  history_restore: Restore
+  history_restore_tip: Put the point back as it read before this change
+  history_title_was: "Title was:"
+  history_detail_was: "Detail was:"
+  withdrawn: withdrawn
   call_tree: Call tree
   no_selection: Select a PR from the list.
   none: This PR has no note yet.
@@ -398,6 +408,16 @@ agent_comments:
   line_not_in_diff: the line is not in the PR's diff
   range_not_in_one_hunk: the lines are not in one hunk of the diff
   error: "The draft comments in the answer could not be read, so none were added: %{reason}"
+point_edits:
+  changed: "Changed %{n} review point(s):"
+  skipped: "Left %{n} review point change(s) out:"
+  withdrawn: withdrawn
+  reinstated: brought back
+  title_changed: title rewritten
+  detail_changed: detail rewritten
+  no_such_point: there is no such review point
+  no_change: the change leaves the point as it was
+  error: "The review point changes in the answer could not be read, so none were applied: %{reason}"
 pane:
   list: Pull requests
   agents: Agent

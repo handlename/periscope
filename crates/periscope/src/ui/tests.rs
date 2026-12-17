@@ -1011,6 +1011,8 @@ fn draft_comments_in_an_answer_become_drafts(cx: &mut TestAppContext) {
         comments: vec![comment.clone()],
         unplaced: vec![(far, Unplaced::LineNotInDiff)],
         comments_error: None,
+        point_edits: vec![],
+        points_error: None,
     };
     cx.update(|_, cx| {
         state.update(cx, |s, _| {
@@ -1033,6 +1035,135 @@ fn draft_comments_in_an_answer_become_drafts(cx: &mut TestAppContext) {
         answer.contains("- `src/lib.rs` line 90: the line is not in the PR's diff\n  > Far"),
         "{answer}"
     );
+}
+
+#[gpui::test]
+fn an_answer_can_change_review_points(cx: &mut TestAppContext) {
+    use periscope_core::agent::Answer;
+    use periscope_core::point_edits::PointEdit;
+
+    use crate::poller::{AskOutcome, JobOutcome};
+
+    let (root, cx) = setup(cx);
+    cx.simulate_resize(size(px(1400.), px(2400.)));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| {
+        state.update(cx, |s, cx| {
+            s.select(key(1), cx);
+            s.ask(key(1), "Is the nit needed?".into(), cx);
+        })
+    });
+    let job = cx
+        .update(|_, cx| state.update(cx, |s, _| s.queue.start_next()))
+        .unwrap();
+    let edit = |point| PointEdit {
+        point,
+        severity: None,
+        title: None,
+        detail: None,
+        withdrawn: None,
+        reason: "Settled in the conversation".into(),
+    };
+    let outcome = AskOutcome {
+        answer: Answer {
+            markdown: "No.".into(),
+            session_id: "s2".into(),
+        },
+        comments: vec![],
+        unplaced: vec![],
+        comments_error: None,
+        point_edits: vec![
+            PointEdit {
+                severity: Some(Severity::Nit),
+                ..edit(1)
+            },
+            PointEdit {
+                withdrawn: Some(true),
+                ..edit(4)
+            },
+            edit(9),
+        ],
+        points_error: None,
+    };
+    cx.update(|_, cx| {
+        state.update(cx, |s, _| {
+            s.apply_result(job, Ok(JobOutcome::Answered(outcome)), (None, None))
+        })
+    });
+    cx.run_until_parked();
+    let (points, answer) = cx.update(|_, cx| {
+        let r = &state.read(cx).records[&key(1)];
+        (
+            r.note.as_ref().unwrap().review_points.clone(),
+            r.questions[0].answer.clone().unwrap(),
+        )
+    });
+    assert_eq!(points[0].severity, Severity::Nit);
+    assert_eq!(points[0].revisions[0].before.severity, Severity::Must);
+    assert!(points[3].withdrawn);
+    assert!(answer.starts_with("No.\n\n---"), "{answer}");
+    assert!(
+        answer.contains("must → nit — Settled in the conversation"),
+        "{answer}"
+    );
+    assert!(
+        answer.contains("- #9: there is no such review point"),
+        "{answer}"
+    );
+    // Saved with the record.
+    let saved = cx.update(|_, cx| {
+        state
+            .read(cx)
+            .store
+            .load_records()
+            .0
+            .remove(&key(1))
+            .unwrap()
+    });
+    assert_eq!(saved.note.unwrap().review_points[0].revisions.len(), 1);
+
+    // The note marks the changed points; the history opens on a click.
+    assert!(bounds(cx, "point-withdrawn-3".into()).is_some());
+    assert!(bounds(cx, "point-history-0".into()).is_none());
+    let edited = bounds(cx, "point-edited-0".into()).expect("edited mark");
+    cx.simulate_click(edited.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(bounds(cx, "point-history-0".into()).is_some());
+
+    // Restoring puts the point back and keeps the restore in the history.
+    let restore = bounds(cx, "point-restore-0-0".into()).expect("restore button");
+    cx.simulate_click(restore.center(), Modifiers::default());
+    cx.run_until_parked();
+    let point = cx.update(|_, cx| {
+        state.read(cx).records[&key(1)]
+            .note
+            .as_ref()
+            .unwrap()
+            .review_points[0]
+            .clone()
+    });
+    assert_eq!(point.severity, Severity::Must);
+    assert_eq!(point.revisions.len(), 2);
+    assert!(bounds(cx, "point-restore-0-1".into()).is_some());
+}
+
+#[gpui::test]
+fn withdrawn_points_are_left_out_of_the_counts(cx: &mut TestAppContext) {
+    let mut s = state();
+    let note = s.records.get_mut(&key(1)).unwrap().note.as_mut().unwrap();
+    for r in &mut note.review_points {
+        r.withdrawn = r.severity == Severity::Must;
+    }
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let stem = key(1).file_stem();
+    assert!(bounds(cx, format!("count-{stem}-must")).is_none());
+    assert!(bounds(cx, format!("count-{stem}-should")).is_some());
+    // The withdrawn must point is still in the note, marked.
+    assert!(bounds(cx, "point-must".into()).is_some());
+    assert!(bounds(cx, "point-withdrawn-0".into()).is_some());
 }
 
 #[gpui::test]

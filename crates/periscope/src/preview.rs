@@ -3,7 +3,8 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 
 use periscope_core::checks::{Check, CheckState};
-use periscope_core::note::parse_note;
+use periscope_core::note::{Severity, parse_note};
+use periscope_core::point_edits::{self, PointEdit};
 use periscope_core::pr::{CiState, PrKey, PrSummary, Reviewer, ReviewerState};
 use periscope_core::prompt::{FileChange, PrMeta};
 use periscope_core::record::{PrRecord, Question};
@@ -20,6 +21,10 @@ const NOTE: &str = include_str!(concat!(
 ));
 
 const QUESTION: &str = "> **must** mtime is read after the file (`src/config.rs:42`)\n\nWould reading the mtime first fix this, or is there still a window where a stale config is cached?";
+
+const QUESTION_2: &str = "The test in `tests/config.rs` follows the naming of the other tests in that file. Is the nit still worth raising?";
+
+const ANSWER_2: &str = "No. The other tests in `tests/config.rs` use the same `loads_*` names, so renaming this one alone would make the file less consistent. I withdrew the nit.";
 
 const ANSWER: &str = "Reading the mtime first closes the main window: if the file changes after the stat, the next request sees a newer mtime and reloads.\n\nOne gap remains. On a filesystem with 1-second mtime resolution, two writes within the same second leave the mtime unchanged, so the second write is missed until the file changes again (`src/config.rs:44`).\n\nTo cover that too, compare the file length as well as the mtime, or hash the contents when the mtime is less than a second old.";
 
@@ -127,14 +132,58 @@ pub fn state(dark: bool, locale: Option<&str>) -> AppState {
                 // The selected PR: no call tree, so its review points fit in a
                 // screenshot, and a question to the agent.
                 note.call_tree.clear();
-                questions = vec![Question {
-                    id: 1,
-                    asked_at: "2026-12-12T01:30:00Z".into(),
-                    text: QUESTION.into(),
-                    head_sha: None,
-                    answer: Some(ANSWER.into()),
-                    error: None,
-                }];
+                // The answers changed two review points.
+                let edit = |point, severity, withdrawn, reason: &str| PointEdit {
+                    point,
+                    severity,
+                    title: None,
+                    detail: None,
+                    withdrawn,
+                    reason: reason.into(),
+                };
+                let first = point_edits::apply(
+                    &mut note,
+                    vec![edit(
+                        3,
+                        Some(Severity::Should),
+                        None,
+                        "A second write within the same second is missed, so this is a gap to fix rather than an open question.",
+                    )],
+                    "2026-12-12T01:31:00Z",
+                    1,
+                );
+                let second = point_edits::apply(
+                    &mut note,
+                    vec![edit(
+                        4,
+                        None,
+                        Some(true),
+                        "The name matches the other tests in the file.",
+                    )],
+                    "2026-12-12T01:40:00Z",
+                    2,
+                );
+                let answer = |text: &str, applied| {
+                    format!("{text}{}", crate::app_state::point_changes(applied, None))
+                };
+                questions = vec![
+                    Question {
+                        id: 1,
+                        asked_at: "2026-12-12T01:30:00Z".into(),
+                        text: QUESTION.into(),
+                        head_sha: None,
+                        answer: Some(answer(ANSWER, &first)),
+                        error: None,
+                    },
+                    Question {
+                        id: 2,
+                        asked_at: "2026-12-12T01:39:00Z".into(),
+                        text: QUESTION_2.into(),
+                        head_sha: None,
+                        answer: Some(answer(ANSWER_2, &second)),
+                        error: None,
+                    },
+                ];
             }
             records.insert(
                 key.clone(),

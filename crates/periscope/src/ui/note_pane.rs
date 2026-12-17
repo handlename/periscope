@@ -71,6 +71,8 @@ pub struct NotePane {
     pub step: Option<usize>,
     /// Call tree nodes folded shut.
     pub collapsed: HashSet<String>,
+    /// Review points whose edit history is open, by their index in the note.
+    pub history_open: HashSet<usize>,
     /// The review point last clicked or moved to with the keyboard, by its
     /// place among those shown.
     pub last_point: Option<usize>,
@@ -110,6 +112,7 @@ impl NotePane {
                     this.scene = 0;
                     this.step = None;
                     this.collapsed.clear();
+                    this.history_open.clear();
                 }
                 cx.notify();
             }),
@@ -120,6 +123,7 @@ impl NotePane {
             scene: 0,
             step: None,
             collapsed: HashSet::new(),
+            history_open: HashSet::new(),
             last_point: None,
             pane_focused: false,
             focus_bounds: Default::default(),
@@ -132,10 +136,27 @@ impl NotePane {
 
     /// The review points the filter lets through.
     pub fn visible_points<'a>(&self, note: &'a ReviewNote) -> Vec<&'a ReviewPoint> {
+        self.visible_indexed(note)
+            .into_iter()
+            .map(|(_, r)| r)
+            .collect()
+    }
+
+    /// The review points the filter lets through, with their index in the note.
+    fn visible_indexed<'a>(&self, note: &'a ReviewNote) -> Vec<(usize, &'a ReviewPoint)> {
         note.review_points
             .iter()
-            .filter(|r| self.shown.contains(&r.severity))
+            .enumerate()
+            .filter(|(_, r)| self.shown.contains(&r.severity))
             .collect()
+    }
+
+    /// Opens or closes the edit history of the note's review point `ix`.
+    pub fn toggle_history(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if !self.history_open.remove(&ix) {
+            self.history_open.insert(ix);
+        }
+        cx.notify();
     }
 
     /// The review points shown for the selected PR.
@@ -404,79 +425,80 @@ impl NotePane {
                     });
             }
             Some(note) => {
-                panel =
-                    panel
-                        .child(section(t!("note.summary").into(), p))
-                        .child(
+                panel = panel
+                    .child(section(t!("note.summary").into(), p))
+                    .child(
+                        div()
+                            .debug_selector(|| "note-summary".into())
+                            .child(md("note-summary", &note.summary)),
+                    )
+                    .children(note.key_changes.iter().enumerate().map(|(i, k)| {
+                        h_flex().items_start().gap_2().child("•").child(
                             div()
-                                .debug_selector(|| "note-summary".into())
-                                .child(md("note-summary", &note.summary)),
+                                .flex_1()
+                                .min_w_0()
+                                .child(md(format!("note-change-{i}"), k)),
                         )
-                        .children(note.key_changes.iter().enumerate().map(|(i, k)| {
-                            h_flex().items_start().gap_2().child("•").child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(md(format!("note-change-{i}"), k)),
-                            )
-                        }))
-                        .child(section(t!("note.focus").into(), p))
-                        .child(
-                            div()
-                                .bg(c(p.accent_soft))
-                                .border_1()
-                                .border_color(c(p.accent).opacity(alpha::SOFT_BORDER))
-                                .rounded(radius::MD)
-                                .p_3()
-                                .child(md("note-focus", &note.focus)),
-                        )
-                        .when(!note.call_tree.is_empty(), |el| {
-                            el.child(section(t!("note.call_tree").into(), p)).child(
-                                call_tree::render(
-                                    &note.call_tree,
-                                    &self.collapsed,
-                                    &note
-                                        .call_tree
-                                        .iter()
-                                        .filter_map(|n| {
-                                            let target = n.target()?;
-                                            let in_diff = diff_presence(state, &key, &target);
-                                            Some((n.id.clone(), (target, in_diff)))
-                                        })
-                                        .collect(),
-                                    p,
-                                    &mono,
-                                    std::rc::Rc::new(cx.listener(|this, id: &String, _, cx| {
+                    }))
+                    .child(section(t!("note.focus").into(), p))
+                    .child(
+                        div()
+                            .bg(c(p.accent_soft))
+                            .border_1()
+                            .border_color(c(p.accent).opacity(alpha::SOFT_BORDER))
+                            .rounded(radius::MD)
+                            .p_3()
+                            .child(md("note-focus", &note.focus)),
+                    )
+                    .when(!note.call_tree.is_empty(), |el| {
+                        el.child(section(t!("note.call_tree").into(), p))
+                            .child(call_tree::render(
+                                &note.call_tree,
+                                &self.collapsed,
+                                &note
+                                    .call_tree
+                                    .iter()
+                                    .filter_map(|n| {
+                                        let target = n.target()?;
+                                        let in_diff = diff_presence(state, &key, &target);
+                                        Some((n.id.clone(), (target, in_diff)))
+                                    })
+                                    .collect(),
+                                p,
+                                &mono,
+                                std::rc::Rc::new(
+                                    cx.listener(|this, id: &String, _, cx| {
                                         this.toggle_call(id, cx)
-                                    })),
-                                    std::rc::Rc::new(cx.listener(
-                                        |_, target: &PointTarget, _, cx| {
-                                            cx.emit(RevealPoint(target.clone()))
-                                        },
-                                    )),
-                                    std::rc::Rc::new(cx.listener(
-                                        |this, target: &PointTarget, _, cx| {
-                                            this.open_in_editor(target, cx)
-                                        },
-                                    )),
+                                    }),
                                 ),
-                            )
-                        })
-                        .child(self.points_heading(note, p, cx))
-                        .children(self.visible_points(note).into_iter().enumerate().map(
-                            |(i, r)| {
-                                let in_diff =
-                                    r.target().and_then(|t| diff_presence(state, &key, &t));
-                                let focus =
-                                    (self.pane_focused && self.last_point == Some(i)).then(|| {
-                                        (
-                                            self.focus_bounds.clone(),
-                                            point_keys(p, in_diff, window, cx).into_any_element(),
-                                        )
-                                    });
-                                point_view(r, i, in_diff, focus, p, &mono, cx)
-                            },
-                        ));
+                                std::rc::Rc::new(cx.listener(|_, target: &PointTarget, _, cx| {
+                                    cx.emit(RevealPoint(target.clone()))
+                                })),
+                                std::rc::Rc::new(cx.listener(
+                                    |this, target: &PointTarget, _, cx| {
+                                        this.open_in_editor(target, cx)
+                                    },
+                                )),
+                            ))
+                    })
+                    .child(self.points_heading(note, p, cx))
+                    .children(self.visible_indexed(note).into_iter().enumerate().map(
+                        |(i, (note_ix, r))| {
+                            let in_diff = r.target().and_then(|t| diff_presence(state, &key, &t));
+                            let focus =
+                                (self.pane_focused && self.last_point == Some(i)).then(|| {
+                                    (
+                                        self.focus_bounds.clone(),
+                                        point_keys(p, in_diff, window, cx).into_any_element(),
+                                    )
+                                });
+                            let history = self
+                                .history_open
+                                .contains(&note_ix)
+                                .then(|| history_view(&key, r, note_ix, p, &mono, cx));
+                            point_view(r, i, note_ix, in_diff, focus, history, p, &mono, cx)
+                        },
+                    ));
                 if let Some(d) = &note.diagram {
                     panel = panel
                         .child(section(
@@ -608,9 +630,7 @@ impl NotePane {
             .mb_2()
             .child(kit::section_heading(p, t!("note.review_points")));
         for s in SEVERITIES {
-            let n = note
-                .review_points
-                .iter()
+            let n = periscope_core::point_edits::standing(&note.review_points)
                 .filter(|r| r.severity == s)
                 .count();
             let on = self.shown.contains(&s);
@@ -798,11 +818,14 @@ fn point_keys(
 /// `focus` is set when the keyboard is on the point: the cell that records
 /// where it is painted, and its keys. The focused point is a filled surface
 /// with an `accent` outline at `alpha::SOFT_BORDER`.
+#[allow(clippy::too_many_arguments)]
 fn point_view(
     r: &ReviewPoint,
     ix: usize,
+    note_ix: usize,
     in_diff: Option<InDiff>,
     focus: Option<(FocusBounds, AnyElement)>,
+    history: Option<AnyElement>,
     p: &Palette,
     mono: &SharedString,
     cx: &Context<NotePane>,
@@ -830,6 +853,7 @@ fn point_view(
     };
     // Lines the diff does not show are marked, so that "open in the diff"
     // is not expected to find them there.
+    let history_shown = history.is_some();
     let location = h_flex()
         .gap_1()
         .child(location)
@@ -838,7 +862,16 @@ fn point_view(
             el.child(
                 kit::not_in_diff_tag(p, SharedString::from(id.clone())).debug_selector(move || id),
             )
+        })
+        .when(!r.revisions.is_empty(), |el| {
+            let id = format!("point-edited-{ix}");
+            el.child(
+                kit::edited_tag(p, SharedString::from(id.clone()), history_shown)
+                    .debug_selector(move || id)
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_history(note_ix, cx))),
+            )
         });
+    let withdrawn = r.withdrawn;
     h_flex()
         .id(SharedString::from(format!("point-{ix}")))
         .debug_selector(move || format!("point-{}", severity_label(r.severity)))
@@ -870,10 +903,22 @@ fn point_view(
             .size_full()
         }))
         .child(
-            kit::severity_tag(p, r.severity)
+            v_flex()
+                .flex_none()
                 .w(px(SEVERITY_COLUMN))
                 .pt_0p5()
-                .font_family(mono.clone()),
+                .gap_0p5()
+                .child(
+                    kit::severity_tag(p, r.severity)
+                        .font_family(mono.clone())
+                        .when(withdrawn, |d| d.opacity(alpha::DIMMED)),
+                )
+                .when(withdrawn, |el| {
+                    el.child(
+                        kit::badge(p, kit::Tone::Neutral, t!("note.withdrawn").to_string())
+                            .debug_selector(move || format!("point-withdrawn-{ix}")),
+                    )
+                }),
         )
         .child(
             v_flex()
@@ -882,13 +927,130 @@ fn point_view(
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
+                        .when(withdrawn, |d| d.line_through().text_color(c(p.muted)))
                         .child(r.title.clone()),
                 )
                 .child(location)
-                .child(md(format!("point-detail-{ix}"), &r.detail))
+                .child(
+                    div()
+                        .when(withdrawn, |d| d.opacity(alpha::SETTLED))
+                        .child(md(format!("point-detail-{ix}"), &r.detail)),
+                )
                 .children(r.code.as_ref().map(|code| excerpt(code, p, mono)))
+                .children(history)
                 .children(focus.map(|(_, keys)| keys)),
         )
+}
+
+/// The changes made to a review point after the review, newest first: when
+/// and why each was made, what it changed, and a button that puts the point
+/// back as it read before.
+fn history_view(
+    key: &PrKey,
+    r: &ReviewPoint,
+    note_ix: usize,
+    p: &Palette,
+    mono: &SharedString,
+    cx: &Context<NotePane>,
+) -> AnyElement {
+    let entries = r.revisions.iter().enumerate().rev().map(|(rev, revision)| {
+        let after = r.version_after(rev);
+        let before = &revision.before;
+        let source = match revision.question_id {
+            Some(q) => t!("note.history_question", n = q).to_string(),
+            None => t!("note.history_restored").to_string(),
+        };
+        let restore = {
+            let key = key.clone();
+            let id = format!("point-restore-{note_ix}-{rev}");
+            div()
+                .flex_none()
+                .debug_selector({
+                    let id = id.clone();
+                    move || id
+                })
+                .child(
+                    Button::new(SharedString::from(id))
+                        .ghost()
+                        .xsmall()
+                        .label(t!("note.history_restore").to_string())
+                        .tooltip(t!("note.history_restore_tip").to_string())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.state
+                                .update(cx, |s, cx| s.restore_point(&key, note_ix, rev, cx));
+                        })),
+                )
+        };
+        let mut changes = v_flex().gap_0p5();
+        if before.severity != after.severity || before.withdrawn != after.withdrawn {
+            let word = |v: &periscope_core::point_edits::Version| {
+                let tag = kit::severity_tag(p, v.severity).font_family(mono.clone());
+                h_flex().gap_1().child(tag).when(v.withdrawn, |el| {
+                    el.child(kit::badge(
+                        p,
+                        kit::Tone::Neutral,
+                        t!("note.withdrawn").to_string(),
+                    ))
+                })
+            };
+            changes = changes.child(
+                h_flex()
+                    .gap_1()
+                    .child(word(before))
+                    .child(div().text_color(c(p.muted)).child("→"))
+                    .child(word(&after)),
+            );
+        }
+        if before.title != after.title {
+            changes = changes.child(
+                kit::meta_row(p)
+                    .child(t!("note.history_title_was").to_string())
+                    .child(div().line_through().child(before.title.clone())),
+            );
+        }
+        if before.detail != after.detail {
+            changes = changes
+                .child(kit::hint(p, t!("note.history_detail_was").to_string()))
+                .child(
+                    div()
+                        .pl_2()
+                        .border_l_2()
+                        .border_color(c(p.line))
+                        .text_color(c(p.muted))
+                        .child(md(format!("point-history-{note_ix}-{rev}"), &before.detail)),
+                );
+        }
+        v_flex()
+            .gap_1()
+            .py_2()
+            .border_t_1()
+            .border_color(c(p.line))
+            .child(
+                h_flex()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        kit::meta_row(p)
+                            .text_size(text::XS)
+                            .child(crate::ui::pr_list::github_time(&revision.at))
+                            .child("·")
+                            .child(source),
+                    )
+                    .child(restore),
+            )
+            .when(!revision.reason.is_empty(), |el| {
+                el.child(div().text_size(text::SM).child(revision.reason.clone()))
+            })
+            .child(changes)
+    });
+    v_flex()
+        .debug_selector(move || format!("point-history-{note_ix}"))
+        .mt_2()
+        .text_size(text::SM)
+        .border_b_1()
+        .border_color(c(p.line))
+        .children(entries)
+        .into_any_element()
 }
 
 fn md(id: impl Into<SharedString>, text: &str) -> AnyElement {
