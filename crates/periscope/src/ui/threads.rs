@@ -185,6 +185,8 @@ pub struct Folding<'a> {
     /// The PR the text is in: issue references (`#12`) link into its
     /// repository.
     pub key: &'a PrKey,
+    /// What commit hashes in the comments link to.
+    pub commits: super::CommitLinks,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -277,6 +279,8 @@ pub fn body_view(
     md: &dyn Fn(String, String) -> gpui_component::text::TextView,
     p: &Palette,
 ) -> AnyElement {
+    let linked_body = folding.commits.apply(body);
+    let body = linked_body.as_str();
     let md = &|id: String, text: String| md(id, linked(&text, folding.key));
     let parts = mermaid::fenced(body, "suggestion");
     if !parts.iter().any(|part| matches!(part, Part::Fenced(_))) {
@@ -514,6 +518,7 @@ impl Render for ThreadsView {
             on_toggle: &on_toggle,
             code: crate::theme::code_font(cx),
             key: &key,
+            commits: super::CommitLinks::of(state, &key),
         };
         let error = state.thread_errors.get(&key).cloned();
         let body = state.threads.get(&key).cloned();

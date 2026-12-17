@@ -5,6 +5,7 @@ pub mod agent_comments;
 pub mod bin_path;
 pub mod checks;
 pub mod code_links;
+pub mod commit_links;
 pub mod details;
 pub mod diff;
 pub mod emoji;
