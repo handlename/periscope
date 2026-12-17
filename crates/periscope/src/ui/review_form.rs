@@ -156,7 +156,7 @@ impl Render for ReviewForm {
         let folding = threads::Folding {
             toggled: &self.details,
             on_toggle: &on_toggle,
-            mono: cx.theme().mono_font_family.clone(),
+            code: crate::theme::code_font(cx),
         };
         let draft_rows: Vec<_> = state
             .drafts

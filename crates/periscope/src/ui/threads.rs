@@ -8,7 +8,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement;
-use gpui_component::{ActiveTheme, Icon, Selectable, Sizable, h_flex, v_flex};
+use gpui_component::{Icon, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::diff::{DiffLine, LineKind};
 use periscope_core::line_breaks;
 use periscope_core::mermaid::{self, Part};
@@ -181,7 +181,7 @@ pub struct Folding<'a> {
     pub toggled: &'a details::Toggled,
     pub on_toggle: &'a details::OnToggle,
     /// The font suggested changes are shown in.
-    pub mono: SharedString,
+    pub code: crate::theme::CodeFont,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -293,7 +293,7 @@ pub fn body_view(
                         format!("suggestion-{id}"),
                         &suggestion::change(original, suggested),
                         p,
-                        folding.mono.clone(),
+                        &folding.code,
                     ))
                     .into_any_element(),
             }
@@ -488,7 +488,7 @@ impl Render for ThreadsView {
         let folding = Folding {
             toggled: &toggled,
             on_toggle: &on_toggle,
-            mono: cx.theme().mono_font_family.clone(),
+            code: crate::theme::code_font(cx),
         };
         let scroll = super::find::scroll_handle(super::find::Pane::Pr);
         let root = v_flex()
@@ -599,7 +599,7 @@ impl Render for ThreadsView {
                     format!("thread-code-{root_id}"),
                     &code,
                     p,
-                    cx.theme().mono_font_family.clone(),
+                    &crate::theme::code_font(cx),
                 ));
             }
             if is_resolved {
@@ -742,7 +742,12 @@ fn verdict_badge(verdict: ReviewVerdict, p: &Palette) -> gpui::Div {
 
 /// Where a thread sits: `path:line`, or `path:start-end` for a range.
 /// The lines a review comment is on, with the lines before them, as a diff.
-fn code_view(selector: String, lines: &[DiffLine], p: &Palette, mono: SharedString) -> AnyElement {
+fn code_view(
+    selector: String,
+    lines: &[DiffLine],
+    p: &Palette,
+    font: &crate::theme::CodeFont,
+) -> AnyElement {
     let number = |n: Option<u32>| {
         div()
             .w(px(36.))
@@ -758,8 +763,8 @@ fn code_view(selector: String, lines: &[DiffLine], p: &Palette, mono: SharedStri
         .border_color(c(p.line))
         .rounded(radius::MD)
         .overflow_hidden()
-        .font_family(mono)
-        .text_size(text::SM)
+        .font_family(font.family.clone())
+        .text_size(font.size)
         .children(lines.iter().map(|l| {
             let (sign, bg) = match l.kind {
                 LineKind::Added => ("+", Some(c(p.ok).opacity(alpha::TINT))),

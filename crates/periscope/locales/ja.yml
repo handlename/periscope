@@ -196,6 +196,13 @@ settings:
   appearance_light: "ライト"
   appearance_dark: "ダーク"
   appearance_hint: "システムは macOS の外観設定に従い、切り替えにも追従します。"
+  ui_font: UI フォント
+  ui_font_hint: "ラベルや本文のフォントとサイズ。ほかの文字サイズもこのサイズに合わせて変わります。既定は Inter (なければシステムフォント)。"
+  code_font: コードフォント
+  code_font_hint: "コード・パス・SHA の等幅フォント。サイズは差分とコード抜粋に適用されます。既定は JetBrains Mono (なければ Menlo)。"
+  font_default: 既定
+  font_search: フォントを検索
+  bad_font_size: "フォントサイズは %{min}〜%{max} の数値で入力してください。"
   knowledge: 知識プロファイル
   knowledge_enabled: 質問から自分の知識範囲を学習する
   knowledge_hint: "回答済みの質問が 3 件たまるごとに Claude がこのプロファイルを更新し、一次レビューと質問への回答があなたの知識に合わせて説明します。自由に編集できます (settings.json と同じ場所の knowledge.md に保存)。自動レビューの一時停止中は更新しません。"

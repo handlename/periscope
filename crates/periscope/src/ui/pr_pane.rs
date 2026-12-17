@@ -1200,7 +1200,7 @@ impl PrPane {
                         &threads::Folding {
                             toggled: &details,
                             on_toggle: &on_toggle,
-                            mono: cx.theme().mono_font_family.clone(),
+                            code: crate::theme::code_font(cx),
                         },
                         reply,
                         p,
@@ -1229,7 +1229,7 @@ impl PrPane {
                         &threads::Folding {
                             toggled: &details,
                             on_toggle: &on_toggle,
-                            mono: cx.theme().mono_font_family.clone(),
+                            code: crate::theme::code_font(cx),
                         },
                         p,
                         cx,
@@ -1419,7 +1419,7 @@ fn comment_preview(
             &threads::Folding {
                 toggled,
                 on_toggle,
-                mono: cx.theme().mono_font_family.clone(),
+                code: crate::theme::code_font(cx),
             },
             &|id, text| {
                 gpui_component::text::TextView::markdown(SharedString::from(id), text)

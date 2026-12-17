@@ -4,11 +4,13 @@
 
 use std::sync::Arc;
 
-use gpui::{App, Global, Hsla, Pixels, Rgba, SharedString, Window, WindowAppearance, px, rgb};
+use gpui::{
+    App, Global, Hsla, Pixels, Rems, Rgba, SharedString, Window, WindowAppearance, px, rems, rgb,
+};
 use gpui_component::highlighter::{HighlightTheme, SyntaxColors};
 use gpui_component::{ActiveTheme, Theme, ThemeMode};
 use periscope_core::note::Severity;
-use periscope_core::settings::Appearance;
+use periscope_core::settings::{Appearance, Settings};
 
 pub struct Palette {
     pub bg: u32,
@@ -66,22 +68,26 @@ pub const DARK: Palette = Palette {
 };
 
 /// The type scale (UI_DESIGN.md section 2). Pick the step by role, never by
-/// eye: no other font size appears in UI code.
+/// eye: no other font size appears in UI code. The steps are relative to the
+/// UI font size from Settings (the window's rem, the size of `BASE`), so the
+/// whole scale follows it; the sizes noted are at the default 14pt.
 pub mod text {
     use super::*;
+    /// Body text: the UI font size itself.
+    const BASE_PX: f32 = 14.;
     /// Badges, list keys (`owner/repo#n`), group headings, captions, diagram
-    /// sublabels and edge labels.
-    pub const XS: Pixels = px(11.);
-    /// Metadata, buttons, section headings, code and diffs, locations.
-    pub const SM: Pixels = px(12.);
-    /// PR titles in the list, diagram node labels, dialog headings.
-    pub const MD: Pixels = px(13.);
-    /// Body text.
-    pub const BASE: Pixels = px(14.);
-    /// The PR title in the right pane's sticky header.
-    pub const LG: Pixels = px(15.);
-    /// The PR title at the top of the note and page titles.
-    pub const TITLE: Pixels = px(19.);
+    /// sublabels and edge labels. 11pt.
+    pub const XS: Rems = rems(11. / BASE_PX);
+    /// Metadata, buttons, section headings, locations. 12pt.
+    pub const SM: Rems = rems(12. / BASE_PX);
+    /// PR titles in the list, diagram node labels, dialog headings. 13pt.
+    pub const MD: Rems = rems(13. / BASE_PX);
+    /// Body text. 14pt.
+    pub const BASE: Rems = rems(1.);
+    /// The PR title in the right pane's sticky header. 15pt.
+    pub const LG: Rems = rems(15. / BASE_PX);
+    /// The PR title at the top of the note and page titles. 19pt.
+    pub const TITLE: Rems = rems(19. / BASE_PX);
 }
 
 /// Corner radii (UI_DESIGN.md section 8).
@@ -121,18 +127,97 @@ struct Chosen(Appearance);
 
 impl Global for Chosen {}
 
-/// Records the appearance from Settings for the next [`apply`], without
-/// recoloring anything yet. Called once at startup.
-pub fn choose(appearance: Appearance, cx: &mut App) {
-    cx.set_global(Chosen(appearance));
+/// Records the appearance and fonts from Settings for the next [`apply`],
+/// without recoloring anything yet. Called once at startup.
+pub fn choose(settings: &Settings, cx: &mut App) {
+    cx.set_global(Chosen(settings.appearance));
+    choose_fonts(settings, cx);
 }
 
 /// Switches to `appearance` (from Settings) and recolors the UI.
 pub fn set_appearance(appearance: Appearance, cx: &mut App) {
-    choose(appearance, cx);
+    cx.set_global(Chosen(appearance));
     let system = cx.window_appearance();
     apply_mode(mode_for(appearance, system), cx);
     cx.refresh_windows();
+}
+
+/// Switches to the fonts in `settings` and lays the UI out again.
+pub fn set_fonts(settings: &Settings, cx: &mut App) {
+    choose_fonts(settings, cx);
+    let mode = cx.theme().mode;
+    apply_mode(mode, cx);
+    cx.refresh_windows();
+}
+
+/// The fonts chosen in Settings; a family is `None` for the default.
+#[derive(Clone)]
+struct Fonts {
+    ui_family: Option<String>,
+    ui_size: Pixels,
+    code_family: Option<String>,
+    code_size: Pixels,
+}
+
+impl Global for Fonts {}
+
+impl Fonts {
+    fn of(settings: &Settings) -> Self {
+        Self {
+            ui_family: settings.ui_font_family.clone(),
+            ui_size: px(settings.ui_font_size.into()),
+            code_family: settings.code_font_family.clone(),
+            code_size: px(settings.code_font_size.into()),
+        }
+    }
+}
+
+fn choose_fonts(settings: &Settings, cx: &mut App) {
+    cx.set_global(Fonts::of(settings));
+}
+
+fn fonts(cx: &App) -> Fonts {
+    cx.try_global::<Fonts>()
+        .cloned()
+        .unwrap_or_else(|| Fonts::of(&Settings::default()))
+}
+
+/// The monospace family resolved at the last theme change, for kit
+/// components that are built without a context (headings).
+static MONO_FAMILY: std::sync::RwLock<Option<SharedString>> = std::sync::RwLock::new(None);
+
+/// The monospace family in use, once a theme has been applied.
+pub fn mono_family() -> Option<SharedString> {
+    MONO_FAMILY.read().ok().and_then(|f| f.clone())
+}
+
+/// The font of code in diffs, code excerpts and review threads: the code
+/// font from Settings, whose size does not follow the UI font size.
+#[derive(Clone)]
+pub struct CodeFont {
+    pub family: SharedString,
+    pub size: Pixels,
+}
+
+pub fn code_font(cx: &App) -> CodeFont {
+    CodeFont {
+        family: cx.theme().mono_font_family.clone(),
+        size: fonts(cx).code_size,
+    }
+}
+
+/// The families of the installed fonts, sorted, for the font menus in
+/// Settings. Names starting with `.` are macOS's private system fonts.
+pub fn installed_families(cx: &App) -> Vec<SharedString> {
+    let mut names: Vec<String> = cx
+        .text_system()
+        .all_font_names()
+        .into_iter()
+        .filter(|n| !n.starts_with('.'))
+        .collect();
+    names.sort_by_key(|n| n.to_lowercase());
+    names.dedup();
+    names.into_iter().map(SharedString::from).collect()
 }
 
 fn mode_for(appearance: Appearance, system: WindowAppearance) -> ThemeMode {
@@ -168,16 +253,6 @@ pub fn severity_colors(p: &Palette, s: Severity) -> (Hsla, Hsla) {
 const SANS: &[&str] = &["Inter", ".SystemUIFont"];
 const MONO: &[&str] = &["JetBrains Mono", "Menlo"];
 
-/// The monospace family picked at the first theme change, for kit components
-/// that are built without a context (headings). Installed fonts do not change
-/// while the app runs.
-static MONO_FAMILY: std::sync::OnceLock<SharedString> = std::sync::OnceLock::new();
-
-/// The monospace family in use, once a theme has been applied.
-pub fn mono_family() -> Option<SharedString> {
-    MONO_FAMILY.get().cloned()
-}
-
 /// Takes the appearance chosen in Settings (macOS's own for System) and maps
 /// the tokens onto the gpui-component theme. Called at startup and whenever
 /// the window appearance changes.
@@ -189,16 +264,24 @@ pub fn apply(window: &mut Window, cx: &mut App) {
 fn apply_mode(mode: ThemeMode, cx: &mut App) {
     Theme::change(mode, None, cx);
     let installed = cx.text_system().all_font_names();
-    let pick = |choices: &[&str]| -> SharedString {
-        choices
-            .iter()
+    // The family from Settings when it is installed, else the first of the
+    // defaults that is.
+    let pick = |chosen: Option<&str>, defaults: &[&str]| -> SharedString {
+        chosen
+            .into_iter()
+            .chain(defaults.iter().copied())
             .find(|f| f.starts_with('.') || installed.iter().any(|i| i == *f))
-            .copied()
-            .unwrap_or(choices[choices.len() - 1])
+            .unwrap_or(defaults[defaults.len() - 1])
+            .to_string()
             .into()
     };
-    let (sans, mono) = (pick(SANS), pick(MONO));
-    let _ = MONO_FAMILY.set(mono.clone());
+    let fonts = fonts(cx);
+    let sans = pick(fonts.ui_family.as_deref(), SANS);
+    let mono = pick(fonts.code_family.as_deref(), MONO);
+    if let Ok(mut f) = MONO_FAMILY.write() {
+        *f = Some(mono.clone());
+    }
+    let (ui_size, code_size) = (fonts.ui_size, fonts.code_size);
     Theme::update(cx, |theme| {
         let p = if theme.is_dark() { &DARK } else { &LIGHT };
         let t = &mut theme.colors;
@@ -233,8 +316,11 @@ fn apply_mode(mode: ThemeMode, cx: &mut App) {
         t.selection = c(p.accent).opacity(alpha::SELECTED);
         theme.font_family = sans.clone();
         theme.mono_font_family = mono.clone();
-        theme.font_size = text::BASE;
-        theme.mono_font_size = text::SM;
+        // gpui-component makes the window's rem the theme's font size, so
+        // the type scale and the spacing follow the UI font size.
+        theme.font_size = ui_size;
+        // gpui-component's diff draws its code at `mono_font_size` / 16 rem.
+        theme.mono_font_size = px(f32::from(code_size) * 16. / f32::from(ui_size));
         theme.highlight_theme = highlight_theme(theme.is_dark(), p);
     });
 }

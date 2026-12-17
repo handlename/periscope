@@ -45,7 +45,7 @@ fn main() {
             #[cfg(target_os = "macos")]
             periscope::dock_icon::set();
             rust_i18n::set_locale(settings.locale.code());
-            theme::choose(settings.appearance, cx);
+            theme::choose(&settings, cx);
             let keymap_errors = match &keymap {
                 Ok(text) => ui::root::bind_keys(text.as_deref(), cx),
                 Err(e) => {
@@ -71,7 +71,7 @@ fn main() {
                     let locale = std::env::var("PERISCOPE_PREVIEW_LOCALE").ok();
                     let state = periscope::preview::state(mode == "dark", locale.as_deref());
                     rust_i18n::set_locale(state.settings.locale.code());
-                    theme::choose(state.settings.appearance, cx);
+                    theme::choose(&state.settings, cx);
                     return state;
                 }
                 let _ = &preview;

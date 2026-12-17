@@ -2,19 +2,23 @@ use std::path::{Path, PathBuf};
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
+    AnyElement, App, AppContext, Context, Entity, FocusHandle, Focusable, FontWeight,
     InteractiveElement, IntoElement, ParentElement, PathPromptOptions, Render, SharedString,
     StatefulInteractiveElement, Styled, Subscription, WeakEntity, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_component::input::{
+    Input, InputEvent, InputState, NumberInput, NumberInputEvent, StepAction, Textarea,
+    TextareaState,
+};
 use gpui_component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_component::scroll::ScrollableElement;
+use gpui_component::select::{SearchableVec, Select, SelectEvent, SelectState};
 use gpui_component::switch::Switch;
-use gpui_component::{ActiveTheme, IconName, Selectable, Sizable, h_flex, v_flex};
+use gpui_component::{ActiveTheme, IconName, IndexPath, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::settings::{
-    Appearance, Locale, MODEL_CHOICES, RepoSetting, Settings, github_repo_from_git_config,
-    parse_model, parse_patterns, parse_usage_limit,
+    Appearance, CODE_FONT_SIZES, Locale, MODEL_CHOICES, RepoSetting, Settings, UI_FONT_SIZES,
+    github_repo_from_git_config, parse_font_size, parse_model, parse_patterns, parse_usage_limit,
 };
 use rust_i18n::t;
 
@@ -44,6 +48,8 @@ pub struct SettingsView {
     editor: Entity<InputState>,
     review_model: Entity<InputState>,
     ask_model: Entity<InputState>,
+    ui_font: Font,
+    code_font: Font,
     repos: Vec<RepoRow>,
     next_row: u64,
     locale: Locale,
@@ -65,6 +71,105 @@ pub struct SettingsView {
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
+
+type FontMenu = SelectState<SearchableVec<SharedString>>;
+
+/// A font setting: a menu of the installed families (the first entry is the
+/// default font) and a size field with − and + steppers.
+struct Font {
+    family: Option<String>,
+    menu: Entity<FontMenu>,
+    size: Entity<InputState>,
+    sizes: std::ops::RangeInclusive<u8>,
+}
+
+impl Font {
+    fn new(
+        family: Option<String>,
+        size: u8,
+        sizes: std::ops::RangeInclusive<u8>,
+        window: &mut Window,
+        cx: &mut Context<SettingsView>,
+    ) -> Self {
+        let mut families = crate::theme::installed_families(cx);
+        // A family from settings.json that is not installed stays listed, so
+        // the menu shows what is set.
+        if let Some(f) = &family
+            && !families.iter().any(|i| i == f)
+        {
+            families.push(f.clone().into());
+        }
+        families.insert(0, t!("settings.font_default").into());
+        let selected = match &family {
+            Some(f) => families.iter().position(|i| i == f),
+            None => Some(0),
+        };
+        let menu = cx.new(|cx| {
+            SelectState::new(
+                SearchableVec::new(families),
+                selected.map(IndexPath::new),
+                window,
+                cx,
+            )
+            .searchable(true)
+        });
+        let size = cx.new(|cx| InputState::new(window, cx).default_value(size.to_string()));
+        Self {
+            family,
+            menu,
+            size,
+            sizes,
+        }
+    }
+
+    /// The family picked in a menu: `None` for its first entry, the default.
+    fn picked(&mut self, value: Option<&SharedString>) {
+        self.family = value
+            .filter(|v| v.as_ref() != t!("settings.font_default").as_ref())
+            .map(|v| v.to_string());
+    }
+
+    /// Steps the size by one point within its range.
+    fn step(&self, action: StepAction, window: &mut Window, cx: &mut App) {
+        let Some(size) = parse_font_size(&self.size.read(cx).value(), self.sizes.clone()) else {
+            return;
+        };
+        let size = match action {
+            StepAction::Increment => size.saturating_add(1).min(*self.sizes.end()),
+            StepAction::Decrement => size.saturating_sub(1).max(*self.sizes.start()),
+        };
+        self.size
+            .update(cx, |i, cx| i.set_value(size.to_string(), window, cx));
+    }
+
+    /// The control: the family menu beside the size field.
+    fn control(&self, id: &'static str) -> impl IntoElement {
+        h_flex()
+            .gap_2()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .debug_selector(move || format!("{id}-family"))
+                    .child(
+                        Select::new(&self.menu)
+                            .id(SharedString::from(format!("{id}-family")))
+                            .small()
+                            .search_placeholder(t!("settings.font_search").to_string()),
+                    ),
+            )
+            .child(
+                div()
+                    .w(px(FONT_SIZE_WIDTH))
+                    .flex_none()
+                    .debug_selector(move || format!("{id}-size"))
+                    .child(NumberInput::new(&self.size).small()),
+            )
+    }
+}
+
+/// The width of a font size field with its steppers.
+const FONT_SIZE_WIDTH: f32 = 96.;
 
 /// The poll interval as typed, rounded up to the minimum. `None` when it is not a number.
 pub fn parse_interval(text: &str) -> Option<u64> {
@@ -132,6 +237,20 @@ impl SettingsView {
         };
         let review_model = model(&settings.review_model, window, cx);
         let ask_model = model(&settings.ask_model, window, cx);
+        let ui_font = Font::new(
+            settings.ui_font_family.clone(),
+            settings.ui_font_size,
+            UI_FONT_SIZES,
+            window,
+            cx,
+        );
+        let code_font = Font::new(
+            settings.code_font_family.clone(),
+            settings.code_font_size,
+            CODE_FONT_SIZES,
+            window,
+            cx,
+        );
         let knowledge_loaded = state.read(cx).knowledge().unwrap_or_default();
         let knowledge = cx.new(|cx| {
             TextareaState::new(window, cx)
@@ -169,6 +288,8 @@ impl SettingsView {
             &editor,
             &review_model,
             &ask_model,
+            &ui_font.size,
+            &code_font.size,
         ] {
             subscriptions.push(
                 cx.subscribe_in(input, window, |this, _, event, window, cx| {
@@ -177,6 +298,34 @@ impl SettingsView {
                     }
                 }),
             );
+        }
+        for (menu, code) in [(&ui_font.menu, false), (&code_font.menu, true)] {
+            subscriptions.push(cx.subscribe_in(
+                menu,
+                window,
+                move |this, _, event: &SelectEvent<SearchableVec<SharedString>>, window, cx| {
+                    let SelectEvent::Confirm(value) = event;
+                    let font = if code {
+                        &mut this.code_font
+                    } else {
+                        &mut this.ui_font
+                    };
+                    font.picked(value.as_ref());
+                    this.save(window, cx);
+                },
+            ));
+        }
+        for (size, code) in [(&ui_font.size, false), (&code_font.size, true)] {
+            subscriptions.push(cx.subscribe_in(
+                size,
+                window,
+                move |this, _, event: &NumberInputEvent, window, cx| {
+                    let NumberInputEvent::Step(action) = event;
+                    let font = if code { &this.code_font } else { &this.ui_font };
+                    font.step(*action, window, cx);
+                    this.save(window, cx);
+                },
+            ));
         }
         for area in [&prompt, &collapsed_files, &knowledge] {
             subscriptions.push(cx.subscribe_in(area, window, |this, _, event, window, cx| {
@@ -198,6 +347,8 @@ impl SettingsView {
             editor,
             review_model,
             ask_model,
+            ui_font,
+            code_font,
             repos: Vec::new(),
             next_row: 0,
             locale: settings.locale,
@@ -307,6 +458,39 @@ impl SettingsView {
         };
         settings.review_model = review_model;
         settings.ask_model = ask_model;
+        for (font, family, size) in [
+            (
+                &self.ui_font,
+                &mut settings.ui_font_family,
+                &mut settings.ui_font_size,
+            ),
+            (
+                &self.code_font,
+                &mut settings.code_font_family,
+                &mut settings.code_font_size,
+            ),
+        ] {
+            let typed = font.size.read(cx).value();
+            let Some(points) = parse_font_size(&typed, font.sizes.clone()) else {
+                self.message = Some((
+                    false,
+                    t!(
+                        "settings.bad_font_size",
+                        min = font.sizes.start(),
+                        max = font.sizes.end()
+                    )
+                    .to_string(),
+                ));
+                cx.notify();
+                return;
+            };
+            if points.to_string() != typed.as_ref() {
+                font.size
+                    .update(cx, |i, cx| i.set_value(points.to_string(), window, cx));
+            }
+            *family = font.family.clone();
+            *size = points;
+        }
         settings.repos = self
             .repos
             .iter()
@@ -776,6 +960,18 @@ impl Render for SettingsView {
                 t!("settings.appearance"),
                 Some(t!("settings.appearance_hint").to_string()),
                 appearance,
+            ),
+            entry(
+                General,
+                t!("settings.ui_font"),
+                Some(t!("settings.ui_font_hint").to_string()),
+                self.ui_font.control("ui-font"),
+            ),
+            entry(
+                General,
+                t!("settings.code_font"),
+                Some(t!("settings.code_font_hint").to_string()),
+                self.code_font.control("code-font"),
             ),
             entry(
                 General,
