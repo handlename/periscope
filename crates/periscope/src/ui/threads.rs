@@ -10,11 +10,11 @@ use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{Icon, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::diff::{DiffLine, LineKind};
-use periscope_core::line_breaks;
 use periscope_core::mermaid::{self, Part};
 use periscope_core::pr::PrKey;
 use periscope_core::suggestion;
 use periscope_core::thread::CommentThread;
+use periscope_core::{issue_refs, line_breaks};
 use rust_i18n::t;
 
 use crate::app_state::{AppState, ReplyTarget, ThreadsBody};
@@ -182,6 +182,9 @@ pub struct Folding<'a> {
     pub on_toggle: &'a details::OnToggle,
     /// The font suggested changes are shown in.
     pub code: crate::theme::CodeFont,
+    /// The PR the text is in: issue references (`#12`) link into its
+    /// repository.
+    pub key: &'a PrKey,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -257,6 +260,12 @@ fn said_view(
         .child(reactions)
 }
 
+/// `text` of the PR `key` as GitHub draws it: issue references made links
+/// and single newlines made line breaks.
+pub fn linked(text: &str, key: &PrKey) -> String {
+    line_breaks::hard_breaks(&issue_refs::link_refs(text, &key.owner, &key.repo))
+}
+
 /// `body` rendered, each ` ```suggestion ` block in it shown as the change
 /// it makes to the `original` lines, as GitHub shows a suggested change, and
 /// each single newline as a line break, as GitHub does in comments.
@@ -268,7 +277,7 @@ pub fn body_view(
     md: &dyn Fn(String, String) -> gpui_component::text::TextView,
     p: &Palette,
 ) -> AnyElement {
-    let md = &|id: String, text: String| md(id, line_breaks::hard_breaks(&text));
+    let md = &|id: String, text: String| md(id, linked(&text, folding.key));
     let parts = mermaid::fenced(body, "suggestion");
     if !parts.iter().any(|part| matches!(part, Part::Fenced(_))) {
         return details::render(id, body, folding.toggled, folding.on_toggle, md, p);
@@ -485,11 +494,6 @@ impl Render for ThreadsView {
             .ok();
         });
         let toggled = self.details.clone();
-        let folding = Folding {
-            toggled: &toggled,
-            on_toggle: &on_toggle,
-            code: crate::theme::code_font(cx),
-        };
         let scroll = super::find::scroll_handle(super::find::Pane::Pr);
         let root = v_flex()
             .id("threads")
@@ -504,6 +508,12 @@ impl Render for ThreadsView {
         let state = self.state.read(cx);
         let Some(key) = state.selected.clone() else {
             return root;
+        };
+        let folding = Folding {
+            toggled: &toggled,
+            on_toggle: &on_toggle,
+            code: crate::theme::code_font(cx),
+            key: &key,
         };
         let error = state.thread_errors.get(&key).cloned();
         let body = state.threads.get(&key).cloned();
