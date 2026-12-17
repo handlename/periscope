@@ -116,21 +116,27 @@ fn number_at(text: &str, at: usize) -> Option<(u64, usize)> {
     Some((s.parse().ok()?, digits))
 }
 
+/// Where the run of characters matching `keep` at the end of `text`
+/// starts. The character before it may be wider than one byte (`修正/#1`),
+/// so the run starts after that character, not one byte after its start.
+fn start_of_run(text: &str, keep: impl Fn(char) -> bool) -> usize {
+    text.char_indices()
+        .rev()
+        .find(|&(_, c)| !keep(c))
+        .map_or(0, |(i, c)| i + c.len_utf8())
+}
+
 /// The `owner/repo` ending right before byte `hash` of `text`, and where
 /// it starts.
 fn repo_before(text: &str, hash: usize) -> Option<(usize, String, String)> {
     let head = &text[..hash];
-    let repo_start = head
-        .rfind(|c: char| !(c.is_ascii_alphanumeric() || "._-".contains(c)))
-        .map_or(0, |i| i + 1);
+    let repo_start = start_of_run(head, |c| c.is_ascii_alphanumeric() || "._-".contains(c));
     let name = &head[repo_start..];
     if name.is_empty() || !head[..repo_start].ends_with('/') {
         return None;
     }
     let slash = repo_start - 1;
-    let owner_start = head[..slash]
-        .rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
-        .map_or(0, |i| i + 1);
+    let owner_start = start_of_run(&head[..slash], |c| c.is_ascii_alphanumeric() || c == '-');
     let owner = &head[owner_start..slash];
     if owner.is_empty() || owner.len() > 39 || owner.starts_with('-') {
         return None;
@@ -236,6 +242,28 @@ mod tests {
         assert_eq!(
             link("修正: #12 を参照"),
             "修正: [#12](https://github.com/acme/app/issues/12) を参照"
+        );
+    }
+
+    #[test]
+    fn multibyte_text_right_before_a_reference_does_not_panic() {
+        assert_eq!(link("修正#12"), "修正#12");
+        assert_eq!(link("修正/#12"), "修正/#12");
+        assert_eq!(link("修正a/#12"), "修正a/#12");
+        assert_eq!(link("修正/app#12"), "修正/app#12");
+        assert_eq!(
+            link("修正 acme/app#12"),
+            "修正 [acme/app#12](https://github.com/acme/app/issues/12)"
+        );
+        assert_eq!(
+            link("「#12」と「other/lib#3」"),
+            "「[#12](https://github.com/acme/app/issues/12)」と\
+             「[other/lib#3](https://github.com/other/lib/issues/3)」"
+        );
+        assert_eq!(link("修正GH-12"), "修正GH-12");
+        assert_eq!(
+            link("（GH-12）"),
+            "（[GH-12](https://github.com/acme/app/issues/12)）"
         );
     }
 }
