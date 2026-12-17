@@ -1,15 +1,15 @@
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AppContext, Bounds, Context, DismissEvent, DispatchPhase, Entity, FocusHandle, Focusable,
-    InteractiveElement, IntoElement, MouseDownEvent, ParentElement, Pixels, Render, Styled,
-    Subscription, Window, actions, canvas, div, px, relative,
+    AnyElement, AppContext, Bounds, Context, DismissEvent, DispatchPhase, Entity, FocusHandle,
+    Focusable, InteractiveElement, IntoElement, MouseDownEvent, ParentElement, Pixels, Render,
+    StatefulInteractiveElement, Styled, Subscription, Window, actions, canvas, div, px, relative,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::kbd::Kbd;
 use gpui_component::resizable::{ResizableState, h_resizable, resizable_panel};
 use gpui_component::status_bar::StatusBar;
 use gpui_component::{
-    ActiveTheme, Disableable, IconName, Selectable, Sizable, TitleBar, h_flex, v_flex,
+    ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable, TitleBar, h_flex, v_flex,
 };
 use rust_i18n::t;
 
@@ -35,6 +35,11 @@ use periscope_core::usage::Tripped;
 #[derive(Clone, PartialEq, gpui::Action)]
 #[action(namespace = periscope, no_json)]
 pub struct RevealLines(pub periscope_core::note::PointTarget);
+
+/// Opens a commit in the PR pane's Commits tab, from a link in Markdown.
+#[derive(Clone, PartialEq, gpui::Action)]
+#[action(namespace = periscope, no_json)]
+pub struct OpenCommit(pub periscope_core::commit_links::CommitRef);
 
 actions!(
     periscope,
@@ -76,6 +81,7 @@ actions!(
         ShowDescription,
         ShowDiff,
         ShowComments,
+        ShowCommits,
         PrevStep,
         NextStep,
         CloseSettings,
@@ -148,6 +154,7 @@ pub fn set_menus(cx: &mut gpui::App) {
             item("pr.description", Box::new(ShowDescription)),
             item("pr.diff", Box::new(ShowDiff)),
             item("pr.comments", Box::new(ShowComments)),
+            item("pr.commits", Box::new(ShowCommits)),
         ]),
         Menu::new(t!("menu.go").to_string()).items([
             item("menu.prev_pr", Box::new(SelectPrevPr)),
@@ -309,13 +316,14 @@ impl RootView {
         let agents = cx.new(|cx| AgentPane::new(state.clone(), window, cx));
         let note = cx.new(|cx| NotePane::new(state.clone(), window, cx));
         let pr_pane = cx.new(|cx| PrPane::new(state.clone(), window, cx));
-        // PERISCOPE_PREVIEW_TAB=diff|comments opens that tab of the PR pane in
+        // PERISCOPE_PREVIEW_TAB=diff|comments|commits opens that tab of the PR pane in
         // the fixture preview (debug builds only), for screenshots.
         #[cfg(debug_assertions)]
         if std::env::var_os("PERISCOPE_PREVIEW").is_some() {
             let tab = match std::env::var("PERISCOPE_PREVIEW_TAB").as_deref() {
                 Ok("diff") => Some(PrTab::Diff),
                 Ok("comments") => Some(PrTab::Comments),
+                Ok("commits") => Some(PrTab::Commits),
                 _ => None,
             };
             if let Some(tab) = tab {
@@ -824,6 +832,77 @@ impl Focusable for RootView {
     }
 }
 
+impl RootView {
+    /// The toast, centered over the bottom of the panes, just above the
+    /// status bar. The pointer on it keeps it shown.
+    fn toast_view(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let toast = self.state.read(cx).toast.clone()?;
+        let p = palette(cx);
+        let hover = self.state.clone();
+        let dismiss = self.state.clone();
+        let show = toast.pr.clone().map(|key| {
+            div().debug_selector(|| "toast-show".into()).child(
+                Button::new("toast-show")
+                    .ghost()
+                    .xsmall()
+                    .label(t!("toast.show_comments").to_string())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let key = key.clone();
+                        this.state.update(cx, |s, cx| {
+                            if s.selected.as_ref() != Some(&key) {
+                                s.select(key, cx);
+                            }
+                            s.dismiss_toast(cx);
+                        });
+                        this.right_open = true;
+                        this.drawer = None;
+                        this.pr_pane
+                            .update(cx, |p, cx| p.set_tab(PrTab::Comments, cx));
+                        cx.notify();
+                    })),
+            )
+        });
+        Some(
+            h_flex()
+                .absolute()
+                .left_0()
+                .w_full()
+                .bottom(px(STATUS_BAR_HEIGHT))
+                .pb_3()
+                .justify_center()
+                .child(
+                    kit::toast(p)
+                        .id("toast")
+                        .debug_selector(|| "toast".into())
+                        .occlude()
+                        .on_hover(move |hovered, _, cx| {
+                            hover.update(cx, |s, cx| {
+                                if *hovered {
+                                    s.pause_toast();
+                                } else {
+                                    s.resume_toast(cx);
+                                }
+                            });
+                        })
+                        .child(Icon::new(IconName::CircleCheck).small().text_color(c(p.ok)))
+                        .child(toast.text)
+                        .children(show)
+                        .child(
+                            Button::new("toast-dismiss")
+                                .ghost()
+                                .xsmall()
+                                .icon(IconName::Close)
+                                .tooltip(t!("toast.dismiss").to_string())
+                                .on_click(move |_, _, cx| {
+                                    dismiss.update(cx, |s, cx| s.dismiss_toast(cx));
+                                }),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+}
+
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Permalinks met while drawing are fetched once the frame is drawn,
@@ -1316,6 +1395,16 @@ impl Render for RootView {
                 this.pr_pane
                     .update(cx, |p, cx| p.set_tab(PrTab::Comments, cx))
             }))
+            .on_action(cx.listener(|this, _: &ShowCommits, _, cx| {
+                this.pr_pane
+                    .update(cx, |p, cx| p.set_tab(PrTab::Commits, cx))
+            }))
+            .on_action(cx.listener(|this, OpenCommit(commit): &OpenCommit, _, cx| {
+                this.right_open = true;
+                this.pr_pane
+                    .update(cx, |p, cx| p.open_commit(commit.clone(), cx));
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &PrevStep, _, cx| {
                 this.note.update(cx, |n, cx| n.step_by(-1, cx))
             }))
@@ -1368,6 +1457,7 @@ impl Render for RootView {
             .child(title_bar)
             .child(div().flex_1().min_h_0().child(body))
             .child(status_bar)
+            .when_some(self.toast_view(cx), |el, toast| el.child(toast))
             .when_some(self.settings.clone(), |el, settings| {
                 el.child(
                     div()

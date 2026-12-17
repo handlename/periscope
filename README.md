@@ -68,6 +68,7 @@ periscope talks to GitHub with the token only. Fetching a PR into a worktree use
   | Issues | Read and write | Conversation comments: reading, posting quoted replies, reactions |
   | Checks | Read | CI state of the head commit |
   | Commit statuses | Read | CI state of the head commit |
+  | Contents | Read | Opening a commit in the Commits tab or from a commit link; the lines a permalink shows |
   | Metadata | Read | Required by GitHub; selected automatically |
 
   If you only read in periscope and never submit reviews, replies or reactions, Read is enough for Pull requests and Issues.
@@ -150,11 +151,17 @@ The Diff tab's file list is a tree of folders, a folder holding only one folder 
 
 The Diff tab shows each review thread under the line it is on, on the old or new side, with its comments and reactions; a thread whose line is gone from the diff (outdated) shows at the top of its file. A resolved thread starts folded. Click a thread's header to fold or unfold it, and **Reply** under it to answer there as in the Comments tab. In the Comments tab, a thread's location (`src/lib.rs:12`) opens the Diff tab at its lines, marks them and unfolds the thread there; an outdated thread has no link. Hover a comment or review to show two buttons at the end of its header: one opens its permalink on GitHub in the browser, the other copies the permalink.
 
-A draft comment in the Diff tab is shown rendered, as GitHub will show it, and has **Edit**, which opens it again in the comment editor (Cancel leaves it as it was), and **Remove**. The review form lists the drafts rendered the same way, each with **Remove**. Drafts stay in periscope until the review is submitted. Once a review is sent, the review form's text is cleared for the next one and the review threads are reloaded to show its comments. **Submit review** in the PR pane is a toggle: it opens the review form and, pressed again, closes it. Comment, Approve and Request changes (and showing or hiding the form, discarding the comment being written) are also commands in the command palette, with no default keys; a command that submits opens the form first, so its outcome shows there.
+A draft comment in the Diff tab is shown rendered, as GitHub will show it, and has **Edit**, which opens it again in the comment editor (Cancel leaves it as it was), and **Remove**. The review form lists the drafts rendered the same way, each with **Remove**. Drafts stay in periscope until the review is submitted. Once a review is sent, the review form closes, a toast at the bottom of the window says so (with **Show comments**, which opens the PR's Comments tab), and the review threads are reloaded to show its comments. The toast goes away after 10 seconds, or stays while the pointer is on it. **Submit review** in the PR pane is a toggle: it opens the review form and, pressed again, closes it. Comment, Approve and Request changes (and showing or hiding the form, discarding the comment being written) are also commands in the command palette, with no default keys; a command that submits opens the form first, so a failure shows there.
 
 In the Comments tab, the conversation lists the submitted reviews among the comments, in the order they were written, each with its verdict (Approved, Changes requested, Commented, Dismissed) and summary; a review that only carries line comments is left to the review threads. In the Comments tab, a review thread shows the code it is on above its comments: only the lines the comment is on, from the hunk GitHub keeps with it, so an outdated comment shows the code it was written on. A ` ```suggestion ` block in a review comment, a reply to one or a comment preview is shown as GitHub shows a suggested change: the lines the comment is on taken out and the suggestion put in, with their line numbers.
 
+The **Commits** tab lists the PR's commits, oldest first as on GitHub, each with its subject, author, time and short SHA. Click one to open it in the tab: its full message, author, time, SHA (with a button that copies the full SHA), a link to it on GitHub, and its diff. **All commits** (or the Commits tab again) goes back to the list.
+
+A commit hash in a PR description, a comment or a commit message is a link, as on GitHub: a hash of seven digits or more that starts one of the PR's commits (and no other), or any full 40-digit SHA. Hashes in code, in existing links and plain numbers are left alone. A bare GitHub commit URL (`https://github.com/OWNER/REPO/commit/SHA`, or a PR's `/pull/N/commits/SHA`) is shortened to its SHA, or to `OWNER/REPO@SHA` for another repository. Clicking any of these, or any Markdown link to a commit URL, opens the commit in the Commits tab instead of the browser; a commit of another repository opens there too, marked as not one of the PR's.
+
 A GitHub permalink to lines of a file (`https://github.com/OWNER/REPO/blob/REV/PATH#L10` or `#L10-L20`) in a PR description, a comment, a draft comment, its preview or the conversation shows those lines under it, up to 50, with the repository, path and revision, as GitHub does. periscope fetches the file through the GitHub API with your token; a file it cannot fetch leaves the link as it is.
+
+An issue or pull request reference (`#123`, `GH-123` or `OWNER/REPO#123`) in a PR description, a comment, a draft comment or its preview is a link, as on GitHub; clicking it opens the issue or pull request in your browser. A bare number points into the PR's repository. Inline code, code blocks and existing links are left as they are.
 
 Avatars and images in PR descriptions and comments are fetched without your token.
 
@@ -192,7 +199,7 @@ A fenced ` ```svg ` block holding an `<svg>` element is drawn the same way, as a
 | ⌘O | Open the selected PR's worktree in the editor |
 | ⇧⌘R | Refresh the PR list now |
 | ⌥⌘R | Fetch the open PR again: description, files, comments, reactions and stack (also the ↻ button by its number) |
-| ⌃1 / ⌃2 / ⌃3 | Description / Diff / Comments tab |
+| ⌃1 / ⌃2 / ⌃3 / ⌃4 | Description / Diff / Comments / Commits tab |
 | ⌘F | Find in the pane last clicked (note, PR or agent conversations); Enter / ⇧Enter or ⌘G / ⇧⌘G move between matches, Esc closes the find bar |
 | ⌘\\ | Show or hide the PR pane |
 | ⌥⌘\\ | Show or hide the agent conversations pane (in a narrow window, its drawer) |
@@ -203,7 +210,7 @@ A fenced ` ```svg ` block holding an `<svg>` element is drawn the same way, as a
 | ⌃P / ⌃N | In a text field: move the cursor up / down a line (keymap.json can rebind them in the `Input` context) |
 | ⇧⌘P | Switch the draft comment between writing and preview |
 | ⌘Enter / ⇧⌘Enter | In a draft comment: add it to the review / post it now as a single comment |
-| `:` | In a draft comment: offer emoji by GitHub shortcode as you type (`:rocket` → 🚀); ↑ / ↓ choose, Enter or Tab inserts, Esc closes |
+| `:` | In a draft comment or the review summary: offer emoji by GitHub shortcode as you type (`:rocket` → 🚀); ↑ / ↓ choose, Enter or Tab inserts, Esc closes |
 | ⌘Enter | Ask the question you typed |
 | ⌘Enter | In a reply: send it now |
 | ⌘H / ⌥⌘H | Hide periscope / hide the other apps |
@@ -253,7 +260,7 @@ GitHub Actions runs `ci-core` on Linux for pull requests, and the full `ci` on m
 
 ### Previewing the UI
 
-A debug build started with `PERISCOPE_PREVIEW=light` or `PERISCOPE_PREVIEW=dark` shows made-up PRs from `crates/periscope/src/preview.rs` instead of polling GitHub. `PERISCOPE_PREVIEW_LOCALE=en` or `ja` picks the UI language (Japanese by default), and `PERISCOPE_PREVIEW_TAB=diff` or `comments` opens that tab of the PR pane. `PERISCOPE_PREVIEW_WINDOW=2100x1000` sets the window's size in points. `PERISCOPE_PREVIEW_LAYOUT=drawer` opens the PR list's drawer (in a window too narrow for the columns) and `zoom` zooms the PR pane. The screenshots in this README are taken this way.
+A debug build started with `PERISCOPE_PREVIEW=light` or `PERISCOPE_PREVIEW=dark` shows made-up PRs from `crates/periscope/src/preview.rs` instead of polling GitHub. `PERISCOPE_PREVIEW_LOCALE=en` or `ja` picks the UI language (Japanese by default), and `PERISCOPE_PREVIEW_TAB=diff`, `comments` or `commits` opens that tab of the PR pane. `PERISCOPE_PREVIEW_WINDOW=2100x1000` sets the window's size in points. `PERISCOPE_PREVIEW_LAYOUT=drawer` opens the PR list's drawer (in a window too narrow for the columns) and `zoom` zooms the PR pane. The screenshots in this README are taken this way.
 
 ```sh
 PERISCOPE_PREVIEW=dark PERISCOPE_PREVIEW_LOCALE=en PERISCOPE_PREVIEW_TAB=diff cargo run -p periscope

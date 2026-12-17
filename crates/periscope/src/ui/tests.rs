@@ -9,10 +9,11 @@ use gpui::{
 };
 use gpui_component::Root;
 use gpui_component::diff::{DiffLinePosition, DiffLineRange, DiffSide};
+use periscope_core::commit_links::CommitRef;
 use periscope_core::diff::Side;
 use periscope_core::note::{ReviewNote, Severity, parse_note};
 use periscope_core::pr::{PrKey, PrSummary};
-use periscope_core::prompt::{FileChange, PrMeta};
+use periscope_core::prompt::{CommitInfo, FileChange, PrMeta};
 use periscope_core::record::PrRecord;
 use periscope_core::settings::{PrGrouping, Settings};
 
@@ -26,9 +27,13 @@ use crate::store::Store;
 use crate::ui::pr_pane::PrTab;
 use crate::ui::question::{LogOwner, QuestionStatus, question_status};
 use crate::ui::root::{
-    ApproveReview, GroupByCreatedNewest, GroupByCreatedOldest, GroupByRepository, RefreshList,
-    RefreshPr, RequestChanges, RootView, ShowComments, ShowDiff, ToggleChecks, ToggleReviewForm,
+    ApproveReview, GroupByCreatedNewest, GroupByCreatedOldest, GroupByRepository, OpenCommit,
+    RefreshList, RefreshPr, RequestChanges, RootView, ShowComments, ShowCommits, ShowDiff,
+    ToggleChecks, ToggleReviewForm,
 };
+
+const FIRST_COMMIT: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+const SECOND_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 
 const NOTE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -131,6 +136,20 @@ fn state() -> AppState {
                     patch: Some("@@ -1 +1 @@\n-old\n+new".into()),
                 }],
                 generated: std::collections::HashSet::new(),
+                commits: Ok(vec![
+                    CommitInfo {
+                        sha: FIRST_COMMIT.into(),
+                        message: "Add the cache\n\nKeeps the parsed config.".into(),
+                        author: "octocat".into(),
+                        date: "2026-12-01T00:00:00Z".into(),
+                    },
+                    CommitInfo {
+                        sha: SECOND_COMMIT.into(),
+                        message: "Use the cache".into(),
+                        author: "hubot".into(),
+                        date: "2026-12-02T00:00:00Z".into(),
+                    },
+                ]),
             },
         );
     }
@@ -662,6 +681,76 @@ fn draft_shown_in_diff_and_submitted(cx: &mut TestAppContext) {
         );
     });
     assert_eq!(cx.update(|_, cx| body.read(cx).value().to_string()), "");
+    // Sent, the form closes and a toast says so in its place.
+    assert!(cx.update(|_, cx| pane.read(cx).review_form.is_none()));
+    assert!(bounds(cx, "review-form".into()).is_none());
+    assert!(bounds(cx, "toast".into()).is_some());
+    let toast = cx.update(|_, cx| state.read(cx).toast.clone().expect("toast"));
+    assert_eq!(toast.pr, Some(key(1)));
+    assert!(toast.text.contains("acme/app#1"), "{}", toast.text);
+
+    // Its button shows the PR's comments, where the review now is.
+    let show = bounds(cx, "toast-show".into()).expect("show comments");
+    cx.simulate_click(show.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(cx.update(|_, cx| pane.read(cx).tab), PrTab::Comments);
+    assert!(bounds(cx, "toast".into()).is_none());
+}
+
+#[gpui::test]
+fn a_toast_goes_away_by_itself_unless_hovered(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.show_toast("Done".into(), None, cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, "toast".into()).is_some());
+    assert!(
+        bounds(cx, "toast-show".into()).is_none(),
+        "no PR, no button"
+    );
+
+    cx.update(|_, cx| state.update(cx, |s, _| s.pause_toast()));
+    cx.executor()
+        .advance_clock(crate::app_state::TOAST_DURATION * 2);
+    cx.run_until_parked();
+    assert!(bounds(cx, "toast".into()).is_some(), "kept while hovered");
+
+    cx.update(|_, cx| state.update(cx, |s, cx| s.resume_toast(cx)));
+    cx.executor()
+        .advance_clock(crate::app_state::TOAST_DURATION);
+    cx.run_until_parked();
+    assert!(bounds(cx, "toast".into()).is_none());
+}
+
+#[gpui::test]
+fn emoji_are_completed_in_the_review_summary(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    cx.update(|window, cx| pane.update(cx, |p, cx| p.open_review_form(window, cx)));
+    cx.run_until_parked();
+    let form = cx.update(|_, cx| pane.read(cx).review_form.clone().unwrap());
+    let body = cx.update(|_, cx| form.read(cx).body.clone());
+    cx.update(|window, cx| body.update(cx, |b, cx| b.focus(window, cx)));
+    let text = |cx: &mut VisualTestContext| cx.update(|_, cx| body.read(cx).value().to_string());
+
+    cx.simulate_input("Ship it :rocke");
+    cx.run_until_parked();
+    assert!(bounds(cx, "review-emoji-choices".into()).is_some());
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(text(cx), "Ship it 🚀");
+    assert!(bounds(cx, "review-emoji-choices".into()).is_none());
+    assert!(bounds(cx, "review-form".into()).is_some(), "the form stays");
+
+    cx.simulate_input(" :tad");
+    cx.run_until_parked();
+    let tada = bounds(cx, "review-emoji-tada".into()).unwrap();
+    cx.simulate_click(tada.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(text(cx), "Ship it 🚀 🎉");
 }
 
 #[gpui::test]
@@ -708,6 +797,11 @@ fn the_review_button_toggles_the_form_and_commands_submit(cx: &mut TestAppContex
         cx.update(|_, cx| state.read(cx).submits.get(&key(1)).cloned()),
         Some(SubmitState::Sent)
     );
+    assert!(
+        bounds(cx, "review-form".into()).is_none(),
+        "sent, it closes"
+    );
+    assert!(bounds(cx, "toast".into()).is_some());
 }
 
 #[gpui::test]
@@ -4490,4 +4584,92 @@ fn shift_escape_zooms(cx: &mut TestAppContext) {
     assert!(cx.update(|_, cx| root.read(cx).zoomed.is_some()));
     cx.simulate_keystrokes("shift-escape");
     assert!(bounds(cx, "zoomed".into()).is_none());
+}
+
+#[gpui::test]
+fn commits_tab_lists_the_commits_and_opens_one(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let commit = server
+        .mock("GET", format!("/repos/acme/app/commits/{FIRST_COMMIT}").as_str())
+        .with_body(
+            serde_json::json!({
+                "sha": FIRST_COMMIT,
+                "author": { "login": "octocat" },
+                "commit": { "message": "Add the cache\n\nKeeps the parsed config.", "author": { "date": "2026-12-01T00:00:00Z" } },
+                "files": [{ "filename": "src/cache.rs", "status": "added", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+pub struct Cache;" }]
+            })
+            .to_string(),
+        )
+        .expect(1)
+        .create();
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowCommits);
+    cx.run_until_parked();
+    assert!(bounds(cx, "pr-commits".into()).is_some());
+    let second = bounds(cx, format!("commit-{SECOND_COMMIT}")).expect("second commit row");
+    let first = bounds(cx, format!("commit-{FIRST_COMMIT}")).expect("first commit row");
+    assert!(first.top() < second.top(), "oldest first");
+
+    cx.simulate_click(first.center(), Modifiers::default());
+    cx.run_until_parked();
+    commit.assert();
+    assert!(bounds(cx, "pr-commit".into()).is_some());
+    assert!(bounds(cx, "commit-subject".into()).is_some());
+    assert!(bounds(cx, "copy-sha".into()).is_some());
+
+    // Opening it again uses the commit already fetched (`expect(1)`).
+    let back = bounds(cx, "commit-back".into()).expect("back button");
+    cx.simulate_click(back.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(bounds(cx, "pr-commits".into()).is_some());
+    let first = bounds(cx, format!("commit-{FIRST_COMMIT}")).unwrap();
+    cx.simulate_click(first.center(), Modifiers::default());
+    cx.run_until_parked();
+    commit.assert();
+    assert!(bounds(cx, "commit-subject".into()).is_some());
+}
+
+#[gpui::test]
+fn a_commit_link_opens_the_commit_in_the_commits_tab(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let other = server
+        .mock("GET", "/repos/octo/lib/commits/abcdef1")
+        .with_status(404)
+        .with_body(r#"{"message":"Not Found"}"#)
+        .create();
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    cx.dispatch_action(OpenCommit(CommitRef::new("octo", "lib", "abcdef1")));
+    cx.run_until_parked();
+    other.assert();
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    let (tab, open) = cx.update(|_, cx| {
+        let p = pane.read(cx);
+        (p.tab, p.open_commit.clone())
+    });
+    assert_eq!(tab, PrTab::Commits);
+    assert_eq!(open.map(|(_, c)| c.sha), Some("abcdef1".to_string()));
+    // A commit of another repository, which GitHub could not give.
+    assert!(bounds(cx, "pr-commit".into()).is_some());
+    assert!(bounds(cx, "commit-subject".into()).is_none());
+}
+
+#[gpui::test]
+fn commit_hashes_link_to_the_prs_commits(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    let linked = cx.update(|_, cx| {
+        crate::ui::CommitLinks::of(state.read(cx), &key(1))
+            .apply("Fixed in a1b2c3d4 and 0123456789a, not 0123456.")
+    });
+    assert_eq!(
+        linked,
+        format!(
+            "Fixed in [`a1b2c3d`](https://github.com/acme/app/commit/{FIRST_COMMIT}) and [`0123456`](https://github.com/acme/app/commit/{SECOND_COMMIT}), not 0123456."
+        )
+    );
 }

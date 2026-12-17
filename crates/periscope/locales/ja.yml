@@ -156,6 +156,17 @@ pr:
   refresh_failed: "再取得できませんでした: %{reason}"
   refresh: この PR を取得し直す
   comments: コメント
+  commits: コミット
+  commits_load_failed: "コミットを読み込めませんでした: %{reason}"
+  no_commits: コミットはありません。
+  back_to_commits: コミット一覧
+  copy_sha: SHA をコピー
+  sha_copied: コピーしました
+  commit_loading: コミットを読み込み中…
+  commit_load_failed: "コミットを読み込めませんでした: %{reason}"
+  commit_no_files: このコミットで変わるファイルはありません。
+  commit_not_in_pr: この PR のコミットではありません
+  commit_open_github: GitHub で開く
   stack_not_listed: 一覧にない PR
   stack_count: スタック（%{count} 件の PR）
   description: 説明
@@ -280,7 +291,6 @@ review:
   request_changes: 変更を依頼
   sending: 送信中…
   failed: 送信に失敗しました。下書きは残っています
-  sent: レビューを送信しました。
 threads:
   open_link: GitHub で開く
   copy_link: リンクをコピー
@@ -366,6 +376,7 @@ cmd:
   description: "PR ペイン: 説明を表示"
   diff: "PR ペイン: 差分を表示"
   comments: "PR ペイン: コメントを表示"
+  commits: "PR ペイン: コミットを表示"
   toggle_files: "PR ペイン: ファイル一覧の表示を切り替え"
   toggle_checks: "PR ペイン: CI チェックの表示を切り替え"
   toggle_whitespace: "PR ペイン: 差分の空白の変更の表示を切り替え"
@@ -466,3 +477,9 @@ keys:
   copy_name: "コマンド名をコピー"
   copy_id: "コマンド ID をコピー"
   copy_keys: "キーをコピー"
+toast:
+  review_comment: "%{pr} にコメントを送信しました"
+  review_approve: "%{pr} を承認しました"
+  review_request_changes: "%{pr} に変更を依頼しました"
+  show_comments: "コメントを表示"
+  dismiss: "閉じる"

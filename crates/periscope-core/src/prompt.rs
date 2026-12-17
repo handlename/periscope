@@ -16,10 +16,29 @@ pub struct PrMeta {
     pub head_sha: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CommitInfo {
     pub sha: String,
     pub message: String,
+    /// The author's GitHub login, or their git name when the commit's
+    /// email belongs to no GitHub account.
+    pub author: String,
+    /// When the commit was authored, as GitHub gives it (RFC 3339).
+    pub date: String,
+}
+
+impl CommitInfo {
+    /// The message's first line.
+    pub fn subject(&self) -> &str {
+        self.message.lines().next().unwrap_or("")
+    }
+
+    /// The message after its first line, without the blank lines around it.
+    pub fn body(&self) -> &str {
+        self.message
+            .split_once('\n')
+            .map_or("", |(_, rest)| rest.trim())
+    }
 }
 
 /// One entry of `GET /pulls/{n}/files`. GitHub leaves out `patch` for large or binary files.
@@ -262,6 +281,7 @@ mod tests {
         let commits = vec![CommitInfo {
             sha: "abcdef0123".into(),
             message: "Add cache\n\nLonger text".into(),
+            ..Default::default()
         }];
         let p = build_review_prompt(
             "",

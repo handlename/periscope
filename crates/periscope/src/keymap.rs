@@ -109,6 +109,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("periscope.pr.showDescription", "periscope::ShowDescription"),
     ("periscope.pr.showDiff", "periscope::ShowDiff"),
     ("periscope.pr.showComments", "periscope::ShowComments"),
+    ("periscope.pr.showCommits", "periscope::ShowCommits"),
     ("periscope.pane.focusList", "periscope::FocusListPane"),
     ("periscope.pane.focusAgents", "periscope::FocusAgentPane"),
     ("periscope.pane.focusNote", "periscope::FocusNotePane"),
@@ -169,6 +170,7 @@ pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
     (None, "ctrl-1", "periscope.pr.showDescription"),
     (None, "ctrl-2", "periscope.pr.showDiff"),
     (None, "ctrl-3", "periscope.pr.showComments"),
+    (None, "ctrl-4", "periscope.pr.showCommits"),
     (None, "cmd-f", "periscope.pane.find"),
     (None, "shift-cmd-p", "periscope.draft.togglePreview"),
     // Only in the draft editor: elsewhere Cmd-Enter belongs to the input
