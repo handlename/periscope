@@ -14,7 +14,7 @@ use gpui_component::{Sizable, h_flex, v_flex};
 use periscope_core::mermaid::{self, Part};
 use rust_i18n::t;
 
-use crate::theme::{DARK, LIGHT, Palette, c, radius};
+use crate::theme::{DARK, LIGHT, Palette, c};
 
 type Drawn = Result<Arc<Image>, String>;
 
@@ -65,14 +65,17 @@ fn drawn_markdown(id: &str, text: &str, md: &dyn Fn(String, String) -> TextView)
 
 fn drawn(source: &str) -> Result<Arc<Image>, String> {
     let p = palette();
+    // The diagram sits on `bg` with its nodes raised on `surface`, as Zed
+    // draws them on the editor background. Arrows are in `fg` and outlines
+    // and lifelines in `muted`, so they stand out in the dark appearance.
     let theme = [
-        ("--pele-bg", hex(p.surface)),
+        ("--pele-bg", hex(p.bg)),
         ("--pele-fg", hex(p.fg)),
         ("--pele-muted", hex(p.muted)),
-        ("--pele-line", hex(p.muted)),
-        ("--pele-surface", hex(p.bg)),
+        ("--pele-line", hex(p.fg)),
+        ("--pele-surface", hex(p.surface)),
         ("--pele-surface-alt", hex(p.accent_soft)),
-        ("--pele-border", hex(p.line)),
+        ("--pele-border", hex(p.muted)),
         ("--pele-accent", hex(p.accent)),
         ("--pele-font", "Helvetica, Hiragino Sans, sans-serif".into()),
     ];
@@ -143,10 +146,12 @@ fn diagram(id: String, source: &str, md: &dyn Fn(String, String) -> TextView) ->
                 let id = id.clone();
                 move || format!("mermaid-{id}")
             })
-            .p_2()
-            .rounded(radius::MD)
-            .bg(c(palette().surface))
-            .child(img(image).max_w_full())
+            .child(
+                super::kit::block(palette())
+                    .p_2()
+                    .bg(c(palette().bg))
+                    .child(img(image).max_w_full()),
+            )
             .into_any_element()
     };
     v_flex()
