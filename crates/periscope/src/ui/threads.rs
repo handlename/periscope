@@ -3,7 +3,8 @@ use std::collections::{HashMap, HashSet};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    ParentElement, Render, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window,
+    div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
@@ -192,6 +193,7 @@ pub struct Folding<'a> {
 #[allow(clippy::too_many_arguments)]
 fn comment_view(
     id: u64,
+    url: String,
     author: &str,
     created_at: &str,
     body: &str,
@@ -202,6 +204,7 @@ fn comment_view(
 ) -> impl IntoElement {
     said_view(
         format!("comment-{id}"),
+        url,
         None,
         author,
         created_at,
@@ -214,10 +217,13 @@ fn comment_view(
 }
 
 /// What someone said: who, when, an optional `tag` after the time (a
-/// review's verdict), and the body rendered as the element `body_id`.
+/// review's verdict), and the body rendered as the element `body_id`. Its
+/// permalink `url` can be opened or copied from the buttons that show on
+/// hover at the end of the header, as in Zed.
 #[allow(clippy::too_many_arguments)]
 fn said_view(
     body_id: String,
+    url: String,
     tag: Option<AnyElement>,
     author: &str,
     created_at: &str,
@@ -227,7 +233,9 @@ fn said_view(
     folding: &Folding,
     p: &'static Palette,
 ) -> impl IntoElement {
+    let actions = link_actions(&body_id, url);
     v_flex()
+        .group(SAID_GROUP)
         .gap_1()
         .child(
             h_flex()
@@ -245,7 +253,9 @@ fn said_view(
                         .text_color(c(p.muted))
                         .child(crate::ui::pr_list::github_time(created_at)),
                 )
-                .children(tag),
+                .children(tag)
+                .child(div().flex_1())
+                .child(actions),
         )
         .child(body_view(
             &body_id,
@@ -260,6 +270,98 @@ fn said_view(
             p,
         ))
         .child(reactions)
+}
+
+const SAID_GROUP: &str = "said";
+
+/// The buttons that open the permalink `url` of the comment shown as
+/// `body_id` in the browser and copy it. The copy button shows a check for a
+/// moment after copying, as Zed's copy-link buttons do.
+fn link_actions(body_id: &str, url: String) -> AnyElement {
+    let open_id = format!("open-link-{body_id}");
+    let copy_id = format!("copy-link-{body_id}");
+    let open_url = url.clone();
+    h_flex()
+        .id(SharedString::from(format!("link-actions-{body_id}")))
+        .gap_0p5()
+        .opacity(0.)
+        .group_hover(SAID_GROUP, |s| s.opacity(1.))
+        .child(
+            div()
+                .debug_selector({
+                    let id = open_id.clone();
+                    move || id
+                })
+                .child(
+                    Button::new(SharedString::from(open_id))
+                        .ghost()
+                        .xsmall()
+                        .icon(Icon::new(IconName::ExternalLink))
+                        .tooltip(t!("threads.open_link").to_string())
+                        .on_click(move |_, _, cx| {
+                            cx.stop_propagation();
+                            cx.open_url(&open_url);
+                        }),
+                ),
+        )
+        .child(
+            div()
+                .debug_selector({
+                    let id = copy_id.clone();
+                    move || id
+                })
+                .child(CopyLink {
+                    id: SharedString::from(copy_id),
+                    url,
+                }),
+        )
+        .into_any_element()
+}
+
+/// A button that copies a link, then shows a check for two seconds.
+#[derive(IntoElement)]
+struct CopyLink {
+    id: SharedString,
+    url: String,
+}
+
+impl RenderOnce for CopyLink {
+    fn render(self, window: &mut Window, cx: &mut gpui::App) -> impl IntoElement {
+        let copied = window.use_keyed_state(self.id.clone(), cx, |_, _| false);
+        let done = *copied.read(cx);
+        Button::new(self.id)
+            .ghost()
+            .xsmall()
+            .icon(Icon::new(if done {
+                IconName::Check
+            } else {
+                IconName::Link
+            }))
+            .tooltip(if done {
+                t!("threads.link_copied").to_string()
+            } else {
+                t!("threads.copy_link").to_string()
+            })
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(self.url.clone()));
+                copied.update(cx, |c, cx| {
+                    *c = true;
+                    cx.notify();
+                });
+                let copied = copied.clone();
+                cx.spawn(async move |cx| {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_secs(2))
+                        .await;
+                    copied.update(cx, |c, cx| {
+                        *c = false;
+                        cx.notify();
+                    });
+                })
+                .detach();
+            })
+    }
 }
 
 /// `text` of the PR `key` as GitHub draws it: issue references made links
@@ -462,6 +564,7 @@ pub fn inline_thread(
         for comment in std::iter::once(&thread.root).chain(&thread.replies) {
             card = card.child(comment_view(
                 comment.id,
+                key.review_comment_url(comment.id),
                 &comment.author,
                 &comment.created_at,
                 &comment.body,
@@ -623,6 +726,7 @@ impl Render for ThreadsView {
             for comment in std::iter::once(&thread.root).chain(&thread.replies) {
                 card = card.child(comment_view(
                     comment.id,
+                    key.review_comment_url(comment.id),
                     &comment.author,
                     &comment.created_at,
                     &comment.body,
@@ -670,6 +774,7 @@ impl Render for ThreadsView {
                         card(format!("issue-{id}"))
                             .child(comment_view(
                                 id,
+                                key.issue_comment_url(id),
                                 &comment.author,
                                 &comment.created_at,
                                 &comment.body,
@@ -694,6 +799,7 @@ impl Render for ThreadsView {
                         card(format!("review-{id}"))
                             .child(said_view(
                                 format!("review-body-{id}"),
+                                key.review_url(id),
                                 Some(verdict_badge(review.verdict, p).into_any_element()),
                                 &review.author,
                                 &review.submitted_at,

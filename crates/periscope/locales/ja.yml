@@ -299,6 +299,9 @@ review:
   sending: 送信中…
   failed: 送信に失敗しました。下書きは残っています
 threads:
+  open_link: GitHub で開く
+  copy_link: リンクをコピー
+  link_copied: リンクをコピーしました
   on_file: ファイル
   suggested_change: 変更の提案
   send_tip: 返信をすぐに送信します (⌘Enter)

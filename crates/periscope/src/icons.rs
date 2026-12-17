@@ -24,6 +24,7 @@ gpui_kit_assets::icon_assets!(
         Info,
         Keyboard,
         Layers,
+        Link,
         MessageSquare,
         MessageSquarePlus,
         PartyPopper,

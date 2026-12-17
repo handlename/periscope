@@ -299,6 +299,9 @@ review:
   sending: Sending…
   failed: Submitting failed. The drafts are kept
 threads:
+  open_link: Open on GitHub
+  copy_link: Copy link
+  link_copied: Link copied
   on_file: file
   suggested_change: Suggested change
   send_tip: Send the reply now (⌘Enter)

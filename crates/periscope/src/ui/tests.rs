@@ -2867,6 +2867,35 @@ fn reactions_show_who_reacted_and_toggle(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn comment_permalinks_open_and_copy(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let _mocks = thread_mocks(&mut server);
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    // Tall enough that the conversation, under the reviews, is in view.
+    cx.simulate_resize(size(px(1800.), px(1400.)));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowComments);
+    cx.run_until_parked();
+
+    let click = |cx: &mut VisualTestContext, selector: &str| {
+        let b = bounds(cx, selector.into()).expect(selector);
+        cx.simulate_click(b.center(), Modifiers::default());
+        cx.run_until_parked();
+    };
+    click(cx, "open-link-comment-13");
+    assert_eq!(cx.opened_url(), Some(key(1).review_comment_url(13)));
+    click(cx, "open-link-comment-21");
+    assert_eq!(cx.opened_url(), Some(key(1).issue_comment_url(21)));
+    click(cx, "open-link-review-body-51");
+    assert_eq!(cx.opened_url(), Some(key(1).review_url(51)));
+
+    click(cx, "copy-link-comment-21");
+    let copied = cx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
+    assert_eq!(copied, Some(key(1).issue_comment_url(21)));
+}
+
+#[gpui::test]
 fn emoji_are_completed_after_a_colon(cx: &mut TestAppContext) {
     let (root, cx) = setup(cx);
     let state = cx.update(|_, cx| root.read(cx).state.clone());
