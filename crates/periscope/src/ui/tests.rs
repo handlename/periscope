@@ -3946,6 +3946,32 @@ fn the_theme_follows_the_appearance_setting(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_ui_and_code_fonts_follow_their_settings(cx: &mut TestAppContext) {
+    use gpui::px;
+    use gpui_component::ActiveTheme;
+    let (root, cx) = setup_with(cx, state());
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| {
+        state.update(cx, |s, cx| {
+            let mut settings = s.settings.clone();
+            settings.ui_font_size = 18;
+            settings.code_font_size = 15;
+            s.save_settings(settings, cx).ok();
+        })
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    // The window's rem is the UI font size, so the type scale follows it.
+    assert_eq!(cx.update(|_, cx| cx.theme().font_size), px(18.));
+    assert_eq!(cx.update(|window, _| window.rem_size()), px(18.));
+    // Code keeps its own size, in the diff (mono_font_size / 16 rem) too.
+    assert_eq!(cx.update(|_, cx| crate::theme::code_font(cx).size), px(15.));
+    let diff =
+        cx.update(|window, cx| window.rem_size() * (f32::from(cx.theme().mono_font_size) / 16.));
+    assert!((f32::from(diff) - 15.).abs() < 0.01, "{diff:?}");
+}
+
+#[gpui::test]
 fn settings_search_finds_a_setting_in_another_category(cx: &mut TestAppContext) {
     let (root, cx) = setup(cx);
     cx.simulate_resize(size(px(1800.), px(2000.)));

@@ -65,12 +65,17 @@ Assign these seven colors to the gpui-component highlighter theme. A color with 
 
 Fonts are not bundled. If they are not installed, the fallback is used.
 
+Settings has a **UI font** and a **Code font**, after Zed's UI and buffer fonts: each is a family from the installed fonts (or Default, the table above) and a size. They are saved as `ui_font_family`, `ui_font_size` (10 to 24, default 14), `code_font_family` and `code_font_size` (8 to 32, default 12); `theme::set_fonts` applies them at runtime. A family that is not installed falls back to the defaults.
+
 Every font size comes from the type scale in `theme::text`. No other size appears in UI code; when an element sits between two steps, it takes the step of the role it plays.
+
+The scale is in rems. gpui-component makes the window's rem the theme's font size, which is the UI font size, so every step (and the rem-based spacing) follows that setting; the sizes below are at the default 14px. Code in the diff, code excerpts and review threads is the exception: it takes `theme::code_font(cx)`, the code font size, which does not follow the UI font size. Mono labels (paths, SHAs, headings) use the code font's family at their step of the scale.
 
 | Token | Size | Used for |
 |---|---|---|
 | `text::XS` | 11px | Badges, `owner/repo#n` in the list, group and section headings, severity tags, captions, diagram sublabels and edge labels |
-| `text::SM` | 12px | Metadata, buttons, code and diffs, locations |
+| `text::SM` | 12px | Metadata, buttons, locations |
+| `theme::code_font(cx).size` | 12px (Settings) | Code in the diff, code excerpts and review threads |
 | `text::MD` | 13px | PR title in the list, diagram node labels, dialog headings |
 | `text::BASE` | 14px | Body (line height 1.65) |
 | `text::LG` | 15px | PR title in the right pane's sticky header |
@@ -165,6 +170,7 @@ Wide displays keep the panes as columns. Laptops get the same panes without sque
 - Left: a search field and the categories (General, GitHub, Automatic reviews, Claude, Repositories, Tools). The selected category uses the list selection style (section 5). Typing in the search field lists every setting whose label or hint matches, grouped by category
 - Right: the category's title (`text::TITLE`), then one row per setting separated by `line` hairlines: the label (medium) and its hint (`kit::hint`) on the left, the control (300px) on the right. Wide controls (textareas, the repository list, models) sit under the label
 - Settings apply as they change: buttons, switches and menus save at once; a text field saves when it loses focus or on Return; a textarea when it loses focus. There is no Save button. A footer line (mono `text::XS`) shows the last result or a failure in the must color
+- UI font and Code font are each a searchable menu of the installed families (Default first) beside a size field with − and + steppers
 - Theme is three cards, each a small picture of the window in that theme (System is half light, half dark) above its name; the chosen card has a 2px `accent` outline. Language is segmented outline buttons; on/off settings are gpui-component `Switch`es
 
 ## 4. Diagram
@@ -255,7 +261,7 @@ The rules in this section apply to every change under `crates/periscope/src/ui/`
 | Kind | Where | Values |
 |---|---|---|
 | Color | `theme::palette(cx)` → `Palette` fields, `theme::c`, `theme::severity_colors` | Section 1 |
-| Type | `theme::text` | `XS` 11, `SM` 12, `MD` 13, `BASE` 14, `LG` 15, `TITLE` 19 (section 2) |
+| Type | `theme::text` (rems of the UI font size); `theme::code_font(cx)` for code | `XS` 11, `SM` 12, `MD` 13, `BASE` 14, `LG` 15, `TITLE` 19 at the default size; code 12 (section 2) |
 | Spacing | gpui's spacing methods (`gap_*`, `p*_*`, `m*_*`), steps of 4px | `0p5` 2px, `1` 4px, `1p5` 6px, `2` 8px, `3` 12px, `4` 16px, `6` 24px |
 | Radius | `theme::radius` | `SM` 4px (badges, chips, inline buttons), `MD` 6px (code excerpts, cards, diagram nodes), `LG` 8px (panels, overlays); `rounded_full()` for avatars and dots |
 | Opacity | `theme::alpha` | `TINT` 0.12, `SELECTED` 0.20, `SCRIM` 0.30, `DIMMED` 0.38, `SOFT_BORDER` 0.45, `DISABLED` 0.55, `SETTLED` 0.75 |

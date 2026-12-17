@@ -1033,6 +1033,17 @@ impl AppState {
         if settings.appearance != self.settings.appearance {
             crate::theme::set_appearance(settings.appearance, cx);
         }
+        let fonts = |s: &Settings| {
+            (
+                s.ui_font_family.clone(),
+                s.ui_font_size,
+                s.code_font_family.clone(),
+                s.code_font_size,
+            )
+        };
+        if fonts(&settings) != fonts(&self.settings) {
+            crate::theme::set_fonts(&settings, cx);
+        }
         let repoll = settings.query != self.settings.query
             || settings.poll_interval_secs() != self.settings.poll_interval_secs();
         self.settings = settings;

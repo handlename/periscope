@@ -207,6 +207,13 @@ settings:
   appearance_light: "Light"
   appearance_dark: "Dark"
   appearance_hint: "System follows the macOS appearance and switches with it."
+  ui_font: UI font
+  ui_font_hint: "The font and size of labels and text. Every other text size follows the size. Default: Inter, or the system font."
+  code_font: Code font
+  code_font_hint: "The monospace font of code, paths and SHAs; the size applies to diffs and code excerpts. Default: JetBrains Mono, or Menlo."
+  font_default: Default
+  font_search: Search fonts
+  bad_font_size: "A font size must be a number from %{min} to %{max}."
   knowledge: Knowledge profile
   knowledge_enabled: Learn what I know from my questions
   knowledge_hint: "After every 3 answered questions, Claude updates this profile, and first-pass reviews and answers use it to explain at your level. Edit it freely; it is saved as knowledge.md beside settings.json. It waits while automatic reviews are paused."

@@ -1300,7 +1300,7 @@ impl PrPane {
                         &threads::Folding {
                             toggled: &details,
                             on_toggle: &on_toggle,
-                            mono: cx.theme().mono_font_family.clone(),
+                            code: crate::theme::code_font(cx),
                             commits: commit_links.clone(),
                             key: &key,
                         },
@@ -1331,7 +1331,7 @@ impl PrPane {
                         &threads::Folding {
                             toggled: &details,
                             on_toggle: &on_toggle,
-                            mono: cx.theme().mono_font_family.clone(),
+                            code: crate::theme::code_font(cx),
                             commits: commit_links.clone(),
                             key: &key,
                         },
@@ -1524,7 +1524,7 @@ fn comment_preview(
             &threads::Folding {
                 toggled,
                 on_toggle,
-                mono: cx.theme().mono_font_family.clone(),
+                code: crate::theme::code_font(cx),
                 commits: super::CommitLinks::default(),
                 key,
             },
