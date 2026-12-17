@@ -3520,6 +3520,34 @@ fn mermaid_blocks_are_drawn(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn svg_blocks_in_an_answer_are_drawn(cx: &mut TestAppContext) {
+    let mut s = state();
+    s.records
+        .get_mut(&key(1))
+        .unwrap()
+        .questions
+        .push(periscope_core::record::Question {
+            id: 7,
+            asked_at: "2026-12-09T00:00:00Z".into(),
+            text: "Draw it".into(),
+            head_sha: None,
+            answer: Some(
+                "Layout:\n\n```svg\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"200\" height=\"80\" viewBox=\"0 0 200 80\"><rect width=\"200\" height=\"80\" fill=\"#4a90d9\"/></svg>\n```\n\nBroken:\n\n```svg\n<svg\n```\n"
+                    .into(),
+            ),
+            error: None,
+        });
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let id = format!("question-{}-7-answer", key(1).file_stem());
+    let drawn = bounds(cx, format!("mermaid-{id}-1")).expect("drawn");
+    assert!(drawn.size.height > px(40.), "{drawn:?}");
+    assert!(bounds(cx, format!("mermaid-error-{id}-3")).is_some());
+}
+
+#[gpui::test]
 fn a_code_location_in_an_answer_opens_the_diff(cx: &mut TestAppContext) {
     let mut s = state();
     s.records

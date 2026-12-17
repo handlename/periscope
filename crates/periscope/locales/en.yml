@@ -398,6 +398,7 @@ mermaid:
   show_source: Source
   show_diagram: Diagram
   failed: "Could not draw the diagram: %{reason}"
+  svg_failed: "Could not draw the image: %{reason}"
 agent_comments:
   added: "Added %{n} draft comment(s) to the diff:"
   unplaced: "Could not add %{n} comment(s):"
