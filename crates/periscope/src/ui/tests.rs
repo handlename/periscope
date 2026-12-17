@@ -4026,6 +4026,40 @@ fn the_review_form_shows_drafts_rendered(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn many_drafts_scroll_under_the_review_buttons(cx: &mut TestAppContext) {
+    let server = mockito::Server::new();
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    let long = "A long draft that wraps.\n\n".repeat(8);
+    for _ in 0..12 {
+        write_draft(&root, cx, 1, &long);
+    }
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    cx.update(|window, cx| pane.update(cx, |p, cx| p.open_review_form(window, cx)));
+    cx.run_until_parked();
+    let pr = bounds(cx, "pane-pr".into()).expect("PR pane");
+    let form = bounds(cx, "review-form".into()).expect("review form");
+    let drafts = bounds(cx, "review-drafts".into()).expect("draft list");
+    let actions = bounds(cx, "review-actions".into()).expect("review buttons");
+    assert!(
+        form.size.height <= pr.size.height * 0.61,
+        "the form keeps to its share of the pane: {form:?} in {pr:?}"
+    );
+    assert!(
+        actions.bottom() <= form.bottom() && actions.bottom() <= pr.bottom(),
+        "the buttons stay in view: {actions:?} in {form:?}"
+    );
+    // The list's content runs past the form: what is cut off scrolls.
+    assert!(
+        drafts.size.height > form.size.height,
+        "the drafts overflow the form: {drafts:?} in {form:?}"
+    );
+}
+
+#[gpui::test]
 fn the_theme_follows_the_appearance_setting(cx: &mut TestAppContext) {
     use gpui_component::ActiveTheme;
     use periscope_core::settings::Appearance;
@@ -4048,6 +4082,56 @@ fn the_theme_follows_the_appearance_setting(cx: &mut TestAppContext) {
         };
         assert_eq!(cx.update(|_, cx| crate::theme::palette(cx).bg), expected);
     }
+}
+
+#[gpui::test]
+fn the_light_and_dark_themes_follow_their_settings(cx: &mut TestAppContext) {
+    use gpui_component::ActiveTheme;
+    use periscope_core::settings::Appearance;
+    let (root, cx) = setup_with(cx, state());
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    let save = |cx: &mut VisualTestContext, appearance, light: &str, dark: &str| {
+        cx.update(|_, cx| {
+            state.update(cx, |s, cx| {
+                let mut settings = s.settings.clone();
+                settings.appearance = appearance;
+                settings.light_theme = light.into();
+                settings.dark_theme = dark.into();
+                s.save_settings(settings, cx).ok();
+            })
+        });
+        cx.run_until_parked();
+    };
+    let gruvbox = crate::theme::theme_named("Gruvbox Dark", true);
+    save(cx, Appearance::Dark, "One Light", "Gruvbox Dark");
+    assert_eq!(
+        cx.update(|_, cx| crate::theme::palette(cx).name),
+        "Gruvbox Dark"
+    );
+    assert_eq!(
+        cx.update(|_, cx| cx.theme().background),
+        crate::theme::c(gruvbox.bg)
+    );
+    save(cx, Appearance::Light, "One Light", "Gruvbox Dark");
+    assert_eq!(
+        cx.update(|_, cx| crate::theme::palette(cx).name),
+        "One Light"
+    );
+    // A name the app does not bundle falls back to the default theme.
+    save(cx, Appearance::Light, "No Such Theme", "Gruvbox Dark");
+    assert_eq!(
+        cx.update(|_, cx| crate::theme::palette(cx).name),
+        crate::theme::LIGHT.name
+    );
+}
+
+#[gpui::test]
+fn settings_list_the_light_and_dark_themes(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    cx.simulate_resize(size(px(1800.), px(2000.)));
+    cx.update(|window, cx| root.update(cx, |r, cx| r.open_settings(window, cx)));
+    assert!(bounds(cx, "light-theme".into()).is_some());
+    assert!(bounds(cx, "dark-theme".into()).is_some());
 }
 
 #[gpui::test]

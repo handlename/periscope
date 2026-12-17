@@ -16,7 +16,7 @@ use periscope_core::mermaid::{self, Drawing as Part};
 use rust_i18n::t;
 
 use crate::icons::IconName;
-use crate::theme::{DARK, LIGHT, Palette, c};
+use crate::theme::{LIGHT, Palette, c};
 
 /// A drawn diagram: the SVG image and the size it is drawn at, in pixels.
 #[derive(Clone)]
@@ -40,19 +40,19 @@ thread_local! {
     /// Diagrams shown as their source.
     static SOURCE_SHOWN: RefCell<HashSet<String>> = RefCell::default();
     // ponytail: drawn diagrams are kept for the life of the app; evict if memory matters.
-    static DRAWN: RefCell<HashMap<(bool, String), Drawn>> = RefCell::default();
+    // Keyed by the theme's name and the source.
+    static DRAWN: RefCell<HashMap<(&'static str, String), Drawn>> = RefCell::default();
     static SVGS: RefCell<HashMap<String, Drawn>> = RefCell::default();
-    static DARK_SHOWN: Cell<bool> = const { Cell::new(false) };
+    static SHOWN: Cell<&'static Palette> = const { Cell::new(&LIGHT) };
 }
 
-/// Diagrams drawn from now on are in the colors of the dark appearance
-/// or the light one.
-pub fn set_dark(dark: bool) {
-    DARK_SHOWN.set(dark);
+/// Diagrams drawn from now on are in the colors of the theme `p`.
+pub fn set_palette(p: &'static Palette) {
+    SHOWN.set(p);
 }
 
 fn palette() -> &'static Palette {
-    if DARK_SHOWN.get() { &DARK } else { &LIGHT }
+    SHOWN.get()
 }
 
 fn hex(c: u32) -> String {
@@ -98,7 +98,7 @@ fn drawn(source: &str) -> Drawn {
     let p = palette();
     // The diagram sits on `bg` with its nodes raised on `surface`, as Zed
     // draws them on the editor background. Arrows are in `fg` and outlines
-    // and lifelines in `muted`, so they stand out in the dark appearance.
+    // and lifelines in `muted`, so they stand out in dark themes.
     let theme = [
         ("--pele-bg", hex(p.bg)),
         ("--pele-fg", hex(p.fg)),
@@ -112,7 +112,7 @@ fn drawn(source: &str) -> Drawn {
     ];
     let theme: Vec<(&str, &str)> = theme.iter().map(|(k, v)| (*k, v.as_str())).collect();
     DRAWN.with_borrow_mut(|d| {
-        d.entry((DARK_SHOWN.get(), source.to_string()))
+        d.entry((p.name, source.to_string()))
             .or_insert_with(|| {
                 let svg = mermaid::svg(source, &theme)?;
                 let size = mermaid::svg_size(&svg)?;

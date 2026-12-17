@@ -203,11 +203,15 @@ settings:
   no_match: "一致する設定はありません。"
   applies_now: "変更はすぐに反映されます。テキスト欄は離れたときか Return で保存されます。"
   search_placeholder: "設定を検索"
-  appearance: "テーマ"
+  appearance: "外観"
   appearance_system: "システム"
   appearance_light: "ライト"
   appearance_dark: "ダーク"
   appearance_hint: "システムは macOS の外観設定に従い、切り替えにも追従します。"
+  light_theme: "ライトテーマ"
+  light_theme_hint: "外観がライトのとき、またはシステムで macOS がライトのときに使うテーマです。"
+  dark_theme: "ダークテーマ"
+  dark_theme_hint: "外観がダークのとき、またはシステムで macOS がダークのときに使うテーマです。"
   ui_font: UI フォント
   ui_font_hint: "ラベルや本文のフォントとサイズ。ほかの文字サイズもこのサイズに合わせて変わります。既定は Inter (なければシステムフォント)。"
   code_font: コードフォント

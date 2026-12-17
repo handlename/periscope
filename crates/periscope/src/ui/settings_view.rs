@@ -54,6 +54,8 @@ pub struct SettingsView {
     next_row: u64,
     locale: Locale,
     appearance: Appearance,
+    light_theme: ThemeMenu,
+    dark_theme: ThemeMenu,
     hide_whitespace: bool,
     knowledge_profile: bool,
     allow_external_commands: bool,
@@ -168,6 +170,32 @@ impl Font {
     }
 }
 
+/// A theme setting: a menu of the bundled themes for light or dark mode.
+struct ThemeMenu {
+    name: String,
+    menu: Entity<FontMenu>,
+}
+
+impl ThemeMenu {
+    fn new(name: &str, dark: bool, window: &mut Window, cx: &mut Context<SettingsView>) -> Self {
+        let names: Vec<SharedString> = crate::theme::theme_names(dark).map(Into::into).collect();
+        // A name the app does not bundle shows as the theme used in its place.
+        let name = crate::theme::theme_named(name, dark).name;
+        let selected = names.iter().position(|n| n == name).map(IndexPath::new);
+        let menu = cx.new(|cx| SelectState::new(SearchableVec::new(names), selected, window, cx));
+        Self {
+            name: name.to_string(),
+            menu,
+        }
+    }
+
+    fn control(&self, id: &'static str) -> impl IntoElement {
+        div()
+            .debug_selector(move || id.into())
+            .child(Select::new(&self.menu).id(id).small())
+    }
+}
+
 /// The width of a font size field with its steppers.
 const FONT_SIZE_WIDTH: f32 = 96.;
 
@@ -251,6 +279,8 @@ impl SettingsView {
             window,
             cx,
         );
+        let light_theme = ThemeMenu::new(&settings.light_theme, false, window, cx);
+        let dark_theme = ThemeMenu::new(&settings.dark_theme, true, window, cx);
         let knowledge_loaded = state.read(cx).knowledge().unwrap_or_default();
         let knowledge = cx.new(|cx| {
             TextareaState::new(window, cx)
@@ -315,6 +345,24 @@ impl SettingsView {
                 },
             ));
         }
+        for (menu, dark) in [(&light_theme.menu, false), (&dark_theme.menu, true)] {
+            subscriptions.push(cx.subscribe_in(
+                menu,
+                window,
+                move |this, _, event: &SelectEvent<SearchableVec<SharedString>>, window, cx| {
+                    let SelectEvent::Confirm(Some(value)) = event else {
+                        return;
+                    };
+                    let theme = if dark {
+                        &mut this.dark_theme
+                    } else {
+                        &mut this.light_theme
+                    };
+                    theme.name = value.to_string();
+                    this.save(window, cx);
+                },
+            ));
+        }
         for (size, code) in [(&ui_font.size, false), (&code_font.size, true)] {
             subscriptions.push(cx.subscribe_in(
                 size,
@@ -353,6 +401,8 @@ impl SettingsView {
             next_row: 0,
             locale: settings.locale,
             appearance: settings.appearance,
+            light_theme,
+            dark_theme,
             hide_whitespace: settings.hide_whitespace,
             knowledge_profile: settings.knowledge_profile,
             allow_external_commands: settings.allow_external_commands,
@@ -501,6 +551,8 @@ impl SettingsView {
             .collect();
         settings.locale = self.locale;
         settings.appearance = self.appearance;
+        settings.light_theme = self.light_theme.name.clone();
+        settings.dark_theme = self.dark_theme.name.clone();
         settings.hide_whitespace = self.hide_whitespace;
         settings.knowledge_profile = self.knowledge_profile;
         settings.allow_external_commands = self.allow_external_commands;
@@ -739,19 +791,20 @@ fn window_picture(p: &Palette) -> gpui::Div {
         )
 }
 
-/// A theme choice: a picture of the window in that theme (half and half for
-/// System) above its name. The chosen card has an accent outline.
+/// An appearance choice: a picture of the window in the chosen light or
+/// dark theme (half and half for System) above its name. The chosen card
+/// has an accent outline.
 fn theme_card(
     p: &Palette,
+    (light, dark): (&Palette, &Palette),
     appearance: Appearance,
     id: &'static str,
     label: String,
     selected: bool,
 ) -> gpui::Stateful<gpui::Div> {
-    use crate::theme::{DARK, LIGHT};
     let picture = match appearance {
-        Appearance::Light => window_picture(&LIGHT),
-        Appearance::Dark => window_picture(&DARK),
+        Appearance::Light => window_picture(light),
+        Appearance::Dark => window_picture(dark),
         // The light window's left half beside the dark window's right half.
         Appearance::System => {
             let half = |p: &Palette, right: bool| {
@@ -767,8 +820,8 @@ fn theme_card(
             };
             h_flex()
                 .size_full()
-                .child(half(&LIGHT, false))
-                .child(half(&DARK, true))
+                .child(half(light, false))
+                .child(half(dark, true))
         }
     };
     v_flex()
@@ -903,6 +956,10 @@ impl Render for SettingsView {
                 .selected(selected)
                 .label(label)
         };
+        let themes = (
+            crate::theme::theme_named(&self.light_theme.name, false),
+            crate::theme::theme_named(&self.dark_theme.name, true),
+        );
         let appearance = h_flex().gap_2().children(
             [
                 (
@@ -922,12 +979,12 @@ impl Render for SettingsView {
                 ),
             ]
             .map(|(a, id, label)| {
-                theme_card(p, a, id, label.to_string(), self.appearance == a).on_click(cx.listener(
-                    move |this, _, window, cx| {
+                theme_card(p, themes, a, id, label.to_string(), self.appearance == a).on_click(
+                    cx.listener(move |this, _, window, cx| {
                         this.appearance = a;
                         this.save(window, cx);
-                    },
-                ))
+                    }),
+                )
             }),
         );
         let language = h_flex().gap_1().children(
@@ -960,6 +1017,18 @@ impl Render for SettingsView {
                 t!("settings.appearance"),
                 Some(t!("settings.appearance_hint").to_string()),
                 appearance,
+            ),
+            entry(
+                General,
+                t!("settings.light_theme"),
+                Some(t!("settings.light_theme_hint").to_string()),
+                self.light_theme.control("light-theme"),
+            ),
+            entry(
+                General,
+                t!("settings.dark_theme"),
+                Some(t!("settings.dark_theme_hint").to_string()),
+                self.dark_theme.control("dark-theme"),
             ),
             entry(
                 General,
