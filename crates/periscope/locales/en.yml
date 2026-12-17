@@ -41,6 +41,7 @@ list:
     created_newest: Created, newest first
   stacked: In a stack with other PRs
   stack_hidden: "+%{count}"
+  stack_hidden_tip: "%{count} more PRs folded in this stack"
   stack_open: Show the rest of the stack
   stack_fold: Fold the stack
   unread: New activity since you last opened it
@@ -156,6 +157,17 @@ pr:
   refresh_failed: "Could not refresh: %{reason}"
   refresh: Fetch this PR again
   comments: Comments
+  commits: Commits
+  commits_load_failed: "Loading the commits failed: %{reason}"
+  no_commits: No commits.
+  back_to_commits: All commits
+  copy_sha: Copy SHA
+  sha_copied: Copied
+  commit_loading: Loading the commit…
+  commit_load_failed: "Loading the commit failed: %{reason}"
+  commit_no_files: This commit changes no files.
+  commit_not_in_pr: Not one of this PR's commits
+  commit_open_github: Open on GitHub
   stack_not_listed: not in the list
   stack_count: Stack (%{count} PRs)
   description: Description
@@ -191,11 +203,22 @@ settings:
   no_match: "No settings match."
   applies_now: "Changes apply right away. Text fields save when you leave them or press Return."
   search_placeholder: "Search settings"
-  appearance: "Theme"
+  appearance: "Appearance"
   appearance_system: "System"
   appearance_light: "Light"
   appearance_dark: "Dark"
   appearance_hint: "System follows the macOS appearance and switches with it."
+  light_theme: "Light theme"
+  light_theme_hint: "The theme used when the appearance is Light, or System while macOS is light."
+  dark_theme: "Dark theme"
+  dark_theme_hint: "The theme used when the appearance is Dark, or System while macOS is dark."
+  ui_font: UI font
+  ui_font_hint: "The font and size of labels and text. Every other text size follows the size. Default: Inter, or the system font."
+  code_font: Code font
+  code_font_hint: "The monospace font of code, paths and SHAs; the size applies to diffs and code excerpts. Default: JetBrains Mono, or Menlo."
+  font_default: Default
+  font_search: Search fonts
+  bad_font_size: "A font size must be a number from %{min} to %{max}."
   knowledge: Knowledge profile
   knowledge_enabled: Learn what I know from my questions
   knowledge_hint: "After every 3 answered questions, Claude updates this profile, and first-pass reviews and answers use it to explain at your level. Edit it freely; it is saved as knowledge.md beside settings.json. It waits while automatic reviews are paused."
@@ -260,6 +283,12 @@ draft:
   placeholder: Write a comment on this line
   save: Add review comment
   cancel: Cancel
+  close: Close
+  close_tip: Keep what is written, to go on with when this comment opens again
+  discard: Discard
+  unsent: Unsent comment
+  resume: Continue
+  unsaved_edit: "Unsaved edit"
   label: Draft
   remove: Remove
 question:
@@ -280,8 +309,10 @@ review:
   request_changes: Request changes
   sending: Sending…
   failed: Submitting failed. The drafts are kept
-  sent: Review submitted.
 threads:
+  open_link: Open on GitHub
+  copy_link: Copy link
+  link_copied: Link copied
   on_file: file
   suggested_change: Suggested change
   send_tip: Send the reply now (⌘Enter)
@@ -293,6 +324,7 @@ threads:
   none: No comments yet.
   resolved: Resolved
   outdated: outdated
+  reply_unsent: Continue reply
   reply: Reply
   reply_placeholder: Write a reply
   send: Send reply
@@ -324,6 +356,11 @@ cmd:
   zoom: "Window: Zoom"
   show_commands: "View: Command palette"
   close_settings: "periscope: Close settings"
+  diagram_zoom_in: "Diagram: Zoom in"
+  diagram_zoom_out: "Diagram: Zoom out"
+  diagram_actual_size: "Diagram: Actual size"
+  diagram_fit: "Diagram: Fit to view"
+  diagram_close: "Diagram: Close the enlarged diagram"
   focus_list: "Pane: Focus the PR list"
   focus_agents: "Pane: Focus the agent conversations"
   focus_question: "Conversation: Focus the question input"
@@ -363,6 +400,7 @@ cmd:
   description: "PR pane: Show description"
   diff: "PR pane: Show diff"
   comments: "PR pane: Show comments"
+  commits: "PR pane: Show commits"
   toggle_files: "PR pane: Show or hide the file list"
   toggle_checks: "PR pane: Show or hide the CI checks"
   toggle_whitespace: "PR pane: Show or hide whitespace changes in the diff"
@@ -397,8 +435,16 @@ reaction:
 mermaid:
   show_source: Source
   show_diagram: Diagram
+  enlarge: Enlarge
   failed: "Could not draw the diagram: %{reason}"
   svg_failed: "Could not draw the image: %{reason}"
+diagram_viewer:
+  title: Diagram
+  zoom_in: Zoom in
+  zoom_out: Zoom out
+  fit: Fit to view
+  actual_size: Actual size
+  close: Close
 agent_comments:
   added: "Added %{n} draft comment(s) to the diff:"
   unplaced: "Could not add %{n} comment(s):"
@@ -463,3 +509,9 @@ keys:
   copy_name: "Copy command name"
   copy_id: "Copy command ID"
   copy_keys: "Copy keys"
+toast:
+  review_comment: "Commented on %{pr}"
+  review_approve: "Approved %{pr}"
+  review_request_changes: "Requested changes on %{pr}"
+  show_comments: "Show comments"
+  dismiss: "Dismiss"

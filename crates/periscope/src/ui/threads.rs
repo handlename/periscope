@@ -3,21 +3,22 @@ use std::collections::{HashMap, HashSet};
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    ParentElement, Render, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window,
+    div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement;
-use gpui_component::{ActiveTheme, Icon, Selectable, Sizable, h_flex, v_flex};
+use gpui_component::{Icon, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::diff::{DiffLine, LineKind};
-use periscope_core::line_breaks;
 use periscope_core::mermaid::{self, Part};
 use periscope_core::pr::PrKey;
 use periscope_core::suggestion;
 use periscope_core::thread::CommentThread;
+use periscope_core::{issue_refs, line_breaks};
 use rust_i18n::t;
 
-use crate::app_state::{AppState, ReplyTarget, ThreadsBody};
+use crate::app_state::{AppState, ReplyTarget, ThreadsBody, UnsentTarget};
 use crate::github::{
     IssueComment, PrReview, Reaction, ReactionGroup, ReactionTarget, Reactions, ReviewVerdict,
 };
@@ -65,6 +66,8 @@ pub struct ThreadsView {
     state: Entity<AppState>,
     pub input: Entity<TextareaState>,
     pub replying: Option<ReplyTarget>,
+    /// The PR of the reply being written.
+    reply_key: Option<PrKey>,
     /// Folded sections of comments the user opened or closed.
     details: details::Toggled,
 }
@@ -90,6 +93,7 @@ impl ThreadsView {
             state,
             input,
             replying: None,
+            reply_key: None,
             details: details::Toggled::new(),
         }
     }
@@ -100,11 +104,30 @@ impl ThreadsView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.close_reply(cx);
+        let key = self.state.read(cx).selected.clone();
+        let text = key.as_ref().and_then(|key| {
+            self.state
+                .update(cx, |s, _| s.take_unsent(key, &unsent_target(&target)))
+        });
         self.input.update(cx, |s, cx| {
-            s.set_value("", window, cx);
+            s.set_value(text.unwrap_or_default(), window, cx);
             s.focus(window, cx);
         });
         self.replying = Some(target);
+        self.reply_key = key;
+        cx.notify();
+    }
+
+    /// Closes the reply box, keeping what was written in it for when the
+    /// reply to the same comment opens again.
+    pub fn close_reply(&mut self, cx: &mut Context<Self>) {
+        let (Some(target), Some(key)) = (self.replying.take(), self.reply_key.take()) else {
+            return;
+        };
+        let text = self.input.read(cx).value().to_string();
+        self.state
+            .update(cx, |s, _| s.keep_unsent(&key, unsent_target(&target), text));
         cx.notify();
     }
 
@@ -113,9 +136,13 @@ impl ThreadsView {
             return;
         };
         let body = self.input.read(cx).value().trim().to_string();
-        let Some(target) = self.replying.take().filter(|_| !body.is_empty()) else {
+        if body.is_empty() || self.replying.is_none() {
+            return;
+        }
+        let Some(target) = self.replying.take() else {
             return;
         };
+        self.reply_key = None;
         self.state
             .update(cx, |s, cx| s.reply(key, target, body, cx));
         self.input.update(cx, |s, cx| s.set_value("", window, cx));
@@ -125,12 +152,21 @@ impl ThreadsView {
     /// The reply button of `target`, or the box to write the reply in.
     pub fn reply_box(&self, target: ReplyTarget, cx: &mut Context<Self>) -> AnyElement {
         if self.replying.as_ref() != Some(&target) {
+            let state = self.state.read(cx);
+            let unsent = state
+                .selected
+                .as_ref()
+                .is_some_and(|key| state.unsent(key, &unsent_target(&target)).is_some());
             return h_flex()
                 .child(
                     Button::new(SharedString::from(format!("reply-{}", target_id(&target))))
                         .ghost()
                         .xsmall()
-                        .label(t!("threads.reply").to_string())
+                        .label(if unsent {
+                            t!("threads.reply_unsent").to_string()
+                        } else {
+                            t!("threads.reply").to_string()
+                        })
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.start_reply(target.clone(), window, cx)
                         })),
@@ -159,15 +195,18 @@ impl ThreadsView {
                         Button::new("reply-cancel")
                             .ghost()
                             .xsmall()
-                            .label(t!("draft.cancel").to_string())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.replying = None;
-                                cx.notify();
-                            })),
+                            .label(t!("draft.close").to_string())
+                            .tooltip(t!("draft.close_tip").to_string())
+                            .on_click(cx.listener(|this, _, _, cx| this.close_reply(cx))),
                     ),
             )
             .into_any_element()
     }
+}
+
+/// What a reply to `target` is kept under when its box closes unsent.
+fn unsent_target(target: &ReplyTarget) -> UnsentTarget {
+    UnsentTarget::Reply(target_id(target))
 }
 
 fn target_id(target: &ReplyTarget) -> String {
@@ -181,12 +220,18 @@ pub struct Folding<'a> {
     pub toggled: &'a details::Toggled,
     pub on_toggle: &'a details::OnToggle,
     /// The font suggested changes are shown in.
-    pub mono: SharedString,
+    pub code: crate::theme::CodeFont,
+    /// The PR the text is in: issue references (`#12`) link into its
+    /// repository.
+    pub key: &'a PrKey,
+    /// What commit hashes in the comments link to.
+    pub commits: super::CommitLinks,
 }
 
 #[allow(clippy::too_many_arguments)]
 fn comment_view(
     id: u64,
+    url: String,
     author: &str,
     created_at: &str,
     body: &str,
@@ -197,6 +242,7 @@ fn comment_view(
 ) -> impl IntoElement {
     said_view(
         format!("comment-{id}"),
+        url,
         None,
         author,
         created_at,
@@ -209,10 +255,13 @@ fn comment_view(
 }
 
 /// What someone said: who, when, an optional `tag` after the time (a
-/// review's verdict), and the body rendered as the element `body_id`.
+/// review's verdict), and the body rendered as the element `body_id`. Its
+/// permalink `url` can be opened or copied from the buttons that show on
+/// hover at the end of the header, as in Zed.
 #[allow(clippy::too_many_arguments)]
 fn said_view(
     body_id: String,
+    url: String,
     tag: Option<AnyElement>,
     author: &str,
     created_at: &str,
@@ -222,7 +271,9 @@ fn said_view(
     folding: &Folding,
     p: &'static Palette,
 ) -> impl IntoElement {
+    let actions = link_actions(&body_id, url);
     v_flex()
+        .group(SAID_GROUP)
         .gap_1()
         .child(
             h_flex()
@@ -240,7 +291,9 @@ fn said_view(
                         .text_color(c(p.muted))
                         .child(crate::ui::pr_list::github_time(created_at)),
                 )
-                .children(tag),
+                .children(tag)
+                .child(div().flex_1())
+                .child(actions),
         )
         .child(body_view(
             &body_id,
@@ -257,6 +310,104 @@ fn said_view(
         .child(reactions)
 }
 
+const SAID_GROUP: &str = "said";
+
+/// The buttons that open the permalink `url` of the comment shown as
+/// `body_id` in the browser and copy it. The copy button shows a check for a
+/// moment after copying, as Zed's copy-link buttons do.
+fn link_actions(body_id: &str, url: String) -> AnyElement {
+    let open_id = format!("open-link-{body_id}");
+    let copy_id = format!("copy-link-{body_id}");
+    let open_url = url.clone();
+    h_flex()
+        .id(SharedString::from(format!("link-actions-{body_id}")))
+        .gap_0p5()
+        .opacity(0.)
+        .group_hover(SAID_GROUP, |s| s.opacity(1.))
+        .child(
+            div()
+                .debug_selector({
+                    let id = open_id.clone();
+                    move || id
+                })
+                .child(
+                    Button::new(SharedString::from(open_id))
+                        .ghost()
+                        .xsmall()
+                        .icon(Icon::new(IconName::ExternalLink))
+                        .tooltip(t!("threads.open_link").to_string())
+                        .on_click(move |_, _, cx| {
+                            cx.stop_propagation();
+                            cx.open_url(&open_url);
+                        }),
+                ),
+        )
+        .child(
+            div()
+                .debug_selector({
+                    let id = copy_id.clone();
+                    move || id
+                })
+                .child(CopyLink {
+                    id: SharedString::from(copy_id),
+                    url,
+                }),
+        )
+        .into_any_element()
+}
+
+/// A button that copies a link, then shows a check for two seconds.
+#[derive(IntoElement)]
+struct CopyLink {
+    id: SharedString,
+    url: String,
+}
+
+impl RenderOnce for CopyLink {
+    fn render(self, window: &mut Window, cx: &mut gpui::App) -> impl IntoElement {
+        let copied = window.use_keyed_state(self.id.clone(), cx, |_, _| false);
+        let done = *copied.read(cx);
+        Button::new(self.id)
+            .ghost()
+            .xsmall()
+            .icon(Icon::new(if done {
+                IconName::Check
+            } else {
+                IconName::Link
+            }))
+            .tooltip(if done {
+                t!("threads.link_copied").to_string()
+            } else {
+                t!("threads.copy_link").to_string()
+            })
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(self.url.clone()));
+                copied.update(cx, |c, cx| {
+                    *c = true;
+                    cx.notify();
+                });
+                let copied = copied.clone();
+                cx.spawn(async move |cx| {
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_secs(2))
+                        .await;
+                    copied.update(cx, |c, cx| {
+                        *c = false;
+                        cx.notify();
+                    });
+                })
+                .detach();
+            })
+    }
+}
+
+/// `text` of the PR `key` as GitHub draws it: issue references made links
+/// and single newlines made line breaks.
+pub fn linked(text: &str, key: &PrKey) -> String {
+    line_breaks::hard_breaks(&issue_refs::link_refs(text, &key.owner, &key.repo))
+}
+
 /// `body` rendered, each ` ```suggestion ` block in it shown as the change
 /// it makes to the `original` lines, as GitHub shows a suggested change, and
 /// each single newline as a line break, as GitHub does in comments.
@@ -268,7 +419,9 @@ pub fn body_view(
     md: &dyn Fn(String, String) -> gpui_component::text::TextView,
     p: &Palette,
 ) -> AnyElement {
-    let md = &|id: String, text: String| md(id, line_breaks::hard_breaks(&text));
+    let linked_body = folding.commits.apply(body);
+    let body = linked_body.as_str();
+    let md = &|id: String, text: String| md(id, linked(&text, folding.key));
     let parts = mermaid::fenced(body, "suggestion");
     if !parts.iter().any(|part| matches!(part, Part::Fenced(_))) {
         return details::render(id, body, folding.toggled, folding.on_toggle, md, p);
@@ -293,7 +446,7 @@ pub fn body_view(
                         format!("suggestion-{id}"),
                         &suggestion::change(original, suggested),
                         p,
-                        folding.mono.clone(),
+                        &folding.code,
                     ))
                     .into_any_element(),
             }
@@ -449,6 +602,7 @@ pub fn inline_thread(
         for comment in std::iter::once(&thread.root).chain(&thread.replies) {
             card = card.child(comment_view(
                 comment.id,
+                key.review_comment_url(comment.id),
                 &comment.author,
                 &comment.created_at,
                 &comment.body,
@@ -485,11 +639,6 @@ impl Render for ThreadsView {
             .ok();
         });
         let toggled = self.details.clone();
-        let folding = Folding {
-            toggled: &toggled,
-            on_toggle: &on_toggle,
-            mono: cx.theme().mono_font_family.clone(),
-        };
         let scroll = super::find::scroll_handle(super::find::Pane::Pr);
         let root = v_flex()
             .id("threads")
@@ -504,6 +653,13 @@ impl Render for ThreadsView {
         let state = self.state.read(cx);
         let Some(key) = state.selected.clone() else {
             return root;
+        };
+        let folding = Folding {
+            toggled: &toggled,
+            on_toggle: &on_toggle,
+            code: crate::theme::code_font(cx),
+            key: &key,
+            commits: super::CommitLinks::of(state, &key),
         };
         let error = state.thread_errors.get(&key).cloned();
         let body = state.threads.get(&key).cloned();
@@ -599,7 +755,7 @@ impl Render for ThreadsView {
                     format!("thread-code-{root_id}"),
                     &code,
                     p,
-                    cx.theme().mono_font_family.clone(),
+                    &crate::theme::code_font(cx),
                 ));
             }
             if is_resolved {
@@ -608,6 +764,7 @@ impl Render for ThreadsView {
             for comment in std::iter::once(&thread.root).chain(&thread.replies) {
                 card = card.child(comment_view(
                     comment.id,
+                    key.review_comment_url(comment.id),
                     &comment.author,
                     &comment.created_at,
                     &comment.body,
@@ -655,6 +812,7 @@ impl Render for ThreadsView {
                         card(format!("issue-{id}"))
                             .child(comment_view(
                                 id,
+                                key.issue_comment_url(id),
                                 &comment.author,
                                 &comment.created_at,
                                 &comment.body,
@@ -679,6 +837,7 @@ impl Render for ThreadsView {
                         card(format!("review-{id}"))
                             .child(said_view(
                                 format!("review-body-{id}"),
+                                key.review_url(id),
                                 Some(verdict_badge(review.verdict, p).into_any_element()),
                                 &review.author,
                                 &review.submitted_at,
@@ -742,7 +901,12 @@ fn verdict_badge(verdict: ReviewVerdict, p: &Palette) -> gpui::Div {
 
 /// Where a thread sits: `path:line`, or `path:start-end` for a range.
 /// The lines a review comment is on, with the lines before them, as a diff.
-fn code_view(selector: String, lines: &[DiffLine], p: &Palette, mono: SharedString) -> AnyElement {
+fn code_view(
+    selector: String,
+    lines: &[DiffLine],
+    p: &Palette,
+    font: &crate::theme::CodeFont,
+) -> AnyElement {
     let number = |n: Option<u32>| {
         div()
             .w(px(36.))
@@ -758,8 +922,8 @@ fn code_view(selector: String, lines: &[DiffLine], p: &Palette, mono: SharedStri
         .border_color(c(p.line))
         .rounded(radius::MD)
         .overflow_hidden()
-        .font_family(mono)
-        .text_size(text::SM)
+        .font_family(font.family.clone())
+        .text_size(font.size)
         .children(lines.iter().map(|l| {
             let (sign, bg) = match l.kind {
                 LineKind::Added => ("+", Some(c(p.ok).opacity(alpha::TINT))),

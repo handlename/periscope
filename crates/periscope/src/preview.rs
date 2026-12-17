@@ -3,16 +3,17 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 
 use periscope_core::checks::{Check, CheckState};
+use periscope_core::commit_links::CommitRef;
 use periscope_core::note::{Severity, parse_note};
 use periscope_core::point_edits::{self, PointEdit};
 use periscope_core::pr::{CiState, PrKey, PrSummary, Reviewer, ReviewerState};
-use periscope_core::prompt::{FileChange, PrMeta};
+use periscope_core::prompt::{CommitInfo, FileChange, PrMeta};
 use periscope_core::record::{PrRecord, Question};
 use periscope_core::settings::{Appearance, Locale, RepoSetting, Settings};
 
-use crate::app_state::{AppState, PrBody, ThreadsBody};
+use crate::app_state::{AppState, CommitBody, PrBody, ThreadsBody};
 use crate::env::Tools;
-use crate::github::{IssueComment, PrReview, ReviewVerdict};
+use crate::github::{CommitDetail, IssueComment, PrReview, ReviewVerdict};
 use crate::store::Store;
 
 const NOTE: &str = include_str!(concat!(
@@ -224,7 +225,7 @@ pub fn state(dark: bool, locale: Option<&str>) -> AppState {
                 meta: Box::new(PrMeta {
                     key: pr.key.clone(),
                     title: pr.title.clone(),
-                    body: "Caches the parsed configuration between requests.\n\n- Adds `ConfigCache`\n- Uses it in the handler".into(),
+                    body: "Caches the parsed configuration between requests.\n\n- Adds `ConfigCache` (3f9c2a7)\n- Uses it in the handler".into(),
                     author: pr.author.clone(),
                     base_ref: "main".into(),
                     head_sha: pr.head_sha.clone(),
@@ -237,6 +238,7 @@ pub fn state(dark: bool, locale: Option<&str>) -> AppState {
                     patch: Some("@@ -1,5 +1,9 @@\n use std::fs;\n use std::io;\n+use std::sync::Mutex;\n+use std::time::SystemTime;\n-pub fn load(path: &Path) -> io::Result<Config> {\n-    let text = fs::read_to_string(path)?;\n+pub struct ConfigCache {\n+    path: PathBuf,\n+    cached: Mutex<Option<(SystemTime, Config)>>,\n+}\n }\n@@ -26,13 +28,17 @@ impl ConfigCache {\n     pub fn get(&self) -> io::Result<Config> {\n         let mut cached = self.cached.lock().unwrap();\n-        let text = fs::read_to_string(&self.path)?;\n+        if let Some((mtime, config)) = cached.as_ref() {\n+            return Ok(config.clone());\n+        }\n         let config = parse(&text)?;\n         Ok(config)\n     }\n \n     fn refresh(&self) -> io::Result<()> {\n         let text = fs::read_to_string(&self.path)?;\n-        let mtime = fs::metadata(&self.path)?.modified()?;\n+        let config = parse(&text)?;\n+        let mtime = fs::metadata(&self.path)?.modified()?;\n+        *self.cached.lock().unwrap() = Some((mtime, config));\n         Ok(())\n     }\n }\n".into()),
                 }],
                 generated: HashSet::new(),
+                commits: Ok(commits()),
             },
         );
     }
@@ -244,10 +246,55 @@ pub fn state(dark: bool, locale: Option<&str>) -> AppState {
         state.threads.insert(pr.key.clone(), threads());
         state.checks.insert(pr.key.clone(), checks(pr.ci));
     }
+    let first = commits().remove(0);
+    state.commit_bodies.insert(
+        CommitRef::new(&prs[0].key.owner, &prs[0].key.repo, first.sha.clone()),
+        CommitBody::Loaded(Box::new(CommitDetail {
+            info: first,
+            files: vec![FileChange {
+                filename: "src/config.rs".into(),
+                status: "modified".into(),
+                additions: 5,
+                deletions: 2,
+                patch: Some("@@ -1,5 +1,8 @@\n use std::fs;\n use std::io;\n+use std::sync::Mutex;\n-pub fn load(path: &Path) -> io::Result<Config> {\n-    let text = fs::read_to_string(path)?;\n+pub struct ConfigCache {\n+    path: PathBuf,\n+    cached: Mutex<Option<Config>>,\n+}\n }\n".into()),
+            }],
+        })),
+    );
     state.has_pat = true;
     state.selected = prs.first().map(|p| p.key.clone());
     state.prs = prs;
     state
+}
+
+/// The Commits tab's fixture, oldest first. The description links the
+/// first by its hash.
+fn commits() -> Vec<CommitInfo> {
+    let commit = |sha: &str, message: &str, author: &str, date: &str| CommitInfo {
+        sha: sha.into(),
+        message: message.into(),
+        author: author.into(),
+        date: date.into(),
+    };
+    vec![
+        commit(
+            "3f9c2a7d41e85b06c3a9f1d27e4b8c5a0d6e1f92",
+            "Add ConfigCache\n\nParsing the config on every request showed up in the profile.\nThe cache keeps the parsed config with the file's mtime.",
+            "octocat",
+            "2026-12-07T09:12:00Z",
+        ),
+        commit(
+            "8a1e4c9b2f7d03e65a8c1b9d4f2e7a60c3b5d184",
+            "Use the cache in the handler",
+            "octocat",
+            "2026-12-07T09:40:00Z",
+        ),
+        commit(
+            "c47b1d8e9a2f36c05b7e4a1d8c9f2b3e6a0d5c71",
+            "Read the mtime before the file",
+            "octocat",
+            "2026-12-08T09:55:00Z",
+        ),
+    ]
 }
 
 /// The Comments tab's fixture: a conversation with reviews and no review
@@ -266,7 +313,7 @@ fn threads() -> ThreadsBody {
         issue: vec![IssueComment {
             id: 1,
             author: "octocat".into(),
-            body: "Moved the mtime read before the parse, as suggested.".into(),
+            body: "Moved the mtime read before the parse in c47b1d8, as suggested.".into(),
             created_at: "2026-12-08T10:00:00Z".into(),
         }],
         reviews: vec![

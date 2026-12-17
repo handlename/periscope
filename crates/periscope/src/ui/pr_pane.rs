@@ -12,38 +12,40 @@ use gpui_component::diff::{
     Diff, DiffAnnotation, DiffDecoration, DiffGutterMarker, DiffLinePosition, DiffLineRange,
     DiffSide, DiffSpanHighlight, DiffState,
 };
-use gpui_component::input::{
-    Enter, Escape, IndentInline, InputEvent, InputState, MoveDown, MoveUp, Textarea, TextareaState,
-};
+use gpui_component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::link::Link;
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::tab::{Tab, TabBar};
 use gpui_component::{ActiveTheme, Disableable, Icon, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::checks::{CheckState, Tally, group};
+use periscope_core::commit_links::CommitRef;
 use periscope_core::diff::{DiffLine, LineKind, Side};
 use periscope_core::emoji::Completion;
 use periscope_core::find::DiffMatch;
 use periscope_core::note::{Effort, PointTarget, Severity};
 use periscope_core::pr::{CiState, PrKey, PrSummary};
-use periscope_core::prompt::FileChange;
+use periscope_core::prompt::{CommitInfo, FileChange};
 use periscope_core::suggestion;
 use rust_i18n::t;
 
-use crate::app_state::{AppState, Draft, PrBody, ReplyTarget, ThreadsBody};
+use crate::app_state::{
+    AppState, CommitBody, Draft, PrBody, ReplyTarget, ThreadsBody, UnsentTarget,
+};
 use crate::github::{DraftComment, ReviewEvent};
 use crate::icons::IconName;
 use crate::theme::{Palette, c, palette};
 use crate::theme::{alpha, radius, text};
 use crate::ui::find::{self, FindBar, FindOp, Findable};
-use crate::ui::review_form::ReviewForm;
+use crate::ui::review_form::{ReviewForm, Submitted};
 use crate::ui::threads::{self, JumpToThread, ThreadsView};
-use crate::ui::{details, diff_view, kit};
+use crate::ui::{commits, details, diff_view, emoji, kit};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrTab {
     Description,
     Diff,
     Comments,
+    Commits,
 }
 
 pub struct PrPane {
@@ -91,6 +93,12 @@ pub struct PrPane {
     /// thread starts folded, others open.
     pub(crate) thread_folds: HashSet<u64>,
     pub find: FindBar,
+    /// The commit the Commits tab shows instead of its list, with the PR it
+    /// was opened from.
+    pub(crate) open_commit: Option<(PrKey, CommitRef)>,
+    /// The commit last opened from each PR, marked in its list.
+    last_commit: HashMap<PrKey, CommitRef>,
+    commit_diffs: HashMap<CommitRef, Entity<DiffState>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -113,6 +121,22 @@ pub struct DraftEditor {
 }
 
 impl DraftEditor {
+    /// What the comment is written on, which its text is kept under when
+    /// the editor closes unsent.
+    pub fn target(&self) -> UnsentTarget {
+        if let Some(id) = self.editing {
+            UnsentTarget::Draft(id)
+        } else if self.on_file {
+            UnsentTarget::File(self.range.path().to_string())
+        } else {
+            UnsentTarget::Lines {
+                path: self.range.path().to_string(),
+                start: (side_of(self.range.side()), self.range.start() as u32),
+                end: (side_of(self.range.end_side()), self.range.end() as u32),
+            }
+        }
+    }
+
     /// The fill on the lines a draft of several lines is being written on:
     /// they stay selected until it is saved or cancelled, as on GitHub.
     pub fn decoration(&self, cx: &App) -> Option<DiffDecoration> {
@@ -127,6 +151,8 @@ impl DraftEditor {
 }
 
 const EDITOR_ID: &str = "draft-editor";
+/// The prefix of the annotation ids of comments closed unsent.
+const UNSENT_ID: &str = "unsent";
 const LINE_EDITOR_ID: &str = "diff-open-line";
 const FILE_COMMENT_ID: &str = "diff-comment-file";
 const INLINE_THREAD: &str = "inline-thread-";
@@ -158,6 +184,28 @@ fn position_of(comment: &DraftComment) -> DiffLinePosition {
         diff_side(comment.side),
         comment.line as usize,
     )
+}
+
+/// The range a comment on the whole file at `path` is kept under.
+fn file_range(path: &str) -> DiffLineRange {
+    DiffLineRange::new(path.to_string(), DiffSide::Modified, 0, 0)
+}
+
+/// The lines a comment kept unsent on `target` is on, or None when it is
+/// not on lines.
+fn range_of_target(target: &UnsentTarget) -> Option<DiffLineRange> {
+    match target {
+        UnsentTarget::Lines { path, start, end } => Some(
+            DiffLineRange::new(
+                path.clone(),
+                diff_side(start.0),
+                start.1 as usize,
+                end.1 as usize,
+            )
+            .with_end_side(diff_side(end.0)),
+        ),
+        _ => None,
+    }
 }
 
 /// The lines a multi-line draft covers, to mark in the diff.
@@ -228,8 +276,99 @@ impl PrPane {
             details: details::Toggled::new(),
             thread_folds: HashSet::new(),
             find,
+            open_commit: None,
+            last_commit: HashMap::new(),
+            commit_diffs: HashMap::new(),
             _subscriptions: subscriptions,
         }
+    }
+
+    /// Shows `commit` in the Commits tab, fetching it if it is not loaded.
+    pub fn open_commit(&mut self, commit: CommitRef, cx: &mut Context<Self>) {
+        let Some(key) = self.state.read(cx).selected.clone() else {
+            return;
+        };
+        self.state
+            .update(cx, |s, cx| s.load_commit(commit.clone(), cx));
+        self.last_commit.insert(key.clone(), commit.clone());
+        self.open_commit = Some((key, commit));
+        self.set_tab(PrTab::Commits, cx);
+    }
+
+    /// Goes back from a commit to the PR's list of commits.
+    pub fn close_commit(&mut self, cx: &mut Context<Self>) {
+        self.open_commit = None;
+        cx.notify();
+    }
+
+    fn commit_list(
+        &self,
+        key: &PrKey,
+        commits: &[CommitInfo],
+        scroll: &gpui::ScrollHandle,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pane = cx.entity().downgrade();
+        commits::list(
+            key,
+            commits,
+            self.last_commit.get(key),
+            scroll,
+            Rc::new(move |commit, _, cx| {
+                pane.update(cx, |this, cx| this.open_commit(commit, cx))
+                    .ok();
+            }),
+            palette(cx),
+            cx.theme().mono_font_family.clone(),
+        )
+    }
+
+    fn commit_view(
+        &mut self,
+        key: &PrKey,
+        commit: &CommitRef,
+        commits: &[CommitInfo],
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let state = self.state.read(cx);
+        let body = state.commit_bodies.get(commit).cloned();
+        let hide = state.settings.hide_whitespace;
+        let links = super::CommitLinks::of(state, key);
+        let in_pr = commit.owner.eq_ignore_ascii_case(&key.owner)
+            && commit.repo.eq_ignore_ascii_case(&key.repo)
+            && commits.iter().any(|c| c.sha.starts_with(&commit.sha));
+        let diff = match &body {
+            Some(CommitBody::Loaded(detail)) => Some(
+                self.commit_diffs
+                    .entry(commit.clone())
+                    .or_insert_with(|| {
+                        diff_view::new_state(&detail.files, &HashSet::new(), hide, cx)
+                    })
+                    .clone(),
+            ),
+            _ => None,
+        };
+        let pane = cx.entity().downgrade();
+        commits::view(
+            commit,
+            body.as_ref(),
+            in_pr,
+            diff,
+            &links,
+            move |_, cx| {
+                pane.update(cx, |this, cx| this.close_commit(cx)).ok();
+            },
+            palette(cx),
+            cx.theme().mono_font_family.clone(),
+        )
+    }
+
+    /// The commit the Commits tab shows for `key`, if one is open.
+    fn shown_commit(&self, key: &PrKey) -> Option<&CommitRef> {
+        self.open_commit
+            .as_ref()
+            .filter(|(k, _)| k == key)
+            .map(|(_, c)| c)
     }
 
     /// Shows the diff at a review point's lines on the new side, in the
@@ -427,25 +566,29 @@ impl PrPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.start_editor(range, false, window, cx);
+        self.start_editor(range, false, None, window, cx);
     }
 
     /// Starts a draft on the whole file at `path`, shown under its header.
     pub fn open_file_editor(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let range = DiffLineRange::new(path.to_string(), DiffSide::Modified, 0, 0);
-        self.start_editor(&range, true, window, cx);
+        self.start_editor(&file_range(path), true, None, window, cx);
     }
 
+    /// Opens the editor on `range` (or its file), or on draft `editing`
+    /// with its comment `.0`. What was written there and closed unsent
+    /// comes back in it; an editor already open closes and keeps its text.
     fn start_editor(
         &mut self,
         range: &DiffLineRange,
         on_file: bool,
+        editing: Option<(u64, String)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(key) = self.state.read(cx).selected.clone() else {
             return;
         };
+        self.close_editor(cx);
         let position = DiffLinePosition::new(range.path().clone(), range.end_side(), range.end());
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
@@ -456,7 +599,6 @@ impl PrPane {
                     t!("draft.placeholder").to_string()
                 })
         });
-        input.update(cx, |s, cx| s.focus(window, cx));
         // Cmd-Shift-Enter is bound to the single comment; the input keeps
         // Cmd-Enter, and says so with this event.
         let subscription = cx.subscribe(&input, |this, _, event: &InputEvent, cx| match event {
@@ -470,62 +612,57 @@ impl PrPane {
             }
             _ => {}
         });
-        self.editor = Some(DraftEditor {
+        let (editing, body) = editing.unzip();
+        let editor = DraftEditor {
             key,
             range: range.clone(),
             position,
-            input,
+            input: input.clone(),
             preview: false,
             emoji: None,
-            editing: None,
+            editing,
             on_file,
             _subscription: subscription,
+        };
+        let target = editor.target();
+        let text = self
+            .state
+            .update(cx, |s, _| s.take_unsent(&editor.key, &target))
+            .or(body);
+        input.update(cx, |s, cx| {
+            if let Some(text) = text {
+                s.set_value(text, window, cx);
+            }
+            s.focus(window, cx);
         });
+        self.editor = Some(editor);
         cx.notify();
     }
 
     /// The emoji offered for the `:name` at the draft's cursor, brought up to
-    /// date with the text, keeping the choice while the name is unchanged.
-    /// Closed choices open again only when the text `changed`.
+    /// date with the text (see `emoji::refresh`).
     fn emoji(&mut self, changed: bool, cx: &App) -> Option<&mut Completion> {
         let editor = self.editor.as_mut()?;
-        if editor.emoji.is_none() && !changed {
-            return None;
-        }
         let input = editor.input.read(cx);
-        let mut fresh = Completion::at(&input.value(), input.cursor());
-        if let (Some(fresh), Some(old)) = (&mut fresh, &editor.emoji)
-            && fresh.range == old.range
-            && fresh.choices == old.choices
-        {
-            fresh.selected = old.selected;
-        }
-        editor.emoji = fresh;
-        editor.emoji.as_mut()
+        emoji::refresh(&mut editor.emoji, input, changed)
     }
 
     /// Handles a key of the emoji choices; false when none are offered.
     pub fn emoji_key(
         &mut self,
-        key: EmojiKey,
+        key: emoji::Key,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(emoji) = self.emoji(false, cx) else {
+        let Some(editor) = self.editor.as_mut() else {
             return false;
         };
-        match key {
-            EmojiKey::Up => emoji.step(-1),
-            EmojiKey::Down => emoji.step(1),
-            EmojiKey::Accept => {
-                let (range, chosen) = (emoji.range.clone(), emoji.chosen());
-                self.insert_emoji(range, chosen.emoji, window, cx);
-            }
-            EmojiKey::Close => {
-                if let Some(e) = &mut self.editor {
-                    e.emoji = None;
-                }
-            }
+        let input = editor.input.read(cx);
+        let Some(accepted) = emoji::apply(&mut editor.emoji, input, key) else {
+            return false;
+        };
+        if let Some((range, chosen)) = accepted {
+            self.insert_emoji(range, chosen, window, cx);
         }
         cx.notify();
         true
@@ -534,19 +671,14 @@ impl PrPane {
     fn insert_emoji(
         &mut self,
         range: std::ops::Range<usize>,
-        emoji: &str,
+        chosen: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(editor) = &self.editor else {
             return;
         };
-        let emoji = emoji.to_string();
-        editor.input.update(cx, |s, cx| {
-            s.set_selected_range(range, cx);
-            s.replace(emoji, window, cx);
-            s.focus(window, cx);
-        });
+        emoji::insert(&editor.input, range, chosen, window, cx);
         self.emoji(true, cx);
     }
 
@@ -578,21 +710,52 @@ impl PrPane {
             return;
         };
         let comment = draft.comment.clone();
-        if comment.on_file {
-            self.open_file_editor(&comment.path, window, cx);
+        let range = if comment.on_file {
+            file_range(&comment.path)
         } else {
-            let range = range_of(&comment).unwrap_or_else(|| {
+            range_of(&comment).unwrap_or_else(|| {
                 let at = position_of(&comment);
                 DiffLineRange::new(at.path().clone(), at.side(), at.line(), at.line())
-            });
-            self.open_editor(&range, window, cx);
+            })
+        };
+        self.start_editor(
+            &range,
+            comment.on_file,
+            Some((id, comment.body)),
+            window,
+            cx,
+        );
+    }
+
+    /// Reopens the editor on the comment kept unsent on `target`.
+    pub fn resume_unsent(
+        &mut self,
+        target: &UnsentTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match target {
+            UnsentTarget::Lines { .. } => {
+                if let Some(range) = range_of_target(target) {
+                    self.open_editor(&range, window, cx);
+                }
+            }
+            UnsentTarget::File(path) => self.open_file_editor(path, window, cx),
+            UnsentTarget::Draft(id) => self.edit_draft(*id, window, cx),
+            UnsentTarget::Review => self.open_review_form(window, cx),
+            // A reply goes on in its thread's own box.
+            UnsentTarget::Reply(_) => {}
         }
-        if let Some(editor) = &mut self.editor {
-            editor.editing = Some(id);
-            editor
-                .input
-                .update(cx, |s, cx| s.set_value(comment.body, window, cx));
-        }
+    }
+
+    /// Forgets the comment kept unsent on `target` of the selected PR.
+    pub fn discard_unsent(&mut self, target: &UnsentTarget, cx: &mut Context<Self>) {
+        self.state.update(cx, |s, cx| {
+            if let Some(key) = s.selected.clone() {
+                s.take_unsent(&key, target);
+                cx.notify();
+            }
+        });
     }
 
     /// Adds the comment being written to the pending review, or puts it in
@@ -908,11 +1071,24 @@ impl PrPane {
             .filter(|f| f.read(cx).key() == selected)
     }
 
+    /// Closes the review form, keeping the summary written in it for when
+    /// the form of its PR opens again.
+    fn close_review_form(&mut self, cx: &mut Context<Self>) {
+        let Some(form) = self.review_form.take() else {
+            return;
+        };
+        let form = form.read(cx);
+        let key = form.key().clone();
+        let text = form.body.read(cx).value().to_string();
+        self.state
+            .update(cx, |s, _| s.keep_unsent(&key, UnsentTarget::Review, text));
+        cx.notify();
+    }
+
     /// Opens the selected PR's review form, or closes it when it is open.
     pub fn toggle_review_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.open_form(cx).is_some() {
-            self.review_form = None;
-            cx.notify();
+            self.close_review_form(cx);
         } else {
             self.open_review_form(window, cx);
         }
@@ -934,6 +1110,19 @@ impl PrPane {
         }
     }
 
+    /// Closes the draft comment editor, keeping what was written in it for
+    /// when the editor opens there again.
+    pub fn close_editor(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = self.editor.take() else {
+            return;
+        };
+        let text = editor.input.read(cx).value().to_string();
+        let target = editor.target();
+        self.state
+            .update(cx, |s, _| s.keep_unsent(&editor.key, target, text));
+        cx.notify();
+    }
+
     /// Closes the draft comment editor, dropping what was written in it.
     pub fn discard_editor(&mut self, cx: &mut Context<Self>) {
         if self.editor.take().is_some() {
@@ -945,13 +1134,25 @@ impl PrPane {
         let Some(key) = self.state.read(cx).selected.clone() else {
             return;
         };
+        // The form of another PR closes, keeping its summary.
+        self.close_review_form(cx);
         let state = self.state.clone();
         let form = cx.new(|cx| ReviewForm::new(state, key, window, cx));
+        // Once sent, the form is done: it closes and a toast says so.
+        cx.subscribe_in(&form, window, |this, form, _: &Submitted, window, cx| {
+            if this.review_form.as_ref() == Some(form) {
+                this.review_form = None;
+                crate::ui::root::focus_panes(window, cx);
+                cx.notify();
+            }
+        })
+        .detach();
         self.review_form = Some(form);
         cx.notify();
     }
 
     fn diff_element(&self, diff: &Entity<DiffState>, key: &PrKey, cx: &mut Context<Self>) -> Diff {
+        let commit_links = super::CommitLinks::of(self.state.read(cx), key);
         let drafts = self
             .state
             .read(cx)
@@ -1014,6 +1215,19 @@ impl PrPane {
                 DiffAnnotation::line(EDITOR_ID, e.position.clone())
             });
         }
+        // Comments closed unsent stay under their lines (or file header),
+        // ready to go on with.
+        let unsent = unsent_in_diff(self.state.read(cx), key);
+        annotations.extend(unsent.iter().map(|(id, target, _)| match target {
+            UnsentTarget::File(path) => DiffAnnotation::file(id.clone(), path.clone()),
+            _ => {
+                let range = range_of_target(target).expect("on lines");
+                DiffAnnotation::line(
+                    id.clone(),
+                    DiffLinePosition::new(range.path().clone(), range.end_side(), range.end()),
+                )
+            }
+        }));
         let decorations: Vec<DiffDecoration> = drafts
             .iter()
             .filter_map(|d| range_of(&d.comment))
@@ -1216,19 +1430,24 @@ impl PrPane {
                         &threads::Folding {
                             toggled: &details,
                             on_toggle: &on_toggle,
-                            mono: cx.theme().mono_font_family.clone(),
+                            code: crate::theme::code_font(cx),
+                            commits: commit_links.clone(),
+                            key: &key,
                         },
                         reply,
                         p,
                     );
                 }
+                if let Some((_, target, text)) = unsent.iter().find(|(id, ..)| id == name) {
+                    return unsent_view(name, target, text, &pane, p);
+                }
                 if name.as_ref() == EDITOR_ID {
                     return match &editor {
-                        Some((input, preview, emoji, original)) => {
+                        Some((input, preview, completion, original)) => {
                             let preview = preview.then(|| {
-                                comment_preview(input, original, &details, &on_toggle, p, cx)
+                                comment_preview(input, original, &details, &on_toggle, &key, p, cx)
                             });
-                            draft_editor(input, preview, emoji.as_ref(), &pane, p)
+                            draft_editor(input, preview, completion.as_ref(), &pane, p)
                         }
                         None => div().into_any_element(),
                     };
@@ -1245,7 +1464,9 @@ impl PrPane {
                         &threads::Folding {
                             toggled: &details,
                             on_toggle: &on_toggle,
-                            mono: cx.theme().mono_font_family.clone(),
+                            code: crate::theme::code_font(cx),
+                            commits: commit_links.clone(),
+                            key: &key,
                         },
                         p,
                         cx,
@@ -1296,6 +1517,108 @@ impl PrPane {
     }
 }
 
+/// The comments of `key` closed unsent on lines or files, each with the id
+/// of its annotation in the diff, in a steady order.
+fn unsent_in_diff(state: &AppState, key: &PrKey) -> Vec<(SharedString, UnsentTarget, String)> {
+    let mut unsent: Vec<_> = state
+        .unsent
+        .get(key)
+        .into_iter()
+        .flatten()
+        .filter(|(t, _)| matches!(t, UnsentTarget::Lines { .. } | UnsentTarget::File(_)))
+        .map(|(t, text)| {
+            let id = match t {
+                UnsentTarget::Lines { path, start, end } => format!(
+                    "{UNSENT_ID}-{path}-{:?}{}-{:?}{}",
+                    start.0, start.1, end.0, end.1
+                ),
+                UnsentTarget::File(path) => format!("{UNSENT_ID}-{path}"),
+                _ => unreachable!(),
+            };
+            (SharedString::from(id), t.clone(), text.clone())
+        })
+        .collect();
+    unsent.sort_by(|a, b| a.0.cmp(&b.0));
+    unsent
+}
+
+/// A comment closed unsent: its first line, with buttons to go on writing
+/// it or to drop it.
+fn unsent_view(
+    id: &SharedString,
+    target: &UnsentTarget,
+    text: &str,
+    pane: &Entity<PrPane>,
+    p: &'static Palette,
+) -> AnyElement {
+    let first = text.trim().lines().next().unwrap_or_default().to_string();
+    let (resume, discard) = (pane.clone(), pane.clone());
+    let (resume_target, discard_target) = (target.clone(), target.clone());
+    annotation_box(p)
+        .id(id.clone())
+        .debug_selector({
+            let id = id.clone();
+            move || id.to_string()
+        })
+        .border_color(c(p.line))
+        .child(
+            h_flex()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(text::XS)
+                        .text_color(c(p.muted))
+                        .child(t!("draft.unsent").to_string()),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(c(p.muted))
+                        .child(first),
+                )
+                .child(
+                    div()
+                        .debug_selector({
+                            let id = format!("{id}-resume");
+                            move || id
+                        })
+                        .child(
+                            Button::new(SharedString::from(format!("{id}-resume")))
+                                .ghost()
+                                .xsmall()
+                                .label(t!("draft.resume").to_string())
+                                .on_click(move |_, window, cx: &mut App| {
+                                    resume.update(cx, |this, cx| {
+                                        this.resume_unsent(&resume_target, window, cx)
+                                    });
+                                }),
+                        ),
+                )
+                .child(
+                    div()
+                        .debug_selector({
+                            let id = format!("{id}-discard");
+                            move || id
+                        })
+                        .child(
+                            Button::new(SharedString::from(format!("{id}-discard")))
+                                .ghost()
+                                .xsmall()
+                                .label(t!("draft.discard").to_string())
+                                .on_click(move |_, _, cx: &mut App| {
+                                    discard.update(cx, |this, cx| {
+                                        this.discard_unsent(&discard_target, cx)
+                                    });
+                                }),
+                        ),
+                ),
+        )
+        .into_any_element()
+}
+
 fn annotation_box(p: &Palette) -> gpui::Div {
     v_flex()
         .gap_1()
@@ -1310,60 +1633,17 @@ fn annotation_box(p: &Palette) -> gpui::Div {
         .text_size(text::MD)
 }
 
-#[derive(Debug, Clone, Copy)]
-pub enum EmojiKey {
-    Up,
-    Down,
-    Accept,
-    Close,
-}
-
-/// The emoji offered for the `:name` being typed, the selected one marked.
-fn emoji_choices(completion: &Completion, pane: &Entity<PrPane>, p: &Palette) -> AnyElement {
-    let selected = completion.selected;
-    let soft = c(p.accent_soft);
-    v_flex()
-        .id("emoji-choices")
-        .debug_selector(|| "emoji-choices".into())
-        .py_1()
-        .rounded(radius::SM)
-        .border_1()
-        .border_color(c(p.line))
-        .bg(c(p.bg))
-        .children(completion.choices.iter().enumerate().map(|(i, choice)| {
-            let pane = pane.clone();
-            let range = completion.range.clone();
-            let emoji = choice.emoji;
-            let id = format!("emoji-{}", choice.shortcode);
-            h_flex()
-                .id(SharedString::from(id.clone()))
-                .debug_selector(move || id)
-                .gap_2()
-                .px_2()
-                .cursor_pointer()
-                .when(i == selected, |el| el.bg(soft))
-                .child(emoji)
-                .child(format!(":{}:", choice.shortcode))
-                .on_click(move |_, window, cx| {
-                    pane.update(cx, |this, cx| {
-                        this.insert_emoji(range.clone(), emoji, window, cx);
-                        cx.notify();
-                    });
-                })
-        }))
-        .into_any_element()
-}
-
 fn draft_editor(
     input: &Entity<TextareaState>,
     preview: Option<AnyElement>,
-    emoji: Option<&Completion>,
+    completion: Option<&Completion>,
     pane: &Entity<PrPane>,
     p: &Palette,
 ) -> AnyElement {
     let save = pane.clone();
     let post = pane.clone();
     let cancel = pane.clone();
+    let discard = pane.clone();
     let previewing = preview.is_some();
     let mode = |id: &'static str, label: String, selected: bool| {
         let pane = pane.clone();
@@ -1381,89 +1661,89 @@ fn draft_editor(
     };
     // While emoji are offered, these keys choose among them instead of
     // reaching the input.
-    let key = |key: EmojiKey| {
+    let on_key: emoji::OnKey = {
         let pane = pane.clone();
-        move |window: &mut Window, cx: &mut App| {
-            if pane.update(cx, |this, cx| this.emoji_key(key, window, cx)) {
-                cx.stop_propagation();
-            }
-        }
+        Rc::new(move |key, window, cx| pane.update(cx, |this, cx| this.emoji_key(key, window, cx)))
     };
-    let (up, down, enter, tab, escape) = (
-        key(EmojiKey::Up),
-        key(EmojiKey::Down),
-        key(EmojiKey::Accept),
-        key(EmojiKey::Accept),
-        key(EmojiKey::Close),
-    );
-    annotation_box(p)
-        .id(EDITOR_ID)
-        .key_context("DraftEditor")
-        .debug_selector(|| EDITOR_ID.into())
-        .capture_action(move |_: &MoveUp, window, cx| up(window, cx))
-        .capture_action(move |_: &MoveDown, window, cx| down(window, cx))
-        .capture_action(move |e: &Enter, window, cx| {
-            if !e.secondary {
-                enter(window, cx);
-            }
-        })
-        .capture_action(move |_: &IndentInline, window, cx| tab(window, cx))
-        .capture_action(move |_: &Escape, window, cx| escape(window, cx))
-        .child(
-            h_flex()
-                .gap_1()
-                .child(mode(
-                    "draft-write",
-                    t!("draft.write").to_string(),
-                    !previewing,
-                ))
-                .child(mode(
-                    "draft-preview",
-                    t!("draft.preview").to_string(),
-                    previewing,
-                )),
-        )
-        .child(match preview {
-            Some(preview) => preview,
-            None => Textarea::new(input).into_any_element(),
-        })
-        .when_some(emoji.filter(|_| !previewing), |el, emoji| {
-            el.child(emoji_choices(emoji, pane, p))
-        })
-        .child(
-            h_flex()
-                .gap_2()
-                .child(
-                    Button::new("draft-save")
-                        .primary()
-                        .xsmall()
-                        .label(t!("draft.save").to_string())
-                        .tooltip(t!("draft.save_tip").to_string())
-                        .on_click(move |_, _, cx: &mut App| {
-                            save.update(cx, |this, cx| this.save_draft(cx));
-                        }),
-                )
-                .child(
-                    Button::new("draft-post")
-                        .outline()
-                        .xsmall()
-                        .label(t!("draft.post").to_string())
-                        .tooltip(t!("draft.post_tip").to_string())
-                        .on_click(move |_, _, cx: &mut App| {
-                            post.update(cx, |this, cx| this.post_comment(cx));
-                        }),
-                )
-                .child(
-                    Button::new("draft-cancel")
-                        .ghost()
-                        .xsmall()
-                        .label(t!("draft.cancel").to_string())
-                        .on_click(move |_, _, cx: &mut App| {
-                            cancel.update(cx, |this, cx| this.discard_editor(cx));
-                        }),
-                ),
-        )
-        .into_any_element()
+    emoji::capture_keys(
+        annotation_box(p)
+            .id(EDITOR_ID)
+            .key_context("DraftEditor")
+            .debug_selector(|| EDITOR_ID.into()),
+        on_key,
+    )
+    .child(
+        h_flex()
+            .gap_1()
+            .child(mode(
+                "draft-write",
+                t!("draft.write").to_string(),
+                !previewing,
+            ))
+            .child(mode(
+                "draft-preview",
+                t!("draft.preview").to_string(),
+                previewing,
+            )),
+    )
+    .child(match preview {
+        Some(preview) => preview,
+        None => Textarea::new(input).into_any_element(),
+    })
+    .when_some(completion.filter(|_| !previewing), |el, completion| {
+        let pane = pane.clone();
+        let on_pick: emoji::OnPick = Rc::new(move |range, chosen, window, cx| {
+            pane.update(cx, |this, cx| {
+                this.insert_emoji(range, chosen, window, cx);
+                cx.notify();
+            })
+        });
+        el.child(emoji::choices("emoji", completion, on_pick, p))
+    })
+    .child(
+        h_flex()
+            .gap_2()
+            .child(
+                Button::new("draft-save")
+                    .primary()
+                    .xsmall()
+                    .label(t!("draft.save").to_string())
+                    .tooltip(t!("draft.save_tip").to_string())
+                    .on_click(move |_, _, cx: &mut App| {
+                        save.update(cx, |this, cx| this.save_draft(cx));
+                    }),
+            )
+            .child(
+                Button::new("draft-post")
+                    .outline()
+                    .xsmall()
+                    .label(t!("draft.post").to_string())
+                    .tooltip(t!("draft.post_tip").to_string())
+                    .on_click(move |_, _, cx: &mut App| {
+                        post.update(cx, |this, cx| this.post_comment(cx));
+                    }),
+            )
+            .child(
+                Button::new("draft-cancel")
+                    .ghost()
+                    .xsmall()
+                    .label(t!("draft.close").to_string())
+                    .tooltip(t!("draft.close_tip").to_string())
+                    .on_click(move |_, _, cx: &mut App| {
+                        cancel.update(cx, |this, cx| this.close_editor(cx));
+                    }),
+            )
+            .child(
+                Button::new("draft-discard")
+                    .ghost()
+                    .xsmall()
+                    .label(t!("draft.discard").to_string())
+                    .on_click(move |_, _, cx: &mut App| {
+                        discard.update(cx, |this, cx| this.discard_editor(cx));
+                    }),
+            ),
+    )
+    .into_any_element()
 }
 
 /// The draft comment rendered as GitHub would show it.
@@ -1472,6 +1752,7 @@ fn comment_preview(
     original: &[DiffLine],
     toggled: &details::Toggled,
     on_toggle: &details::OnToggle,
+    key: &PrKey,
     p: &Palette,
     cx: &App,
 ) -> AnyElement {
@@ -1489,7 +1770,9 @@ fn comment_preview(
             &threads::Folding {
                 toggled,
                 on_toggle,
-                mono: cx.theme().mono_font_family.clone(),
+                code: crate::theme::code_font(cx),
+                commits: super::CommitLinks::default(),
+                key,
             },
             &|id, text| {
                 gpui_component::text::TextView::markdown(SharedString::from(id), text)
@@ -1580,7 +1863,15 @@ fn draft_view(
                                     .to_string()
                             }
                             None => t!("draft.label").to_string(),
-                        }),
+                        })
+                        // An edit closed unsaved comes back with Edit.
+                        .when(
+                            state
+                                .read(cx)
+                                .unsent(&key, &UnsentTarget::Draft(id))
+                                .is_some(),
+                            |el| el.child(format!(" · {}", t!("draft.unsaved_edit"))),
+                        ),
                 )
                 .child(
                     h_flex()
@@ -1671,15 +1962,24 @@ impl Render for PrPane {
                 PrTab::Description => 0,
                 PrTab::Diff => 1,
                 PrTab::Comments => 2,
+                PrTab::Commits => 3,
             })
             .child(Tab::new().label(t!("pr.description").to_string()))
             .child(Tab::new().label(t!("pr.diff").to_string()))
             .child(Tab::new().label(t!("pr.comments").to_string()))
+            .child(Tab::new().label(t!("pr.commits").to_string()))
             .on_click(cx.listener(|this, ix: &usize, _, cx| {
                 let tab = match ix {
                     0 => PrTab::Description,
                     1 => PrTab::Diff,
-                    _ => PrTab::Comments,
+                    2 => PrTab::Comments,
+                    _ => {
+                        // The tab, clicked again, goes back to the list.
+                        if this.tab == PrTab::Commits {
+                            this.open_commit = None;
+                        }
+                        PrTab::Commits
+                    }
                 };
                 this.set_tab(tab, cx)
             }));
@@ -1835,8 +2135,23 @@ impl Render for PrPane {
                 meta,
                 files,
                 generated,
+                commits,
             }) => match self.tab {
                 PrTab::Comments => unreachable!("handled above"),
+                PrTab::Commits => match (self.shown_commit(&key).cloned(), &commits) {
+                    (Some(commit), _) => {
+                        let listed = commits.as_deref().unwrap_or_default();
+                        self.commit_view(&key, &commit, listed, cx)
+                    }
+                    (None, Ok(commits)) => self.commit_list(&key, commits, &scroll, cx),
+                    (None, Err(reason)) => div()
+                        .p_4()
+                        .child(kit::error_line(
+                            p,
+                            t!("pr.commits_load_failed", reason = reason).to_string(),
+                        ))
+                        .into_any_element(),
+                },
                 PrTab::Description => div()
                     .id("pr-description")
                     .debug_selector(|| "pr-description".into())
@@ -1857,7 +2172,7 @@ impl Render for PrPane {
                         let body = if meta.body.trim().is_empty() {
                             t!("pr.no_description").to_string()
                         } else {
-                            meta.body.clone()
+                            super::CommitLinks::of(self.state.read(cx), &key).apply(&meta.body)
                         };
                         details::render(
                             &format!("md-{}", key.file_stem()),
@@ -1868,7 +2183,7 @@ impl Render for PrPane {
                                 super::find::view(
                                     super::find::Pane::Pr,
                                     SharedString::from(id),
-                                    periscope_core::line_breaks::hard_breaks(&text),
+                                    threads::linked(&text, &key),
                                 )
                                 .image_source(crate::images::source)
                                 .selectable(true)

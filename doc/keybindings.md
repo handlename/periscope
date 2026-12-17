@@ -31,11 +31,11 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.pane.focusPr` | Move the keyboard to the PR pane | `cmd-2` |  |
 | `periscope.pane.focusNote` | Move the keyboard to the note | `cmd-3` |  |
 | `periscope.pane.focusAgents` | Move the keyboard to the agent conversations | `cmd-4` |  |
-| `periscope.pane.selectPrevious` | In the PR list, the previous PR; in the note, the previous review point; nothing in the other panes | `up`, `k` | `Panes` (`k`: `Panes && !Input && !Settings`) |
-| `periscope.pane.selectNext` | In the PR list, the next PR; in the note, the next review point; nothing in the other panes | `down`, `j` | `Panes` (`j`: `Panes && !Input && !Settings`) |
-| `periscope.note.commentOnPoint` | Start a draft review comment from the focused review point | `c` | `Panes && !Input && !Settings` |
-| `periscope.note.openPoint` | Open the focused review point in the diff, its lines in the middle of the view (from the PR list: move to the note) | `o`, `enter` | `Panes && !Input && !Settings` |
-| `periscope.note.openPointInEditor` | Open the focused review point's file at its first line in the editor from Settings | `e` | `Panes && !Input && !Settings` |
+| `periscope.pane.selectPrevious` | In the PR list, the previous PR; in the note, the previous review point; nothing in the other panes | `up`, `k` | `Panes` (`k`: `Panes && !Input && !Settings && !DiagramViewer`) |
+| `periscope.pane.selectNext` | In the PR list, the next PR; in the note, the next review point; nothing in the other panes | `down`, `j` | `Panes` (`j`: `Panes && !Input && !Settings && !DiagramViewer`) |
+| `periscope.note.commentOnPoint` | Start a draft review comment from the focused review point | `c` | `Panes && !Input && !Settings && !DiagramViewer` |
+| `periscope.note.openPoint` | Open the focused review point in the diff, its lines in the middle of the view (from the PR list: move to the note) | `o`, `enter` | `Panes && !Input && !Settings && !DiagramViewer` |
+| `periscope.note.openPointInEditor` | Open the focused review point's file at its first line in the editor from Settings | `e` | `Panes && !Input && !Settings && !DiagramViewer` |
 | `periscope.list.selectPrevious` | Previous PR, from any pane (a text field keeps the key for the start of its text) | `cmd-up` |  |
 | `periscope.list.selectNext` | Next PR, from any pane (a text field keeps the key for the end of its text) | `cmd-down` |  |
 | `periscope.list.groupByTopic` | Group the PR list by topic |  |  |
@@ -57,7 +57,7 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.draft.discard` | Close the comment being written, dropping its text |  |  |
 | `periscope.conversation.addSelection` | Quote the selection in the pane last clicked into the question to the agent | `cmd->` |  |
 | `periscope.conversation.focusInput` | Move the keyboard to the question to the agent, opening the agent conversations pane | `cmd-?` |  |
-| `periscope.conversation.quoteReviewPoint` | Quote the focused (or last clicked) review point in the note, or the first shown, into the question to the agent | `?` | `Panes && !Input && !Settings` |
+| `periscope.conversation.quoteReviewPoint` | Quote the focused (or last clicked) review point in the note, or the first shown, into the question to the agent | `?` | `Panes && !Input && !Settings && !DiagramViewer` |
 | `periscope.pane.findNext` | Next match | `cmd-g` |  |
 | `periscope.pane.findPrevious` | Previous match | `shift-cmd-g` |  |
 | `periscope.diff.openLineInEditor` | Open the diff line under the pointer, or else the one last clicked, in the editor |  |  |
@@ -67,6 +67,11 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.pr.showComments` | Comments tab | `ctrl-3` |  |
 | `periscope.note.previousStep` | Previous diagram step | `left` | `Panes` |
 | `periscope.note.nextStep` | Next diagram step | `right` | `Panes` |
+| `periscope.diagram.zoomIn` | Zoom in on the enlarged diagram | `cmd-=`, `cmd-+` | `DiagramViewer` |
+| `periscope.diagram.zoomOut` | Zoom out of the enlarged diagram | `cmd--` | `DiagramViewer` |
+| `periscope.diagram.actualSize` | Show the enlarged diagram at its actual size | `cmd-0` | `DiagramViewer` |
+| `periscope.diagram.fit` | Fit the enlarged diagram to the view | `shift-cmd-0` | `DiagramViewer` |
+| `periscope.diagram.close` | Close the enlarged diagram | `escape` | `DiagramViewer` |
 | `periscope.view.togglePrPane` | Show or hide the PR pane | `cmd-\` |  |
 | `periscope.view.toggleAgentPane` | Show or hide the agent conversations pane (in a narrow window, its drawer) | `alt-cmd-b` |  |
 | `periscope.view.toggleListPane` | Show or hide the PR list (in a narrow window, its drawer) | `cmd-b` |  |

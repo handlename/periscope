@@ -9,26 +9,33 @@ use gpui::{
 };
 use gpui_component::Root;
 use gpui_component::diff::{DiffLinePosition, DiffLineRange, DiffSide};
+use periscope_core::commit_links::CommitRef;
 use periscope_core::diff::Side;
 use periscope_core::note::{ReviewNote, Severity, parse_note};
 use periscope_core::pr::{PrKey, PrSummary};
-use periscope_core::prompt::{FileChange, PrMeta};
+use periscope_core::prompt::{CommitInfo, FileChange, PrMeta};
 use periscope_core::record::PrRecord;
 use periscope_core::settings::{PrGrouping, Settings};
 
-use crate::app_state::{AppState, PrBody, ReplyTarget, ReviewDisplay, SubmitState, ThreadsBody};
+use crate::app_state::{
+    AppState, PrBody, ReplyTarget, ReviewDisplay, SubmitState, ThreadsBody, UnsentTarget,
+};
 use crate::claude::ClaudeCodeRunner;
 use crate::env::Tools;
 use crate::git::Git;
 use crate::github::{GitHubClient, Reaction, ReactionTarget, ReviewEvent};
 use crate::poller::Jobs;
 use crate::store::Store;
-use crate::ui::pr_pane::PrTab;
+use crate::ui::pr_pane::{PrPane, PrTab};
 use crate::ui::question::{LogOwner, QuestionStatus, question_status};
 use crate::ui::root::{
-    ApproveReview, GroupByCreatedNewest, GroupByCreatedOldest, GroupByRepository, RefreshList,
-    RefreshPr, RequestChanges, RootView, ShowComments, ShowDiff, ToggleChecks, ToggleReviewForm,
+    ApproveReview, GroupByCreatedNewest, GroupByCreatedOldest, GroupByRepository, OpenCommit,
+    RefreshList, RefreshPr, RequestChanges, RootView, ShowComments, ShowCommits, ShowDiff,
+    ToggleChecks, ToggleReviewForm,
 };
+
+const FIRST_COMMIT: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+const SECOND_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 
 const NOTE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -131,6 +138,20 @@ fn state() -> AppState {
                     patch: Some("@@ -1 +1 @@\n-old\n+new".into()),
                 }],
                 generated: std::collections::HashSet::new(),
+                commits: Ok(vec![
+                    CommitInfo {
+                        sha: FIRST_COMMIT.into(),
+                        message: "Add the cache\n\nKeeps the parsed config.".into(),
+                        author: "octocat".into(),
+                        date: "2026-12-01T00:00:00Z".into(),
+                    },
+                    CommitInfo {
+                        sha: SECOND_COMMIT.into(),
+                        message: "Use the cache".into(),
+                        author: "hubot".into(),
+                        date: "2026-12-02T00:00:00Z".into(),
+                    },
+                ]),
             },
         );
     }
@@ -666,6 +687,76 @@ fn draft_shown_in_diff_and_submitted(cx: &mut TestAppContext) {
         );
     });
     assert_eq!(cx.update(|_, cx| body.read(cx).value().to_string()), "");
+    // Sent, the form closes and a toast says so in its place.
+    assert!(cx.update(|_, cx| pane.read(cx).review_form.is_none()));
+    assert!(bounds(cx, "review-form".into()).is_none());
+    assert!(bounds(cx, "toast".into()).is_some());
+    let toast = cx.update(|_, cx| state.read(cx).toast.clone().expect("toast"));
+    assert_eq!(toast.pr, Some(key(1)));
+    assert!(toast.text.contains("acme/app#1"), "{}", toast.text);
+
+    // Its button shows the PR's comments, where the review now is.
+    let show = bounds(cx, "toast-show".into()).expect("show comments");
+    cx.simulate_click(show.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(cx.update(|_, cx| pane.read(cx).tab), PrTab::Comments);
+    assert!(bounds(cx, "toast".into()).is_none());
+}
+
+#[gpui::test]
+fn a_toast_goes_away_by_itself_unless_hovered(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.show_toast("Done".into(), None, cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, "toast".into()).is_some());
+    assert!(
+        bounds(cx, "toast-show".into()).is_none(),
+        "no PR, no button"
+    );
+
+    cx.update(|_, cx| state.update(cx, |s, _| s.pause_toast()));
+    cx.executor()
+        .advance_clock(crate::app_state::TOAST_DURATION * 2);
+    cx.run_until_parked();
+    assert!(bounds(cx, "toast".into()).is_some(), "kept while hovered");
+
+    cx.update(|_, cx| state.update(cx, |s, cx| s.resume_toast(cx)));
+    cx.executor()
+        .advance_clock(crate::app_state::TOAST_DURATION);
+    cx.run_until_parked();
+    assert!(bounds(cx, "toast".into()).is_none());
+}
+
+#[gpui::test]
+fn emoji_are_completed_in_the_review_summary(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    cx.update(|window, cx| pane.update(cx, |p, cx| p.open_review_form(window, cx)));
+    cx.run_until_parked();
+    let form = cx.update(|_, cx| pane.read(cx).review_form.clone().unwrap());
+    let body = cx.update(|_, cx| form.read(cx).body.clone());
+    cx.update(|window, cx| body.update(cx, |b, cx| b.focus(window, cx)));
+    let text = |cx: &mut VisualTestContext| cx.update(|_, cx| body.read(cx).value().to_string());
+
+    cx.simulate_input("Ship it :rocke");
+    cx.run_until_parked();
+    assert!(bounds(cx, "review-emoji-choices".into()).is_some());
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(text(cx), "Ship it 🚀");
+    assert!(bounds(cx, "review-emoji-choices".into()).is_none());
+    assert!(bounds(cx, "review-form".into()).is_some(), "the form stays");
+
+    cx.simulate_input(" :tad");
+    cx.run_until_parked();
+    let tada = bounds(cx, "review-emoji-tada".into()).unwrap();
+    cx.simulate_click(tada.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(text(cx), "Ship it 🚀 🎉");
 }
 
 #[gpui::test]
@@ -712,6 +803,11 @@ fn the_review_button_toggles_the_form_and_commands_submit(cx: &mut TestAppContex
         cx.update(|_, cx| state.read(cx).submits.get(&key(1)).cloned()),
         Some(SubmitState::Sent)
     );
+    assert!(
+        bounds(cx, "review-form".into()).is_none(),
+        "sent, it closes"
+    );
+    assert!(bounds(cx, "toast".into()).is_some());
 }
 
 #[gpui::test]
@@ -1928,14 +2024,19 @@ fn a_stack_is_grouped_and_listed_in_the_pr_pane(cx: &mut TestAppContext) {
         |n: u64, cx: &mut VisualTestContext| bounds(cx, format!("pr-row-{}", key(n).file_stem()));
     assert!(row_of(1, cx).is_some());
     assert!(row_of(2, cx).is_none(), "folded under the first PR");
+    assert!(bounds(cx, format!("stack-hidden-{}", key(1).file_stem())).is_some());
+    assert!(
+        bounds(cx, format!("stacked-{}", key(1).file_stem())).is_none(),
+        "the first PR's stack icon is the toggle"
+    );
     let toggle = bounds(cx, format!("stack-toggle-{}", key(1).file_stem())).unwrap();
     cx.simulate_click(toggle.center(), Modifiers::default());
     cx.run_until_parked();
     let selected = |cx: &mut VisualTestContext| cx.update(|_, cx| state.read(cx).selected.clone());
     assert_eq!(selected(cx), None, "the toggle does not open the PR");
-    for n in [1, 2] {
-        assert!(bounds(cx, format!("stacked-{}", key(n).file_stem())).is_some());
-    }
+    assert!(bounds(cx, format!("stack-toggle-{}", key(1).file_stem())).is_some());
+    assert!(bounds(cx, format!("stacked-{}", key(2).file_stem())).is_some());
+    assert!(bounds(cx, format!("stack-hidden-{}", key(1).file_stem())).is_none());
     let y = |n: u64, cx: &mut VisualTestContext| {
         bounds(cx, format!("pr-row-{}", key(n).file_stem()))
             .unwrap()
@@ -2777,6 +2878,35 @@ fn reactions_show_who_reacted_and_toggle(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn comment_permalinks_open_and_copy(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let _mocks = thread_mocks(&mut server);
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    // Tall enough that the conversation, under the reviews, is in view.
+    cx.simulate_resize(size(px(1800.), px(1400.)));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowComments);
+    cx.run_until_parked();
+
+    let click = |cx: &mut VisualTestContext, selector: &str| {
+        let b = bounds(cx, selector.into()).expect(selector);
+        cx.simulate_click(b.center(), Modifiers::default());
+        cx.run_until_parked();
+    };
+    click(cx, "open-link-comment-13");
+    assert_eq!(cx.opened_url(), Some(key(1).review_comment_url(13)));
+    click(cx, "open-link-comment-21");
+    assert_eq!(cx.opened_url(), Some(key(1).issue_comment_url(21)));
+    click(cx, "open-link-review-body-51");
+    assert_eq!(cx.opened_url(), Some(key(1).review_url(51)));
+
+    click(cx, "copy-link-comment-21");
+    let copied = cx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
+    assert_eq!(copied, Some(key(1).issue_comment_url(21)));
+}
+
+#[gpui::test]
 fn emoji_are_completed_after_a_colon(cx: &mut TestAppContext) {
     let (root, cx) = setup(cx);
     let state = cx.update(|_, cx| root.read(cx).state.clone());
@@ -3552,6 +3682,75 @@ fn svg_blocks_in_an_answer_are_drawn(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_wide_diagram_keeps_its_proportions_and_opens_enlarged(cx: &mut TestAppContext) {
+    let mut s = state();
+    s.records
+        .get_mut(&key(1))
+        .unwrap()
+        .questions
+        .push(periscope_core::record::Question {
+            id: 7,
+            asked_at: "2026-12-09T00:00:00Z".into(),
+            text: "Draw it".into(),
+            head_sha: None,
+            answer: Some(
+                "```svg\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"4000\" height=\"400\"><rect width=\"4000\" height=\"400\" fill=\"#4a90d9\"/></svg>\n```\n"
+                    .into(),
+            ),
+            error: None,
+        });
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let id = format!("question-{}-7-answer", key(1).file_stem());
+    // Shrunk to the pane's width, it is as tall as its proportions make
+    // it, with no empty space under it.
+    let drawn = bounds(cx, format!("mermaid-{id}-0")).expect("drawn");
+    let ratio = f32::from(drawn.size.width) / f32::from(drawn.size.height);
+    assert!(drawn.size.width < px(4000.), "{drawn:?}");
+    assert!(ratio > 6., "{drawn:?}");
+
+    let viewer = || {
+        let root = root.clone();
+        move |cx: &mut gpui::VisualTestContext| {
+            cx.update(|_, cx| root.read(cx).diagram.as_ref().map(|(v, _)| v.clone()))
+        }
+    };
+    let enlarge = bounds(cx, format!("mermaid-enlarge-{id}-0")).unwrap();
+    cx.simulate_click(enlarge.center(), Modifiers::default());
+    cx.run_until_parked();
+    let v = viewer()(cx).expect("enlarged");
+    let stage = bounds(cx, "diagram-stage".into()).unwrap();
+    let fit = cx.update(|_, cx| v.read(cx).zoom).expect("fitted");
+    assert!(
+        (fit - f32::from(stage.size.width) / 4000.).abs() < 0.01,
+        "{fit} {stage:?}"
+    );
+
+    cx.simulate_keystrokes("cmd-=");
+    let zoomed = cx.update(|_, cx| v.read(cx).zoom).unwrap();
+    assert!(zoomed > fit, "{zoomed} {fit}");
+    cx.simulate_keystrokes("cmd-0");
+    assert_eq!(cx.update(|_, cx| v.read(cx).zoom), Some(1.));
+    cx.simulate_keystrokes("shift-cmd-0");
+    assert_eq!(cx.update(|_, cx| v.read(cx).zoom), Some(fit));
+
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(viewer()(cx).is_none(), "closed");
+
+    // A click on the diagram opens it too, and a click outside closes it.
+    let drawn = bounds(cx, format!("mermaid-{id}-0")).unwrap();
+    cx.simulate_click(drawn.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(viewer()(cx).is_some());
+    cx.simulate_click(point(px(2.), px(2.)), Modifiers::default());
+    cx.run_until_parked();
+    assert!(viewer()(cx).is_none(), "closed by a click outside");
+}
+
+#[gpui::test]
 fn a_code_location_in_an_answer_opens_the_diff(cx: &mut TestAppContext) {
     let mut s = state();
     s.records
@@ -3831,6 +4030,40 @@ fn the_review_form_shows_drafts_rendered(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn many_drafts_scroll_under_the_review_buttons(cx: &mut TestAppContext) {
+    let server = mockito::Server::new();
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    let long = "A long draft that wraps.\n\n".repeat(8);
+    for _ in 0..12 {
+        write_draft(&root, cx, 1, &long);
+    }
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    cx.update(|window, cx| pane.update(cx, |p, cx| p.open_review_form(window, cx)));
+    cx.run_until_parked();
+    let pr = bounds(cx, "pane-pr".into()).expect("PR pane");
+    let form = bounds(cx, "review-form".into()).expect("review form");
+    let drafts = bounds(cx, "review-drafts".into()).expect("draft list");
+    let actions = bounds(cx, "review-actions".into()).expect("review buttons");
+    assert!(
+        form.size.height <= pr.size.height * 0.61,
+        "the form keeps to its share of the pane: {form:?} in {pr:?}"
+    );
+    assert!(
+        actions.bottom() <= form.bottom() && actions.bottom() <= pr.bottom(),
+        "the buttons stay in view: {actions:?} in {form:?}"
+    );
+    // The list's content runs past the form: what is cut off scrolls.
+    assert!(
+        drafts.size.height > form.size.height,
+        "the drafts overflow the form: {drafts:?} in {form:?}"
+    );
+}
+
+#[gpui::test]
 fn the_theme_follows_the_appearance_setting(cx: &mut TestAppContext) {
     use gpui_component::ActiveTheme;
     use periscope_core::settings::Appearance;
@@ -3853,6 +4086,82 @@ fn the_theme_follows_the_appearance_setting(cx: &mut TestAppContext) {
         };
         assert_eq!(cx.update(|_, cx| crate::theme::palette(cx).bg), expected);
     }
+}
+
+#[gpui::test]
+fn the_light_and_dark_themes_follow_their_settings(cx: &mut TestAppContext) {
+    use gpui_component::ActiveTheme;
+    use periscope_core::settings::Appearance;
+    let (root, cx) = setup_with(cx, state());
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    let save = |cx: &mut VisualTestContext, appearance, light: &str, dark: &str| {
+        cx.update(|_, cx| {
+            state.update(cx, |s, cx| {
+                let mut settings = s.settings.clone();
+                settings.appearance = appearance;
+                settings.light_theme = light.into();
+                settings.dark_theme = dark.into();
+                s.save_settings(settings, cx).ok();
+            })
+        });
+        cx.run_until_parked();
+    };
+    let gruvbox = crate::theme::theme_named("Gruvbox Dark", true);
+    save(cx, Appearance::Dark, "One Light", "Gruvbox Dark");
+    assert_eq!(
+        cx.update(|_, cx| crate::theme::palette(cx).name),
+        "Gruvbox Dark"
+    );
+    assert_eq!(
+        cx.update(|_, cx| cx.theme().background),
+        crate::theme::c(gruvbox.bg)
+    );
+    save(cx, Appearance::Light, "One Light", "Gruvbox Dark");
+    assert_eq!(
+        cx.update(|_, cx| crate::theme::palette(cx).name),
+        "One Light"
+    );
+    // A name the app does not bundle falls back to the default theme.
+    save(cx, Appearance::Light, "No Such Theme", "Gruvbox Dark");
+    assert_eq!(
+        cx.update(|_, cx| crate::theme::palette(cx).name),
+        crate::theme::LIGHT.name
+    );
+}
+
+#[gpui::test]
+fn settings_list_the_light_and_dark_themes(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    cx.simulate_resize(size(px(1800.), px(2000.)));
+    cx.update(|window, cx| root.update(cx, |r, cx| r.open_settings(window, cx)));
+    assert!(bounds(cx, "light-theme".into()).is_some());
+    assert!(bounds(cx, "dark-theme".into()).is_some());
+}
+
+#[gpui::test]
+fn the_ui_and_code_fonts_follow_their_settings(cx: &mut TestAppContext) {
+    use gpui::px;
+    use gpui_component::ActiveTheme;
+    let (root, cx) = setup_with(cx, state());
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| {
+        state.update(cx, |s, cx| {
+            let mut settings = s.settings.clone();
+            settings.ui_font_size = 18;
+            settings.code_font_size = 15;
+            s.save_settings(settings, cx).ok();
+        })
+    });
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    // The window's rem is the UI font size, so the type scale follows it.
+    assert_eq!(cx.update(|_, cx| cx.theme().font_size), px(18.));
+    assert_eq!(cx.update(|window, _| window.rem_size()), px(18.));
+    // Code keeps its own size, in the diff (mono_font_size / 16 rem) too.
+    assert_eq!(cx.update(|_, cx| crate::theme::code_font(cx).size), px(15.));
+    let diff =
+        cx.update(|window, cx| window.rem_size() * (f32::from(cx.theme().mono_font_size) / 16.));
+    assert!((f32::from(diff) - 15.).abs() < 0.01, "{diff:?}");
 }
 
 #[gpui::test]
@@ -4469,4 +4778,307 @@ fn shift_escape_zooms(cx: &mut TestAppContext) {
     assert!(cx.update(|_, cx| root.read(cx).zoomed.is_some()));
     cx.simulate_keystrokes("shift-escape");
     assert!(bounds(cx, "zoomed".into()).is_none());
+}
+
+#[gpui::test]
+fn commits_tab_lists_the_commits_and_opens_one(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let commit = server
+        .mock("GET", format!("/repos/acme/app/commits/{FIRST_COMMIT}").as_str())
+        .with_body(
+            serde_json::json!({
+                "sha": FIRST_COMMIT,
+                "author": { "login": "octocat" },
+                "commit": { "message": "Add the cache\n\nKeeps the parsed config.", "author": { "date": "2026-12-01T00:00:00Z" } },
+                "files": [{ "filename": "src/cache.rs", "status": "added", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+pub struct Cache;" }]
+            })
+            .to_string(),
+        )
+        .expect(1)
+        .create();
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowCommits);
+    cx.run_until_parked();
+    assert!(bounds(cx, "pr-commits".into()).is_some());
+    let second = bounds(cx, format!("commit-{SECOND_COMMIT}")).expect("second commit row");
+    let first = bounds(cx, format!("commit-{FIRST_COMMIT}")).expect("first commit row");
+    assert!(first.top() < second.top(), "oldest first");
+
+    cx.simulate_click(first.center(), Modifiers::default());
+    cx.run_until_parked();
+    commit.assert();
+    assert!(bounds(cx, "pr-commit".into()).is_some());
+    assert!(bounds(cx, "commit-subject".into()).is_some());
+    assert!(bounds(cx, "copy-sha".into()).is_some());
+
+    // Opening it again uses the commit already fetched (`expect(1)`).
+    let back = bounds(cx, "commit-back".into()).expect("back button");
+    cx.simulate_click(back.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(bounds(cx, "pr-commits".into()).is_some());
+    let first = bounds(cx, format!("commit-{FIRST_COMMIT}")).unwrap();
+    cx.simulate_click(first.center(), Modifiers::default());
+    cx.run_until_parked();
+    commit.assert();
+    assert!(bounds(cx, "commit-subject".into()).is_some());
+}
+
+#[gpui::test]
+fn a_commit_link_opens_the_commit_in_the_commits_tab(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let other = server
+        .mock("GET", "/repos/octo/lib/commits/abcdef1")
+        .with_status(404)
+        .with_body(r#"{"message":"Not Found"}"#)
+        .create();
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    cx.dispatch_action(OpenCommit(CommitRef::new("octo", "lib", "abcdef1")));
+    cx.run_until_parked();
+    other.assert();
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    let (tab, open) = cx.update(|_, cx| {
+        let p = pane.read(cx);
+        (p.tab, p.open_commit.clone())
+    });
+    assert_eq!(tab, PrTab::Commits);
+    assert_eq!(open.map(|(_, c)| c.sha), Some("abcdef1".to_string()));
+    // A commit of another repository, which GitHub could not give.
+    assert!(bounds(cx, "pr-commit".into()).is_some());
+    assert!(bounds(cx, "commit-subject".into()).is_none());
+}
+
+#[gpui::test]
+fn commit_hashes_link_to_the_prs_commits(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    let linked = cx.update(|_, cx| {
+        crate::ui::CommitLinks::of(state.read(cx), &key(1))
+            .apply("Fixed in a1b2c3d4 and 0123456789a, not 0123456.")
+    });
+    assert_eq!(
+        linked,
+        format!(
+            "Fixed in [`a1b2c3d`](https://github.com/acme/app/commit/{FIRST_COMMIT}) and [`0123456`](https://github.com/acme/app/commit/{SECOND_COMMIT}), not 0123456."
+        )
+    );
+}
+
+/// The text in the draft editor, or None when it is closed.
+fn editor_text(pane: &Entity<PrPane>, cx: &mut VisualTestContext) -> Option<String> {
+    cx.update(|_, cx| {
+        pane.read(cx)
+            .editor
+            .as_ref()
+            .map(|e| e.input.read(cx).value().to_string())
+    })
+}
+
+#[gpui::test]
+fn a_comment_closed_unsent_comes_back(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let (state, pane) = cx.update(|_, cx| {
+        let r = root.read(cx);
+        (r.state.clone(), r.pr_pane.clone())
+    });
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    // The new line 1, and the old line 1 it replaced.
+    let line = |n| match n {
+        1 => DiffLineRange::new("src/lib.rs", DiffSide::Modified, 1, 1),
+        _ => DiffLineRange::new("src/lib.rs", DiffSide::Original, 1, 1),
+    };
+    cx.update(|window, cx| {
+        pane.update(cx, |p, cx| {
+            p.open_editor(&line(1), window, cx);
+            let input = p.editor.as_ref().unwrap().input.clone();
+            input.update(cx, |s, cx| s.set_value("Why new?\nSecond line", window, cx));
+        })
+    });
+    cx.run_until_parked();
+
+    // Close keeps the text, shown under the line with its first line.
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.close_editor(cx)));
+    cx.run_until_parked();
+    assert_eq!(editor_text(&pane, cx), None);
+    let unsent = "unsent-src/lib.rs-Right1-Right1";
+    assert!(bounds(cx, unsent.into()).is_some());
+
+    // Opening another line keeps the first comment unsent too.
+    cx.update(|window, cx| pane.update(cx, |p, cx| p.open_editor(&line(2), window, cx)));
+    assert_eq!(editor_text(&pane, cx).as_deref(), Some(""));
+    cx.update(|window, cx| {
+        pane.update(cx, |p, cx| {
+            let input = p.editor.as_ref().unwrap().input.clone();
+            input.update(cx, |s, cx| s.set_value("On the old line", window, cx));
+        })
+    });
+    cx.update(|window, cx| pane.update(cx, |p, cx| p.open_editor(&line(1), window, cx)));
+    assert_eq!(
+        editor_text(&pane, cx).as_deref(),
+        Some("Why new?\nSecond line")
+    );
+    cx.update(|_, cx| {
+        let s = state.read(cx);
+        let target = |side| UnsentTarget::Lines {
+            path: "src/lib.rs".into(),
+            start: (side, 1),
+            end: (side, 1),
+        };
+        assert!(
+            s.unsent(&key(1), &target(Side::Right)).is_none(),
+            "taken back"
+        );
+        assert_eq!(
+            s.unsent(&key(1), &target(Side::Left)).map(String::as_str),
+            Some("On the old line")
+        );
+    });
+
+    // Saved, it is no longer unsent.
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.save_draft(cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, unsent.into()).is_none());
+
+    // Discard drops the other one, from its row in the diff.
+    let other = "unsent-src/lib.rs-Left1-Left1";
+    let discard = bounds(cx, format!("{other}-discard")).expect("discard button");
+    cx.simulate_click(discard.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(bounds(cx, other.into()).is_none());
+    assert!(cx.update(|_, cx| state.read(cx).unsent.is_empty()));
+
+    // Discard in the editor drops what was written.
+    cx.update(|window, cx| {
+        pane.update(cx, |p, cx| {
+            p.open_file_editor("src/lib.rs", window, cx);
+            let input = p.editor.as_ref().unwrap().input.clone();
+            input.update(cx, |s, cx| s.set_value("On the file", window, cx));
+        })
+    });
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.close_editor(cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, "unsent-src/lib.rs".into()).is_some());
+    let resume = bounds(cx, "unsent-src/lib.rs-resume".into()).expect("continue button");
+    cx.simulate_click(resume.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(editor_text(&pane, cx).as_deref(), Some("On the file"));
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.discard_editor(cx)));
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| state.read(cx).unsent.is_empty()));
+}
+
+#[gpui::test]
+fn an_edit_of_a_draft_closed_unsaved_comes_back(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let (state, pane) = cx.update(|_, cx| {
+        let r = root.read(cx);
+        (r.state.clone(), r.pr_pane.clone())
+    });
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    write_draft(&root, cx, 1, "First");
+    let id = cx.update(|_, cx| state.read(cx).drafts[&key(1)][0].id);
+    cx.update(|window, cx| {
+        pane.update(cx, |p, cx| {
+            p.edit_draft(id, window, cx);
+            let input = p.editor.as_ref().unwrap().input.clone();
+            input.update(cx, |s, cx| s.set_value("First, edited", window, cx));
+        })
+    });
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.close_editor(cx)));
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let s = state.read(cx);
+        assert_eq!(s.drafts[&key(1)][0].comment.body, "First", "not saved");
+        assert!(s.unsent(&key(1), &UnsentTarget::Draft(id)).is_some());
+    });
+    cx.update(|window, cx| pane.update(cx, |p, cx| p.edit_draft(id, window, cx)));
+    assert_eq!(editor_text(&pane, cx).as_deref(), Some("First, edited"));
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.close_editor(cx)));
+
+    // Removing the draft forgets its edit.
+    cx.update(|_, cx| state.update(cx, |s, cx| s.remove_draft(&key(1), id, cx)));
+    assert!(cx.update(|_, cx| state.read(cx).unsent.is_empty()));
+}
+
+#[gpui::test]
+fn a_review_summary_closed_unsent_comes_back(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let (state, pane) = cx.update(|_, cx| {
+        let r = root.read(cx);
+        (r.state.clone(), r.pr_pane.clone())
+    });
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    cx.dispatch_action(ToggleReviewForm);
+    cx.run_until_parked();
+    let form = cx.update(|_, cx| pane.read(cx).review_form.clone().unwrap());
+    let body = cx.update(|_, cx| form.read(cx).body.clone());
+    cx.update(|window, cx| body.update(cx, |b, cx| b.set_value("Nice work", window, cx)));
+    cx.dispatch_action(ToggleReviewForm);
+    cx.run_until_parked();
+    assert!(bounds(cx, "review-form".into()).is_none());
+
+    // Another PR's form starts empty, and keeps its own summary.
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(2), cx)));
+    cx.dispatch_action(ToggleReviewForm);
+    cx.run_until_parked();
+    let form = cx.update(|_, cx| pane.read(cx).review_form.clone().unwrap());
+    let body = cx.update(|_, cx| form.read(cx).body.clone());
+    assert_eq!(cx.update(|_, cx| body.read(cx).value().to_string()), "");
+    cx.update(|window, cx| body.update(cx, |b, cx| b.set_value("For PR 2", window, cx)));
+
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ToggleReviewForm);
+    cx.run_until_parked();
+    let form = cx.update(|_, cx| pane.read(cx).review_form.clone().unwrap());
+    let body = cx.update(|_, cx| form.read(cx).body.clone());
+    assert_eq!(
+        cx.update(|_, cx| body.read(cx).value().to_string()),
+        "Nice work"
+    );
+    cx.update(|_, cx| {
+        let s = state.read(cx);
+        assert_eq!(
+            s.unsent(&key(2), &UnsentTarget::Review).map(String::as_str),
+            Some("For PR 2")
+        );
+    });
+}
+
+#[gpui::test]
+fn a_reply_closed_unsent_comes_back(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let _mocks = thread_mocks(&mut server);
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    let threads = cx.update(|_, cx| root.read(cx).pr_pane.read(cx).threads.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        threads.update(cx, |t, cx| {
+            t.start_reply(ReplyTarget::Thread(12), window, cx)
+        })
+    });
+    cx.run_until_parked();
+    cx.simulate_input("Will fix");
+    cx.update(|_, cx| threads.update(cx, |t, cx| t.close_reply(cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, "reply-box".into()).is_none());
+
+    cx.update(|window, cx| {
+        threads.update(cx, |t, cx| {
+            t.start_reply(ReplyTarget::Thread(12), window, cx)
+        })
+    });
+    let text = cx.update(|_, cx| threads.read(cx).input.read(cx).value().to_string());
+    assert_eq!(text, "Will fix");
 }

@@ -6,7 +6,7 @@
 //! everywhere is the point of the design system. Actions stay gpui-component
 //! `Button`s.
 
-use gpui::{Div, FontWeight, IntoElement, ParentElement, Styled, div};
+use gpui::{Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Styled, div};
 use gpui_component::Sizable;
 use gpui_component::{h_flex, v_flex};
 use periscope_core::note::Severity;
@@ -273,4 +273,38 @@ pub fn edited_tag(p: &Palette, id: impl Into<gpui::ElementId>, open: bool) -> gp
 /// appearances.
 pub fn scrim() -> gpui::Hsla {
     gpui::black().opacity(alpha::SCRIM)
+}
+
+/// A modal panel floating over the window on the `scrim` (Settings, the
+/// diagram viewer): `bg`, a `line` border, the `LG` radius and a large
+/// shadow. The caller sets its size.
+pub fn modal(p: &Palette) -> Div {
+    div()
+        .occlude()
+        .bg(c(p.bg))
+        .border_1()
+        .border_color(c(p.line))
+        .rounded(radius::LG)
+        .shadow_lg()
+        .overflow_hidden()
+}
+
+/// A toast: a short message floating at the bottom of the window, like Zed's
+/// status toast. A `surface` card with a `line` border, the `LG` radius and a
+/// large shadow, `MD` `fg` text; the caller adds an icon, the text, and
+/// ghost buttons.
+pub fn toast(p: &Palette) -> Div {
+    h_flex()
+        .flex_none()
+        .gap_2()
+        .py_1p5()
+        .pl_3()
+        .pr_1p5()
+        .rounded(radius::LG)
+        .border_1()
+        .border_color(c(p.line))
+        .bg(c(p.surface))
+        .shadow_lg()
+        .text_size(text::MD)
+        .text_color(c(p.fg))
 }

@@ -41,6 +41,7 @@ list:
     created_newest: 作成日 (新しい順)
   stacked: 他の PR とスタックになっています
   stack_hidden: "+%{count}"
+  stack_hidden_tip: "このスタックにあと %{count} 件の PR が折りたたまれています"
   stack_open: スタックの残りを表示
   stack_fold: スタックを折りたたむ
   unread: 前回開いてから更新があります
@@ -156,6 +157,17 @@ pr:
   refresh_failed: "再取得できませんでした: %{reason}"
   refresh: この PR を取得し直す
   comments: コメント
+  commits: コミット
+  commits_load_failed: "コミットを読み込めませんでした: %{reason}"
+  no_commits: コミットはありません。
+  back_to_commits: コミット一覧
+  copy_sha: SHA をコピー
+  sha_copied: コピーしました
+  commit_loading: コミットを読み込み中…
+  commit_load_failed: "コミットを読み込めませんでした: %{reason}"
+  commit_no_files: このコミットで変わるファイルはありません。
+  commit_not_in_pr: この PR のコミットではありません
+  commit_open_github: GitHub で開く
   stack_not_listed: 一覧にない PR
   stack_count: スタック（%{count} 件の PR）
   description: 説明
@@ -191,11 +203,22 @@ settings:
   no_match: "一致する設定はありません。"
   applies_now: "変更はすぐに反映されます。テキスト欄は離れたときか Return で保存されます。"
   search_placeholder: "設定を検索"
-  appearance: "テーマ"
+  appearance: "外観"
   appearance_system: "システム"
   appearance_light: "ライト"
   appearance_dark: "ダーク"
   appearance_hint: "システムは macOS の外観設定に従い、切り替えにも追従します。"
+  light_theme: "ライトテーマ"
+  light_theme_hint: "外観がライトのとき、またはシステムで macOS がライトのときに使うテーマです。"
+  dark_theme: "ダークテーマ"
+  dark_theme_hint: "外観がダークのとき、またはシステムで macOS がダークのときに使うテーマです。"
+  ui_font: UI フォント
+  ui_font_hint: "ラベルや本文のフォントとサイズ。ほかの文字サイズもこのサイズに合わせて変わります。既定は Inter (なければシステムフォント)。"
+  code_font: コードフォント
+  code_font_hint: "コード・パス・SHA の等幅フォント。サイズは差分とコード抜粋に適用されます。既定は JetBrains Mono (なければ Menlo)。"
+  font_default: 既定
+  font_search: フォントを検索
+  bad_font_size: "フォントサイズは %{min}〜%{max} の数値で入力してください。"
   knowledge: 知識プロファイル
   knowledge_enabled: 質問から自分の知識範囲を学習する
   knowledge_hint: "回答済みの質問が 3 件たまるごとに Claude がこのプロファイルを更新し、一次レビューと質問への回答があなたの知識に合わせて説明します。自由に編集できます (settings.json と同じ場所の knowledge.md に保存)。自動レビューの一時停止中は更新しません。"
@@ -260,6 +283,12 @@ draft:
   placeholder: この行へのコメントを書く
   save: レビューコメントに追加
   cancel: キャンセル
+  close: 閉じる
+  close_tip: 書いた内容を残し、このコメントをまた開いたときに続きから書けるようにします
+  discard: 破棄
+  unsent: 未送信のコメント
+  resume: 続きを書く
+  unsaved_edit: "未保存の編集あり"
   label: 下書き
   remove: 削除
 question:
@@ -280,8 +309,10 @@ review:
   request_changes: 変更を依頼
   sending: 送信中…
   failed: 送信に失敗しました。下書きは残っています
-  sent: レビューを送信しました。
 threads:
+  open_link: GitHub で開く
+  copy_link: リンクをコピー
+  link_copied: リンクをコピーしました
   on_file: ファイル
   suggested_change: 変更の提案
   send_tip: 返信をすぐに送信します (⌘Enter)
@@ -293,6 +324,7 @@ threads:
   none: コメントはまだありません。
   resolved: 解決済み
   outdated: 古い差分
+  reply_unsent: 返信の続きを書く
   reply: 返信
   reply_placeholder: 返信を書く
   send: 返信を送信
@@ -324,6 +356,11 @@ cmd:
   zoom: "ウインドウ: 拡大/縮小"
   show_commands: "表示: コマンドパレット"
   close_settings: "periscope: 設定を閉じる"
+  diagram_zoom_in: "図: 拡大"
+  diagram_zoom_out: "図: 縮小"
+  diagram_actual_size: "図: 実寸"
+  diagram_fit: "図: 全体を表示"
+  diagram_close: "図: 拡大表示を閉じる"
   focus_list: "ペイン: PR 一覧にフォーカス"
   focus_agents: "ペイン: エージェントとの対話にフォーカス"
   focus_question: "対話: 質問の入力欄にフォーカス"
@@ -363,6 +400,7 @@ cmd:
   description: "PR ペイン: 説明を表示"
   diff: "PR ペイン: 差分を表示"
   comments: "PR ペイン: コメントを表示"
+  commits: "PR ペイン: コミットを表示"
   toggle_files: "PR ペイン: ファイル一覧の表示を切り替え"
   toggle_checks: "PR ペイン: CI チェックの表示を切り替え"
   toggle_whitespace: "PR ペイン: 差分の空白の変更の表示を切り替え"
@@ -397,8 +435,16 @@ reaction:
 mermaid:
   show_source: ソース
   show_diagram: 図
+  enlarge: 拡大表示
   failed: "図を描けませんでした: %{reason}"
   svg_failed: "画像を描けませんでした: %{reason}"
+diagram_viewer:
+  title: 図
+  zoom_in: 拡大
+  zoom_out: 縮小
+  fit: 全体を表示
+  actual_size: 実寸
+  close: 閉じる
 agent_comments:
   added: "差分に下書きコメントを %{n} 件追加しました:"
   unplaced: "%{n} 件のコメントは追加できませんでした:"
@@ -463,3 +509,9 @@ keys:
   copy_name: "コマンド名をコピー"
   copy_id: "コマンド ID をコピー"
   copy_keys: "キーをコピー"
+toast:
+  review_comment: "%{pr} にコメントを送信しました"
+  review_approve: "%{pr} を承認しました"
+  review_request_changes: "%{pr} に変更を依頼しました"
+  show_comments: "コメントを表示"
+  dismiss: "閉じる"

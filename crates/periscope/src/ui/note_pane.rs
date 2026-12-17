@@ -936,7 +936,11 @@ fn point_view(
                         .when(withdrawn, |d| d.opacity(alpha::SETTLED))
                         .child(md(format!("point-detail-{ix}"), &r.detail)),
                 )
-                .children(r.code.as_ref().map(|code| excerpt(code, p, mono)))
+                .children(
+                    r.code
+                        .as_ref()
+                        .map(|code| excerpt(code, p, crate::theme::code_font(cx))),
+                )
                 .children(history)
                 .children(focus.map(|(_, keys)| keys)),
         )
@@ -1059,11 +1063,11 @@ fn md(id: impl Into<SharedString>, text: &str) -> AnyElement {
     super::markdown(super::find::Pane::Note, id, text.into_owned())
 }
 
-fn excerpt(code: &CodeExcerpt, p: &Palette, mono: &SharedString) -> impl IntoElement {
+fn excerpt(code: &CodeExcerpt, p: &Palette, font: crate::theme::CodeFont) -> impl IntoElement {
     kit::block(p)
         .mt_2()
-        .font_family(mono.clone())
-        .text_size(text::SM)
+        .font_family(font.family.clone())
+        .text_size(font.size)
         .child(
             div()
                 .px_2()

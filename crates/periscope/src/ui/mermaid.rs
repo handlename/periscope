@@ -6,36 +6,53 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Image, ImageFormat, InteractiveElement, IntoElement, ParentElement, Styled, div,
-    img,
+    AnyElement, Image, ImageFormat, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, div, img, prelude::FluentBuilder, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::text::TextView;
 use gpui_component::{Sizable, h_flex, v_flex};
-use periscope_core::mermaid::{self, Drawing};
+use periscope_core::mermaid::{self, Drawing as Part};
 use rust_i18n::t;
 
-use crate::theme::{DARK, LIGHT, Palette, c};
+use crate::icons::IconName;
+use crate::theme::{LIGHT, Palette, c};
 
-type Drawn = Result<Arc<Image>, String>;
+/// A drawn diagram: the SVG image and the size it is drawn at, in pixels.
+#[derive(Clone)]
+pub struct Drawing {
+    pub image: Arc<Image>,
+    pub size: (f32, f32),
+}
+
+impl Drawing {
+    fn new(svg: Vec<u8>, size: (f32, f32)) -> Self {
+        Self {
+            image: Arc::new(Image::from_bytes(ImageFormat::Svg, svg)),
+            size,
+        }
+    }
+}
+
+type Drawn = Result<Drawing, String>;
 
 thread_local! {
     /// Diagrams shown as their source.
     static SOURCE_SHOWN: RefCell<HashSet<String>> = RefCell::default();
     // ponytail: drawn diagrams are kept for the life of the app; evict if memory matters.
-    static DRAWN: RefCell<HashMap<(bool, String), Drawn>> = RefCell::default();
+    // Keyed by the theme's name and the source.
+    static DRAWN: RefCell<HashMap<(&'static str, String), Drawn>> = RefCell::default();
     static SVGS: RefCell<HashMap<String, Drawn>> = RefCell::default();
-    static DARK_SHOWN: Cell<bool> = const { Cell::new(false) };
+    static SHOWN: Cell<&'static Palette> = const { Cell::new(&LIGHT) };
 }
 
-/// Diagrams drawn from now on are in the colors of the dark appearance
-/// or the light one.
-pub fn set_dark(dark: bool) {
-    DARK_SHOWN.set(dark);
+/// Diagrams drawn from now on are in the colors of the theme `p`.
+pub fn set_palette(p: &'static Palette) {
+    SHOWN.set(p);
 }
 
 fn palette() -> &'static Palette {
-    if DARK_SHOWN.get() { &DARK } else { &LIGHT }
+    SHOWN.get()
 }
 
 fn hex(c: u32) -> String {
@@ -51,7 +68,7 @@ pub fn render(id: &str, text: &str, md: &dyn Fn(String, String) -> TextView) -> 
 
 fn drawn_markdown(id: &str, text: &str, md: &dyn Fn(String, String) -> TextView) -> AnyElement {
     let parts = mermaid::drawings(text);
-    if !parts.iter().any(|p| !matches!(p, Drawing::Markdown(_))) {
+    if !parts.iter().any(|p| !matches!(p, Part::Markdown(_))) {
         return md(id.to_string(), text.to_string()).into_any_element();
     }
     v_flex()
@@ -59,19 +76,29 @@ fn drawn_markdown(id: &str, text: &str, md: &dyn Fn(String, String) -> TextView)
         .children(parts.into_iter().enumerate().map(|(i, part)| {
             let id = format!("{id}-{i}");
             match part {
-                Drawing::Markdown(text) => md(id, text.to_string()).into_any_element(),
-                Drawing::Mermaid(source) => diagram(id, "mermaid", source, drawn(source), md),
-                Drawing::Svg(source) => diagram(id, "svg", source, drawn_svg(source), md),
+                Part::Markdown(text) => md(id, text.to_string()).into_any_element(),
+                Part::Mermaid(source) => diagram(id, "mermaid", source, drawn(source), md),
+                Part::Svg(source) => diagram(id, "svg", source, drawn_svg(source), md),
             }
         }))
         .into_any_element()
 }
 
-fn drawn(source: &str) -> Result<Arc<Image>, String> {
+/// The block `source` fenced as `lang` (`mermaid` or `svg`) as drawn, or
+/// why it cannot be drawn.
+pub fn drawing(lang: &str, source: &str) -> Drawn {
+    if lang == "svg" {
+        drawn_svg(source)
+    } else {
+        drawn(source)
+    }
+}
+
+fn drawn(source: &str) -> Drawn {
     let p = palette();
     // The diagram sits on `bg` with its nodes raised on `surface`, as Zed
     // draws them on the editor background. Arrows are in `fg` and outlines
-    // and lifelines in `muted`, so they stand out in the dark appearance.
+    // and lifelines in `muted`, so they stand out in dark themes.
     let theme = [
         ("--pele-bg", hex(p.bg)),
         ("--pele-fg", hex(p.fg)),
@@ -85,10 +112,11 @@ fn drawn(source: &str) -> Result<Arc<Image>, String> {
     ];
     let theme: Vec<(&str, &str)> = theme.iter().map(|(k, v)| (*k, v.as_str())).collect();
     DRAWN.with_borrow_mut(|d| {
-        d.entry((DARK_SHOWN.get(), source.to_string()))
+        d.entry((p.name, source.to_string()))
             .or_insert_with(|| {
-                mermaid::svg(source, &theme)
-                    .map(|svg| Arc::new(Image::from_bytes(ImageFormat::Svg, svg.into_bytes())))
+                let svg = mermaid::svg(source, &theme)?;
+                let size = mermaid::svg_size(&svg)?;
+                Ok(Drawing::new(svg.into_bytes(), size))
             })
             .clone()
     })
@@ -100,12 +128,7 @@ fn drawn_svg(source: &str) -> Drawn {
     SVGS.with_borrow_mut(|d| {
         d.entry(source.to_string())
             .or_insert_with(|| {
-                mermaid::check_svg(source).map(|()| {
-                    Arc::new(Image::from_bytes(
-                        ImageFormat::Svg,
-                        source.as_bytes().to_vec(),
-                    ))
-                })
+                mermaid::svg_size(source).map(|size| Drawing::new(source.as_bytes().to_vec(), size))
             })
             .clone()
     })
@@ -121,8 +144,8 @@ fn diagram(
     md: &dyn Fn(String, String) -> TextView,
 ) -> AnyElement {
     let code = md(format!("{id}-source"), format!("```{lang}\n{source}\n```"));
-    let image = match drawn {
-        Ok(image) => image,
+    let drawing = match drawn {
+        Ok(drawing) => drawing,
         Err(e) => {
             return v_flex()
                 .gap_1()
@@ -174,25 +197,66 @@ fn diagram(
                     }),
             )
     };
+    let open = {
+        let (lang, source) = (lang.to_string(), source.to_string());
+        move |_: &gpui::ClickEvent, window: &mut gpui::Window, cx: &mut gpui::App| {
+            window.dispatch_action(
+                Box::new(super::root::ViewDiagram {
+                    lang: lang.clone(),
+                    source: source.clone(),
+                }),
+                cx,
+            )
+        }
+    };
+    let enlarge = div()
+        .debug_selector({
+            let id = id.clone();
+            move || format!("mermaid-enlarge-{id}")
+        })
+        .child(
+            Button::new(gpui::SharedString::from(format!("mermaid-enlarge-{id}")))
+                .ghost()
+                .xsmall()
+                .icon(IconName::Expand)
+                .tooltip(t!("mermaid.enlarge").to_string())
+                .on_click(open.clone()),
+        );
     let body = if source_shown {
         code.into_any_element()
     } else {
-        div()
+        // As wide as the pane allows up to the drawing's own width, and as
+        // tall as that width keeps its proportions, so a wide diagram that
+        // is shrunk leaves no empty space under it.
+        let (w, h) = drawing.size;
+        super::kit::block(palette())
+            .id(gpui::SharedString::from(format!("mermaid-{id}")))
             .debug_selector({
                 let id = id.clone();
                 move || format!("mermaid-{id}")
             })
+            .p_2()
+            .bg(c(palette().bg))
+            .cursor_pointer()
+            .on_click(open)
             .child(
-                super::kit::block(palette())
-                    .p_2()
-                    .bg(c(palette().bg))
-                    .child(img(image).max_w_full()),
+                div()
+                    .w_full()
+                    .max_w(px(w))
+                    .aspect_ratio(w / h.max(1.))
+                    .child(img(drawing.image).size_full()),
             )
             .into_any_element()
     };
     v_flex()
         .gap_1()
-        .child(h_flex().justify_end().child(toggle))
+        .child(
+            h_flex()
+                .justify_end()
+                .gap_1()
+                .when(!source_shown, |el| el.child(enlarge))
+                .child(toggle),
+        )
         .child(body)
         .into_any_element()
 }

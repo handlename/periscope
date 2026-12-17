@@ -8,6 +8,15 @@ use crate::pr::PrKey;
 pub const DEFAULT_POLL_INTERVAL_SECS: u64 = 300;
 pub const MIN_POLL_INTERVAL_SECS: u64 = 60;
 pub const DEFAULT_MAX_AUTO_REVIEWS: usize = 3;
+/// The UI font size by default, in points: the size of body text.
+pub const DEFAULT_UI_FONT_SIZE: u8 = 14;
+/// The code font size by default, in points.
+pub const DEFAULT_CODE_FONT_SIZE: u8 = 12;
+/// The sizes Settings accepts for the UI font. Every other text size of the
+/// UI scales with it.
+pub const UI_FONT_SIZES: std::ops::RangeInclusive<u8> = 10..=24;
+/// The sizes Settings accepts for the code font.
+pub const CODE_FONT_SIZES: std::ops::RangeInclusive<u8> = 8..=32;
 
 /// App settings. The PAT is kept in the Keychain, never here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,12 +61,31 @@ pub struct Settings {
     pub knowledge_profile: bool,
     /// Light or dark colors, or whichever macOS uses.
     pub appearance: Appearance,
+    /// The color theme used in light mode, by name (Zed's `theme.light`).
+    /// A name the app does not bundle falls back to the default.
+    pub light_theme: String,
+    /// The color theme used in dark mode, by name (Zed's `theme.dark`).
+    pub dark_theme: String,
     /// Whether the agent gets Bash, with Claude Code's own permission
     /// settings deciding which commands run (ADR 20).
     pub allow_external_commands: bool,
     /// Whether the agent may fetch web pages and search the web, for design
     /// documents and the like linked from the PR (ADR 21).
     pub allow_network: bool,
+    /// The font of the UI's text; `None` uses the default (Inter, or the
+    /// system font when it is not installed).
+    #[serde(deserialize_with = "font_family")]
+    pub ui_font_family: Option<String>,
+    /// The size of body text in points; every other UI text size scales with it.
+    #[serde(deserialize_with = "ui_font_size")]
+    pub ui_font_size: u8,
+    /// The monospace font of code, diffs, paths and SHAs; `None` uses the
+    /// default (JetBrains Mono, or Menlo when it is not installed).
+    #[serde(deserialize_with = "font_family")]
+    pub code_font_family: Option<String>,
+    /// The size of code in diffs, excerpts and review threads, in points.
+    #[serde(deserialize_with = "code_font_size")]
+    pub code_font_size: u8,
 }
 
 impl Default for Settings {
@@ -80,10 +108,43 @@ impl Default for Settings {
             collapsed_files: Vec::new(),
             knowledge_profile: true,
             appearance: Appearance::System,
+            light_theme: DEFAULT_LIGHT_THEME.into(),
+            dark_theme: DEFAULT_DARK_THEME.into(),
             allow_external_commands: false,
             allow_network: false,
+            ui_font_family: None,
+            ui_font_size: DEFAULT_UI_FONT_SIZE,
+            code_font_family: None,
+            code_font_size: DEFAULT_CODE_FONT_SIZE,
         }
     }
+}
+
+/// A font size as typed in Settings, kept within `sizes`. `None` when it is
+/// not a number.
+pub fn parse_font_size(text: &str, sizes: std::ops::RangeInclusive<u8>) -> Option<u8> {
+    let size: f32 = text.trim().trim_end_matches("pt").trim().parse().ok()?;
+    if !size.is_finite() {
+        return None;
+    }
+    Some((size.round().clamp(0., 255.) as u8).clamp(*sizes.start(), *sizes.end()))
+}
+
+/// A blank family in settings.json is the default font.
+fn font_family<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(Option::<String>::deserialize(d)?
+        .map(|f| f.trim().to_string())
+        .filter(|f| !f.is_empty()))
+}
+
+fn ui_font_size<'de, D: Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+    let size = f32::deserialize(d)?;
+    Ok(parse_font_size(&size.to_string(), UI_FONT_SIZES).unwrap_or(DEFAULT_UI_FONT_SIZE))
+}
+
+fn code_font_size<'de, D: Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+    let size = f32::deserialize(d)?;
+    Ok(parse_font_size(&size.to_string(), CODE_FONT_SIZES).unwrap_or(DEFAULT_CODE_FONT_SIZE))
 }
 
 /// A usage limit as typed in Settings: blank is `Some(None)` (off), a
@@ -270,6 +331,11 @@ pub enum Locale {
     Ja,
 }
 
+/// The theme used in light mode until another is chosen.
+pub const DEFAULT_LIGHT_THEME: &str = "Periscope Light";
+/// The theme used in dark mode until another is chosen.
+pub const DEFAULT_DARK_THEME: &str = "Periscope Dark";
+
 /// The color scheme of the UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -409,6 +475,33 @@ mod tests {
         let mut s = Settings::default();
         s.set_poll_interval_secs(0);
         assert_eq!(s.poll_interval_secs(), MIN_POLL_INTERVAL_SECS);
+    }
+
+    #[test]
+    fn fonts_default_and_stay_in_range() {
+        let s = Settings::default();
+        assert_eq!((s.ui_font_family, s.ui_font_size), (None, 14));
+        assert_eq!((s.code_font_family, s.code_font_size), (None, 12));
+        let s: Settings = serde_json::from_str(
+            r#"{"ui_font_family":" Avenir ","ui_font_size":40,"code_font_family":"","code_font_size":13.4}"#,
+        )
+        .unwrap();
+        assert_eq!(s.ui_font_family.as_deref(), Some("Avenir"));
+        assert_eq!(s.ui_font_size, 24);
+        assert_eq!(s.code_font_family, None);
+        assert_eq!(s.code_font_size, 13);
+        assert_eq!(parse_font_size(" 16 ", UI_FONT_SIZES), Some(16));
+        assert_eq!(parse_font_size("3", CODE_FONT_SIZES), Some(8));
+        assert_eq!(parse_font_size("13pt", CODE_FONT_SIZES), Some(13));
+        assert_eq!(parse_font_size("big", UI_FONT_SIZES), None);
+    }
+
+    #[test]
+    fn themes_default_to_periscope_and_keep_their_names() {
+        let s: Settings = serde_json::from_str(r#"{"dark_theme": "Gruvbox Dark"}"#).unwrap();
+        assert_eq!(s.dark_theme, "Gruvbox Dark");
+        assert_eq!(s.light_theme, DEFAULT_LIGHT_THEME);
+        assert_eq!(Settings::default().dark_theme, DEFAULT_DARK_THEME);
     }
 
     #[test]

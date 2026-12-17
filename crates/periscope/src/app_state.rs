@@ -9,11 +9,12 @@ use std::time::{Duration, SystemTime};
 use gpui::{AppContext, Context, Task};
 use periscope_core::agent_comments::Unplaced;
 use periscope_core::checks::{Check, rollup};
+use periscope_core::commit_links::CommitRef;
 use periscope_core::diff::Side;
 use periscope_core::knowledge::{KnowledgeState, PROFILE_BATCH, new_questions};
 use periscope_core::point_edits::{self, Applied, Skipped};
 use periscope_core::pr::{CiState, PrKey, PrSummary};
-use periscope_core::prompt::{FileChange, PrMeta};
+use periscope_core::prompt::{CommitInfo, FileChange, PrMeta};
 use periscope_core::queue::{JobKind, ReviewJob, ReviewQueue};
 use periscope_core::record::{PrRecord, Question, utc_timestamp};
 use periscope_core::settings::Settings;
@@ -25,8 +26,8 @@ use crate::claude::ClaudeCodeRunner;
 use crate::env::Tools;
 use crate::git::Git;
 use crate::github::{
-    API_URL, DraftComment, GitHubClient, GitHubError, IssueComment, PrReview, PrSearch, Reaction,
-    ReactionGroup, ReactionTarget, Reactions, ReviewEvent,
+    API_URL, CommitDetail, DraftComment, GitHubClient, GitHubError, IssueComment, PrReview,
+    PrSearch, Reaction, ReactionGroup, ReactionTarget, Reactions, ReviewEvent,
 };
 use crate::poller::{AskOutcome, JobOutcome, JobResult, Jobs, confirm_closed};
 use crate::store::Store;
@@ -42,7 +43,18 @@ pub enum PrBody {
         /// The files `.gitattributes` marks `linguist-generated`, which the
         /// diff starts collapsed.
         generated: HashSet<String>,
+        /// The PR's commits, oldest first, or why they could not be
+        /// fetched; the rest of the PR shows either way.
+        commits: Result<Vec<CommitInfo>, String>,
     },
+    Failed(String),
+}
+
+/// A commit opened from the Commits tab or a link, with its changes.
+#[derive(Debug, Clone)]
+pub enum CommitBody {
+    Loading,
+    Loaded(Box<CommitDetail>),
     Failed(String),
 }
 
@@ -78,11 +90,45 @@ pub struct Draft {
     pub head_sha: String,
 }
 
+/// What a comment input writes on: the text left in it when it closes
+/// unsent is kept under this, and comes back when it opens there again.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum UnsentTarget {
+    /// The summary of the review in the review form.
+    Review,
+    /// A new comment on lines `start` to `end` of `path`, each with its side.
+    Lines {
+        path: String,
+        start: (Side, u32),
+        end: (Side, u32),
+    },
+    /// A new comment on the whole file at the path.
+    File(String),
+    /// An edit of the draft with this id.
+    Draft(u64),
+    /// A reply to the review thread or conversation comment with this id
+    /// (as `threads::target_id` names it).
+    Reply(String),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SubmitState {
     Sending,
     Failed(String),
     Sent,
+}
+
+/// How long a toast stays when the pointer is not on it (Zed's default).
+pub const TOAST_DURATION: Duration = Duration::from_secs(10);
+
+/// A short message at the bottom of the window that goes away by itself,
+/// like Zed's status toast: the outcome of something whose own view closed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Toast {
+    pub id: u64,
+    pub text: String,
+    /// The PR it is about; the toast offers to show its comments.
+    pub pr: Option<PrKey>,
 }
 
 pub struct AppState {
@@ -114,6 +160,9 @@ pub struct AppState {
     pub tools: Tools,
     pub has_pat: bool,
     pub threads: HashMap<PrKey, ThreadsBody>,
+    /// The commits opened in the app, kept while it runs: a commit does not
+    /// change.
+    pub commit_bodies: HashMap<CommitRef, CommitBody>,
     /// The last failed reply or reaction per PR.
     pub thread_errors: HashMap<PrKey, String>,
     /// PRs being fetched again by `refresh_pr`.
@@ -124,7 +173,14 @@ pub struct AppState {
     /// files know to rebuild.
     pub refreshes: HashMap<PrKey, u64>,
     pub drafts: HashMap<PrKey, Vec<Draft>>,
+    /// The text of comment inputs closed without sending, per PR and what
+    /// they write on. Like drafts, it lives only in memory.
+    pub unsent: HashMap<PrKey, HashMap<UnsentTarget, String>>,
     pub submits: HashMap<PrKey, SubmitState>,
+    pub toast: Option<Toast>,
+    next_toast_id: u64,
+    /// Hides the toast when it ends; dropped while the pointer is on it.
+    toast_timer: Option<Task<()>>,
     next_draft_id: u64,
     pub(crate) store: Store,
     jobs: Option<Jobs>,
@@ -179,9 +235,14 @@ impl AppState {
             tools,
             has_pat: jobs.is_some(),
             threads: HashMap::new(),
+            commit_bodies: HashMap::new(),
             thread_errors: HashMap::new(),
             drafts: HashMap::new(),
+            unsent: HashMap::new(),
             submits: HashMap::new(),
+            toast: None,
+            next_toast_id: 0,
+            toast_timer: None,
             next_draft_id: 0,
             store,
             jobs,
@@ -446,6 +507,38 @@ impl AppState {
             };
             let _ = this.update(cx, |s, cx| {
                 s.bodies.insert(key, body);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Fetches a commit and its changes, unless it is loaded or loading. A
+    /// failure is kept, and opening the commit again retries.
+    pub fn load_commit(&mut self, commit: CommitRef, cx: &mut Context<Self>) {
+        if matches!(
+            self.commit_bodies.get(&commit),
+            Some(CommitBody::Loading | CommitBody::Loaded(_))
+        ) {
+            return;
+        }
+        let Some(github) = self.github() else {
+            return;
+        };
+        self.commit_bodies
+            .insert(commit.clone(), CommitBody::Loading);
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let fetch = commit.clone();
+            let body = match cx
+                .background_spawn(async move { github.commit(&fetch) })
+                .await
+            {
+                Ok(detail) => CommitBody::Loaded(Box::new(detail)),
+                Err(e) => CommitBody::Failed(e.to_string()),
+            };
+            let _ = this.update(cx, |s, cx| {
+                s.commit_bodies.insert(commit, body);
                 cx.notify();
             });
         })
@@ -750,7 +843,36 @@ impl AppState {
         if let Some(drafts) = self.drafts.get_mut(key) {
             drafts.retain(|d| d.id != id);
         }
+        self.take_unsent(key, &UnsentTarget::Draft(id));
         cx.notify();
+    }
+
+    /// Keeps `text` as what was written on `target` and not sent; blank text
+    /// forgets it instead.
+    pub fn keep_unsent(&mut self, key: &PrKey, target: UnsentTarget, text: String) {
+        if text.trim().is_empty() {
+            self.take_unsent(key, &target);
+        } else {
+            self.unsent
+                .entry(key.clone())
+                .or_default()
+                .insert(target, text);
+        }
+    }
+
+    /// Takes the text kept for `target`, if any.
+    pub fn take_unsent(&mut self, key: &PrKey, target: &UnsentTarget) -> Option<String> {
+        let texts = self.unsent.get_mut(key)?;
+        let text = texts.remove(target);
+        if texts.is_empty() {
+            self.unsent.remove(key);
+        }
+        text
+    }
+
+    /// The text kept for `target`, if any.
+    pub fn unsent(&self, key: &PrKey, target: &UnsentTarget) -> Option<&String> {
+        self.unsent.get(key)?.get(target)
     }
 
     /// Drafts written on a head older than the PR's latest one.
@@ -799,7 +921,19 @@ impl AppState {
                         if let Some(ds) = s.drafts.get_mut(&key) {
                             ds.retain(|d| !sent_ids.contains(&d.id));
                         }
+                        for id in &sent_ids {
+                            s.take_unsent(&key, &UnsentTarget::Draft(*id));
+                        }
                         s.load_threads(key.clone(), cx);
+                        let pr = key.to_string();
+                        let text = match event {
+                            ReviewEvent::Comment => t!("toast.review_comment", pr = pr),
+                            ReviewEvent::Approve => t!("toast.review_approve", pr = pr),
+                            ReviewEvent::RequestChanges => {
+                                t!("toast.review_request_changes", pr = pr)
+                            }
+                        };
+                        s.show_toast(text.to_string(), Some(key.clone()), cx);
                         SubmitState::Sent
                     }
                     Err(e) => SubmitState::Failed(e.to_string()),
@@ -809,6 +943,46 @@ impl AppState {
             });
         })
         .detach();
+    }
+
+    /// Shows `text` as the toast, in place of any shown one, for
+    /// `TOAST_DURATION`.
+    pub fn show_toast(&mut self, text: String, pr: Option<PrKey>, cx: &mut Context<Self>) {
+        self.next_toast_id += 1;
+        self.toast = Some(Toast {
+            id: self.next_toast_id,
+            text,
+            pr,
+        });
+        self.resume_toast(cx);
+        cx.notify();
+    }
+
+    pub fn dismiss_toast(&mut self, cx: &mut Context<Self>) {
+        self.toast_timer = None;
+        if self.toast.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Keeps the toast while the pointer is on it.
+    pub fn pause_toast(&mut self) {
+        self.toast_timer = None;
+    }
+
+    /// Hides the toast `TOAST_DURATION` from now.
+    pub fn resume_toast(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.toast.as_ref().map(|t| t.id) else {
+            return;
+        };
+        self.toast_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(TOAST_DURATION).await;
+            let _ = this.update(cx, |s, cx| {
+                if s.toast.as_ref().is_some_and(|t| t.id == id) {
+                    s.dismiss_toast(cx);
+                }
+            });
+        }));
     }
 
     /// Saves the question and queues it behind any running job. It resumes the
@@ -913,8 +1087,20 @@ impl AppState {
             .store
             .save_settings(&settings)
             .map_err(|e| e.to_string());
-        if settings.appearance != self.settings.appearance {
-            crate::theme::set_appearance(settings.appearance, cx);
+        let theme = |s: &Settings| (s.appearance, s.light_theme.clone(), s.dark_theme.clone());
+        if theme(&settings) != theme(&self.settings) {
+            crate::theme::set_theme(&settings, cx);
+        }
+        let fonts = |s: &Settings| {
+            (
+                s.ui_font_family.clone(),
+                s.ui_font_size,
+                s.code_font_family.clone(),
+                s.code_font_size,
+            )
+        };
+        if fonts(&settings) != fonts(&self.settings) {
+            crate::theme::set_fonts(&settings, cx);
         }
         let repoll = settings.query != self.settings.query
             || settings.poll_interval_secs() != self.settings.poll_interval_secs();
@@ -1428,6 +1614,7 @@ pub fn launch_editor(
 fn fetch_body(github: &GitHubClient, key: &PrKey) -> Result<(PrBody, Vec<PrSummary>), GitHubError> {
     let detail = github.pr_detail(key)?;
     let files = github.pr_files(key)?;
+    let commits = github.pr_commits(key).map_err(|e| e.to_string());
     // Only decoration: without it every file starts expanded.
     let generated = github
         .generated_files(key, &detail.meta.head_sha, &files)
@@ -1439,6 +1626,7 @@ fn fetch_body(github: &GitHubClient, key: &PrKey) -> Result<(PrBody, Vec<PrSumma
             meta: Box::new(detail.meta),
             files,
             generated,
+            commits,
         },
         stack,
     ))

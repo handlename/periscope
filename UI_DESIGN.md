@@ -8,11 +8,15 @@ This document is periscope's design system: the tokens (color, type, spacing, ra
 
 ## 1. Color tokens
 
-Light / dark is chosen in Settings: System (follows the macOS appearance and switches with it, the default), Light, or Dark. It is saved as `Settings.appearance`. `theme::apply` maps the chosen palette onto the gpui-component theme; `theme::set_appearance` switches it at runtime.
+Light / dark is chosen in Settings, after Zed's `theme` setting (`mode`, `light`, `dark`): the **Appearance** is System (follows the macOS appearance and switches with it, the default), Light, or Dark, and a **Light theme** and a **Dark theme** each pick one of the bundled themes for that mode. They are saved as `Settings.appearance`, `light_theme` and `dark_theme` (theme names; an unknown name falls back to the default). `theme::apply` maps the chosen palette onto the gpui-component theme; `theme::set_theme` switches it at runtime. There is no loading of custom themes.
+
+Every theme is a `Palette` in `theme::THEMES`, with the same tokens. The defaults, Periscope Light and Periscope Dark, are the tables below. The bundled ones are One, Ayu and Gruvbox (with the colors of the themes Zed bundles), Solarized and Catppuccin; their licenses are in [THEME_LICENSES.md](THEME_LICENSES.md). A bundled theme takes `bg` from the editor background, `surface` from the elevated surface, `fg`, `muted`, `line` (the subtle border), `accent`, `ok` (created) and the must and should colors (error, warning) from its source, and a purple of the theme for question; the nit color is `muted`. Its soft colors and `accent_soft` are mixed onto `bg` (soft 12% light / 16% dark, `accent_soft` 10% / 14%). Text on an accent fill (primary buttons) is `bg` or `fg`, whichever contrasts more with `accent` (`theme::on_accent`). Text fields and code editors sit on the lighter of `bg` and `surface` in a light theme and on `bg` in a dark one.
+
+Code that needs the colors calls `theme::palette(cx)`; it never assumes the default palettes, so every view, the diff and its syntax colors, and Mermaid diagrams follow the theme.
 
 The palette follows the "Pro Tool" direction: near-neutral grays, one indigo accent, and hairline rules instead of boxes.
 
-| Token | Used for | Light | Dark |
+| Token | Used for | Periscope Light | Periscope Dark |
 |---|---|---|---|
 | `bg` | Window background, PR list background, code headers | `#fbfbfc` | `#0e0e10` |
 | `surface` | Panels, cards, inputs, selected and hovered rows | `#ffffff` | `#1c1c21` |
@@ -65,12 +69,17 @@ Assign these seven colors to the gpui-component highlighter theme. A color with 
 
 Fonts are not bundled. If they are not installed, the fallback is used.
 
+Settings has a **UI font** and a **Code font**, after Zed's UI and buffer fonts: each is a family from the installed fonts (or Default, the table above) and a size. They are saved as `ui_font_family`, `ui_font_size` (10 to 24, default 14), `code_font_family` and `code_font_size` (8 to 32, default 12); `theme::set_fonts` applies them at runtime. A family that is not installed falls back to the defaults.
+
 Every font size comes from the type scale in `theme::text`. No other size appears in UI code; when an element sits between two steps, it takes the step of the role it plays.
+
+The scale is in rems. gpui-component makes the window's rem the theme's font size, which is the UI font size, so every step (and the rem-based spacing) follows that setting; the sizes below are at the default 14px. Code in the diff, code excerpts and review threads is the exception: it takes `theme::code_font(cx)`, the code font size, which does not follow the UI font size. Mono labels (paths, SHAs, headings) use the code font's family at their step of the scale.
 
 | Token | Size | Used for |
 |---|---|---|
 | `text::XS` | 11px | Badges, `owner/repo#n` in the list, group and section headings, severity tags, captions, diagram sublabels and edge labels |
-| `text::SM` | 12px | Metadata, buttons, code and diffs, locations |
+| `text::SM` | 12px | Metadata, buttons, locations |
+| `theme::code_font(cx).size` | 12px (Settings) | Code in the diff, code excerpts and review threads |
 | `text::MD` | 13px | PR title in the list, diagram node labels, dialog headings |
 | `text::BASE` | 14px | Body (line height 1.65) |
 | `text::LG` | 15px | PR title in the right pane's sticky header |
@@ -115,11 +124,21 @@ Wide displays keep the panes as columns. Laptops get the same panes without sque
 - Title bar: "periscope" and the selected PR's key and title on the left; a command field centered in the bar (an outline button 360px wide with a search icon, "Search PRs or run a command…" and the ⌘K key) that opens the command palette; the settings button on the right
 - Status bar (28px, `bg`, mono `text::XS`, `muted`): the PR list and PR pane toggles, refresh and poll time, and usage on the left; key hints (`kit::key_hint`: next PR, review, diff, editor, taken from the active keymap so user rebinding shows) and the zoom and agent conversations toggles on the right, so each pane's toggle is on its side. Key hints are hidden in Settings
 
+### Toasts
+
+- Like Zed's status toast: one short message centered over the bottom of the panes, 12px above the status bar (`kit::toast`), for the outcome of something whose own view has closed, such as a submitted review (the review form closes once it is sent)
+- A `CircleCheck` icon in `ok`, the text naming what happened and to which PR ("Approved acme/app#12"), an optional ghost action ("Show comments"), and a ghost close button
+- It goes away after 10 seconds (Zed's default); the pointer on it keeps it. A new toast replaces the shown one. Failures are not toasts: they stay next to what failed (the review form stays open with its error and drafts)
+
+### Text fields
+
+- Fields where GitHub Markdown is written (the draft comment editor, the review summary) complete `:shortcode` emoji: the choices are listed under the field (`ui::emoji::choices`), and ↑ / ↓, Enter or Tab, and Esc pick among them before the field sees those keys
+
 ### PR list pane
 
 - A search field at the top (sticky). It filters by title, `owner/repo#n`, and author
 - Group headings come from the note's `group` ("Other" when absent): 11px, uppercase, `muted`
-- Each row is exactly two lines. First line: the unread dot, stack icon and draft badge when they apply, the title (`text::MD`, one line, truncated), and the age (mono, `muted`) on the right. Second line (`text::XS`, `muted`, no wrapping): on the left `repo#n` (mono; the full `owner/repo#n` is in its tooltip), CI mark, stack toggle, the job state as an icon, and severity counts (`kit::count_tag`, must / should); on the right the actions and the reviewers' avatars with their state badges
+- Each row is exactly two lines. First line: the unread dot, stack icon and draft badge when they apply (on the row that heads a stack, the stack icon is the toggle that shows or folds the rest: `muted`, `accent` while open, `bg` on hover), the title (`text::MD`, one line, truncated), and the age (mono, `muted`) on the right. Second line (`text::XS`, `muted`, no wrapping): on the left `repo#n` (mono; the full `owner/repo#n` is in its tooltip), CI mark, the number of PRs folded in its stack (`+n`, `accent`), the job state as an icon, and severity counts (`kit::count_tag`, must / should); on the right the actions and the reviewers' avatars with their state badges
 - Row actions: the Review button (primary) on PRs never reviewed; Re-review (a ghost icon button, its name in the tooltip) only on the selected row; a folder icon button when the clone path is not set (its tooltip says so)
 - Selected row: `surface` background, a `line` outline, and the `MD` radius, inset 6px from the pane's edges. Hovered rows get the same fill and outline. There is no colored bar on the edge
 - Job state: waiting `○`, running `…` (`accent`), failed `✗` (must), done `✓` (`ok`), not reviewed `−`. The words are in the icon's tooltip, with the reason for a failure
@@ -146,15 +165,17 @@ Wide displays keep the panes as columns. Laptops get the same panes without sque
 - Diff: one collapsible block per file, with a 230px file list fixed on the right (can be hidden). Hunk headers use the `accent_soft` background
 - Review points in the diff: each point the diff shows has a marker in the gutter lane at its first shown line, always visible: its severity's icon (must `CircleAlert`, should `TriangleAlert`, question `CircleQuestionMark`, nit `Info`) in the severity color. Clicking it focuses the point in the note and marks its lines. The lines of the point last opened are marked with `accent` at `alpha::SELECTED`, and opening a point scrolls its lines to the middle of the view
 - Hovering a line shows a "+" button to add a draft comment. Draft comments have a dashed border in the should color. While a comment on several lines is being written, its lines keep the selection fill (`accent` at `alpha::SELECTED`) until it is saved or cancelled, as on GitHub; saved drafts of several lines mark their lines with the should soft color
+- A comment input closed unsent (Close, not Discard) keeps its text. A line or file comment shows as a one-line row under its line or file header in the annotation box with a hairline `line` dashed border instead of the should color: "Unsent comment" (`XS`, `muted`), its first line (`muted`, truncated), and ghost **Continue** / **Discard** buttons
 - Threads appear below their line. The review submission form opens from a button to the right of the tabs
 
 ### Settings
 
-- A floating panel (960px wide at most, 85% of the window's height) over the panes. Escape or a click outside closes it
+- A floating panel (`kit::modal`, 960px wide at most, 85% of the window's height) over the panes. Escape or a click outside closes it
 - Left: a search field and the categories (General, GitHub, Automatic reviews, Claude, Repositories, Tools). The selected category uses the list selection style (section 5). Typing in the search field lists every setting whose label or hint matches, grouped by category
 - Right: the category's title (`text::TITLE`), then one row per setting separated by `line` hairlines: the label (medium) and its hint (`kit::hint`) on the left, the control (300px) on the right. Wide controls (textareas, the repository list, models) sit under the label
 - Settings apply as they change: buttons, switches and menus save at once; a text field saves when it loses focus or on Return; a textarea when it loses focus. There is no Save button. A footer line (mono `text::XS`) shows the last result or a failure in the must color
-- Theme is three cards, each a small picture of the window in that theme (System is half light, half dark) above its name; the chosen card has a 2px `accent` outline. Language is segmented outline buttons; on/off settings are gpui-component `Switch`es
+- UI font and Code font are each a searchable menu of the installed families (Default first) beside a size field with − and + steppers
+- Appearance is three cards, each a small picture of the window in the chosen light or dark theme (System is half light, half dark) above its name; the chosen card has a 2px `accent` outline. Light theme and Dark theme are each a menu of the bundled themes for that mode. Language is segmented outline buttons; on/off settings are gpui-component `Switch`es
 
 ## 4. Diagram
 
@@ -183,6 +204,12 @@ Interaction:
   - `set`: rewrites the node's `sub` and briefly flashes it in `accent`
 - Caption: the step number (mono, `muted`) and text. Steps containing `bad` render the text in the must color
 - When the system "Reduce motion" setting is on, all animation stops
+
+### Diagrams in Markdown
+
+` ```mermaid ` and ` ```svg ` blocks are drawn in a `kit::block` on `bg`, as wide as the pane allows up to the drawing's own width and as tall as its proportions make it (no empty space under a shrunk diagram). Above it, right-aligned, a ghost `xsmall` `Expand` icon button (enlarge) and the **Source** / **Diagram** toggle. A click on the diagram also enlarges it.
+
+The enlarged diagram follows Zed's image viewer: a `kit::modal` 92% wide and 90% tall over the scrim, with a toolbar (`MD` title on the left; zoom out `Minus`, the zoom percentage as a ghost button that goes to the actual size, zoom in `Plus`, fit `Maximize`, close `Close`) above a stage on `bg`. It opens fitted to the stage, never past the actual size. The wheel or a drag pans (open / closed hand cursor); ⌘-wheel or a pinch zooms at the pointer, 10% to 2000%. Keys: ⌘= / ⌘+ zoom in, ⌘- zoom out, ⌘0 actual size, ⇧⌘0 fit, Esc closes, as does a click on the scrim. The drawing is rasterized again at the next power of two of the zoom, so it stays sharp when zoomed in.
 
 ## 5. State styling
 
@@ -244,7 +271,7 @@ The rules in this section apply to every change under `crates/periscope/src/ui/`
 | Kind | Where | Values |
 |---|---|---|
 | Color | `theme::palette(cx)` → `Palette` fields, `theme::c`, `theme::severity_colors` | Section 1 |
-| Type | `theme::text` | `XS` 11, `SM` 12, `MD` 13, `BASE` 14, `LG` 15, `TITLE` 19 (section 2) |
+| Type | `theme::text` (rems of the UI font size); `theme::code_font(cx)` for code | `XS` 11, `SM` 12, `MD` 13, `BASE` 14, `LG` 15, `TITLE` 19 at the default size; code 12 (section 2) |
 | Spacing | gpui's spacing methods (`gap_*`, `p*_*`, `m*_*`), steps of 4px | `0p5` 2px, `1` 4px, `1p5` 6px, `2` 8px, `3` 12px, `4` 16px, `6` 24px |
 | Radius | `theme::radius` | `SM` 4px (badges, chips, inline buttons), `MD` 6px (code excerpts, cards, diagram nodes), `LG` 8px (panels, overlays); `rounded_full()` for avatars and dots |
 | Opacity | `theme::alpha` | `TINT` 0.12, `SELECTED` 0.20, `SCRIM` 0.30, `DIMMED` 0.38, `SOFT_BORDER` 0.45, `DISABLED` 0.55, `SETTLED` 0.75 |
@@ -270,7 +297,9 @@ Sizes that are layout, not style (pane widths, the 72px severity column, the dia
 | `key_hint(p, kbd, label)` | A keyboard shortcut and what it does, in the status bar |
 | `error_line(p, message)` | A one-line failure in the must color |
 | `scrim()` | The backdrop color behind a modal overlay |
+| `modal(p)` | A panel floating over the window on the scrim (Settings, the diagram viewer): `bg`, `line` border, `LG` radius, large shadow; the caller sets its size |
 | `hint(p, message)` | An empty state or footer note |
+| `toast(p)` | A short message floating at the bottom of the window (see Toasts below): `surface` card, `line` border, `LG` radius, large shadow, `MD` text |
 | `edited_tag(p, id, open)` | "edited" (`Pencil`, `XS`, `muted`, hoverable) after the location of a review point changed since the review; a click opens its edit history, and `open` keeps it in `fg` while the history shows |
 | `not_in_diff_tag(p, id)` | "not in the diff" (`EyeOff`, `XS`, `muted`, with a tooltip) next to a location the PR's diff does not show: review points and call tree functions |
 
