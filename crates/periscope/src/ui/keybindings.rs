@@ -111,6 +111,11 @@ pub fn command_label(id: &str) -> String {
         "periscope.window.zoom" => "cmd.zoom",
         "periscope.view.showCommands" => "cmd.show_commands",
         "periscope.settings.close" => "cmd.close_settings",
+        "periscope.diagram.zoomIn" => "cmd.diagram_zoom_in",
+        "periscope.diagram.zoomOut" => "cmd.diagram_zoom_out",
+        "periscope.diagram.actualSize" => "cmd.diagram_actual_size",
+        "periscope.diagram.fit" => "cmd.diagram_fit",
+        "periscope.diagram.close" => "cmd.diagram_close",
         _ => {
             return crate::ui::palette::commands()
                 .into_iter()

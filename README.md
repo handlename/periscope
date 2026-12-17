@@ -186,6 +186,8 @@ A fenced ` ```mermaid ` block in a note, a PR description, a comment, an answer 
 
 A fenced ` ```svg ` block holding an `<svg>` element is drawn the same way, as an image in its own colors. The agent is told about both, so when a diagram or a figure explains an answer better than text, it draws one in the conversation.
 
+A diagram wider than its pane is shrunk to fit, keeping its proportions. Click it (or the enlarge button above it) to open it over the window, as in Zed's image viewer: it opens fitted to the view; scroll or drag to move around, ⌘-scroll or pinch to zoom at the pointer, ⌘= / ⌘- to zoom in and out, ⌘0 for the actual size (or click the percentage), ⇧⌘0 to fit it again, and Esc or a click outside to close it.
+
 ## Keyboard shortcuts
 
 | Keys | Action |
@@ -200,6 +202,7 @@ A fenced ` ```svg ` block holding an `<svg>` element is drawn the same way, as a
 | O / Enter | In the note: open the focused point's lines in the diff. From the PR list, Enter moves to the note |
 | E | In the note: open the focused point's file at its first line in the editor |
 | ← / → | Previous / next diagram step |
+| ⌘= / ⌘- / ⌘0 / ⇧⌘0 | In an enlarged diagram: zoom in / zoom out / actual size / fit; Esc closes it |
 | ⌘R | Review the selected PR (first or again) |
 | ⌘O | Open the selected PR's worktree in the editor |
 | ⇧⌘R | Refresh the PR list now |

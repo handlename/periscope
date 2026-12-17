@@ -3678,6 +3678,75 @@ fn svg_blocks_in_an_answer_are_drawn(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_wide_diagram_keeps_its_proportions_and_opens_enlarged(cx: &mut TestAppContext) {
+    let mut s = state();
+    s.records
+        .get_mut(&key(1))
+        .unwrap()
+        .questions
+        .push(periscope_core::record::Question {
+            id: 7,
+            asked_at: "2026-12-09T00:00:00Z".into(),
+            text: "Draw it".into(),
+            head_sha: None,
+            answer: Some(
+                "```svg\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"4000\" height=\"400\"><rect width=\"4000\" height=\"400\" fill=\"#4a90d9\"/></svg>\n```\n"
+                    .into(),
+            ),
+            error: None,
+        });
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let id = format!("question-{}-7-answer", key(1).file_stem());
+    // Shrunk to the pane's width, it is as tall as its proportions make
+    // it, with no empty space under it.
+    let drawn = bounds(cx, format!("mermaid-{id}-0")).expect("drawn");
+    let ratio = f32::from(drawn.size.width) / f32::from(drawn.size.height);
+    assert!(drawn.size.width < px(4000.), "{drawn:?}");
+    assert!(ratio > 6., "{drawn:?}");
+
+    let viewer = || {
+        let root = root.clone();
+        move |cx: &mut gpui::VisualTestContext| {
+            cx.update(|_, cx| root.read(cx).diagram.as_ref().map(|(v, _)| v.clone()))
+        }
+    };
+    let enlarge = bounds(cx, format!("mermaid-enlarge-{id}-0")).unwrap();
+    cx.simulate_click(enlarge.center(), Modifiers::default());
+    cx.run_until_parked();
+    let v = viewer()(cx).expect("enlarged");
+    let stage = bounds(cx, "diagram-stage".into()).unwrap();
+    let fit = cx.update(|_, cx| v.read(cx).zoom).expect("fitted");
+    assert!(
+        (fit - f32::from(stage.size.width) / 4000.).abs() < 0.01,
+        "{fit} {stage:?}"
+    );
+
+    cx.simulate_keystrokes("cmd-=");
+    let zoomed = cx.update(|_, cx| v.read(cx).zoom).unwrap();
+    assert!(zoomed > fit, "{zoomed} {fit}");
+    cx.simulate_keystrokes("cmd-0");
+    assert_eq!(cx.update(|_, cx| v.read(cx).zoom), Some(1.));
+    cx.simulate_keystrokes("shift-cmd-0");
+    assert_eq!(cx.update(|_, cx| v.read(cx).zoom), Some(fit));
+
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(viewer()(cx).is_none(), "closed");
+
+    // A click on the diagram opens it too, and a click outside closes it.
+    let drawn = bounds(cx, format!("mermaid-{id}-0")).unwrap();
+    cx.simulate_click(drawn.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(viewer()(cx).is_some());
+    cx.simulate_click(point(px(2.), px(2.)), Modifiers::default());
+    cx.run_until_parked();
+    assert!(viewer()(cx).is_none(), "closed by a click outside");
+}
+
+#[gpui::test]
 fn a_code_location_in_an_answer_opens_the_diff(cx: &mut TestAppContext) {
     let mut s = state();
     s.records

@@ -100,6 +100,12 @@ pub const SVG_LIMIT_BYTES: usize = 1024 * 1024;
 
 /// Whether the SVG image `source` can be drawn, or why not.
 pub fn check_svg(source: &str) -> Result<(), String> {
+    svg_size(source).map(|_| ())
+}
+
+/// The width and height the SVG image `source` is drawn at, in pixels, or
+/// why it cannot be drawn.
+pub fn svg_size(source: &str) -> Result<(f32, f32), String> {
     if source.len() > SVG_LIMIT_BYTES {
         return Err(format!(
             "the image is larger than {} KiB",
@@ -107,7 +113,7 @@ pub fn check_svg(source: &str) -> Result<(), String> {
         ));
     }
     usvg::Tree::from_str(source, &usvg::Options::default())
-        .map(|_| ())
+        .map(|tree| (tree.size().width(), tree.size().height()))
         .map_err(|e| e.to_string())
 }
 
@@ -282,6 +288,14 @@ mod tests {
         assert!(check_svg("<html/>").is_err(), "not SVG");
         let big = format!("<svg>{}</svg>", " ".repeat(SVG_LIMIT_BYTES));
         assert!(check_svg(&big).unwrap_err().contains("KiB"));
+    }
+
+    #[test]
+    fn an_svg_image_has_its_size() {
+        let sized = r#"<svg xmlns="http://www.w3.org/2000/svg" width="300" height="120"/>"#;
+        assert_eq!(svg_size(sized), Ok((300., 120.)));
+        let boxed = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40"/>"#;
+        assert_eq!(svg_size(boxed), Ok((80., 40.)));
     }
 
     #[test]

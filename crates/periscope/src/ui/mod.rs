@@ -4,6 +4,7 @@ pub mod call_tree;
 pub mod commits;
 pub mod details;
 pub mod diagram;
+pub mod diagram_viewer;
 pub mod diff_view;
 pub mod emoji;
 pub mod find;

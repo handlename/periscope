@@ -15,9 +15,10 @@ use rust_i18n::t;
 
 use crate::app_state::AppState;
 use crate::github::ReviewEvent;
+use crate::theme::text;
 use crate::theme::{c, palette};
-use crate::theme::{radius, text};
 use crate::ui::agent_pane::AgentPane;
+use crate::ui::diagram_viewer::DiagramViewer;
 use crate::ui::find::{self, FindOp, Findable};
 use crate::ui::kit;
 use crate::ui::note_pane::{NotePane, RevealPoint};
@@ -40,6 +41,15 @@ pub struct RevealLines(pub periscope_core::note::PointTarget);
 #[derive(Clone, PartialEq, gpui::Action)]
 #[action(namespace = periscope, no_json)]
 pub struct OpenCommit(pub periscope_core::commit_links::CommitRef);
+
+/// Opens a diagram drawn in Markdown enlarged over the window: the block's
+/// `source`, fenced as `lang` (`mermaid` or `svg`).
+#[derive(Clone, PartialEq, gpui::Action)]
+#[action(namespace = periscope, no_json)]
+pub struct ViewDiagram {
+    pub lang: String,
+    pub source: String,
+}
 
 actions!(
     periscope,
@@ -303,6 +313,9 @@ pub struct RootView {
     width: f32,
     pub panes: Entity<ResizableState>,
     pub palette: Option<Entity<CommandPalette>>,
+    /// A diagram enlarged over the window, and the focus to return to.
+    pub diagram: Option<(Entity<DiagramViewer>, Option<FocusHandle>)>,
+    _diagram_subscription: Option<Subscription>,
     /// The pane find works in: the one last clicked.
     pub find_pane: find::Pane,
     focus: FocusHandle,
@@ -365,6 +378,8 @@ impl RootView {
             width: 0.,
             panes: cx.new(|_| ResizableState::default()),
             palette: None,
+            diagram: None,
+            _diagram_subscription: None,
             find_pane: find::Pane::Note,
             pane_focus: PaneFocus::List,
             focus,
@@ -618,6 +633,40 @@ impl RootView {
                 );
             self.palette = Some(palette);
         }
+        cx.notify();
+    }
+
+    /// Enlarges the diagram drawn from `source` over the window.
+    pub fn view_diagram(
+        &mut self,
+        lang: &str,
+        source: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Ok(drawing) = super::mermaid::drawing(lang, source) else {
+            return;
+        };
+        self.close_diagram(window, cx);
+        let viewer = cx.new(|cx| DiagramViewer::new(drawing, cx));
+        self._diagram_subscription = Some(cx.subscribe_in(
+            &viewer,
+            window,
+            |this, _, _: &DismissEvent, window, cx| this.close_diagram(window, cx),
+        ));
+        let back = window.focused(cx);
+        window.focus(&viewer.focus_handle(cx), cx);
+        self.diagram = Some((viewer, back));
+        cx.notify();
+    }
+
+    fn close_diagram(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((viewer, back)) = self.diagram.take() else {
+            return;
+        };
+        viewer.update(cx, |v, _| v.release(window));
+        self._diagram_subscription = None;
+        window.focus(back.as_ref().unwrap_or(&self.focus), cx);
         cx.notify();
     }
 
@@ -1399,6 +1448,9 @@ impl Render for RootView {
                 this.pr_pane
                     .update(cx, |p, cx| p.set_tab(PrTab::Commits, cx))
             }))
+            .on_action(cx.listener(|this, d: &ViewDiagram, window, cx| {
+                this.view_diagram(&d.lang, &d.source, window, cx)
+            }))
             .on_action(cx.listener(|this, OpenCommit(commit): &OpenCommit, _, cx| {
                 this.right_open = true;
                 this.pr_pane
@@ -1476,20 +1528,41 @@ impl Render for RootView {
                             cx.listener(|this, _, window, cx| this.close_settings(window, cx)),
                         )
                         .child(
-                            div()
+                            kit::modal(p)
                                 .id("settings-floating")
                                 .debug_selector(|| "settings-floating".into())
                                 .key_context("Settings")
-                                .occlude()
                                 .w(px(SETTINGS_WIDTH))
                                 .max_w(relative(0.92))
                                 .h(relative(0.85))
-                                .border_1()
-                                .border_color(c(p.line))
-                                .rounded(radius::LG)
-                                .shadow_lg()
-                                .overflow_hidden()
                                 .child(settings),
+                        ),
+                )
+            })
+            .when_some(self.diagram.clone(), |el, (viewer, _)| {
+                el.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(super::kit::scrim())
+                        .id("diagram-backdrop")
+                        .occlude()
+                        .on_mouse_down(
+                            gpui::MouseButton::Left,
+                            cx.listener(|this, _, window, cx| this.close_diagram(window, cx)),
+                        )
+                        .child(
+                            kit::modal(p)
+                                .id("diagram-floating")
+                                .debug_selector(|| "diagram-floating".into())
+                                .w(relative(0.92))
+                                .h(relative(0.9))
+                                .child(viewer),
                         ),
                 )
             })

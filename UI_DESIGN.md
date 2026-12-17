@@ -167,7 +167,7 @@ Wide displays keep the panes as columns. Laptops get the same panes without sque
 
 ### Settings
 
-- A floating panel (960px wide at most, 85% of the window's height) over the panes. Escape or a click outside closes it
+- A floating panel (`kit::modal`, 960px wide at most, 85% of the window's height) over the panes. Escape or a click outside closes it
 - Left: a search field and the categories (General, GitHub, Automatic reviews, Claude, Repositories, Tools). The selected category uses the list selection style (section 5). Typing in the search field lists every setting whose label or hint matches, grouped by category
 - Right: the category's title (`text::TITLE`), then one row per setting separated by `line` hairlines: the label (medium) and its hint (`kit::hint`) on the left, the control (300px) on the right. Wide controls (textareas, the repository list, models) sit under the label
 - Settings apply as they change: buttons, switches and menus save at once; a text field saves when it loses focus or on Return; a textarea when it loses focus. There is no Save button. A footer line (mono `text::XS`) shows the last result or a failure in the must color
@@ -201,6 +201,12 @@ Interaction:
   - `set`: rewrites the node's `sub` and briefly flashes it in `accent`
 - Caption: the step number (mono, `muted`) and text. Steps containing `bad` render the text in the must color
 - When the system "Reduce motion" setting is on, all animation stops
+
+### Diagrams in Markdown
+
+` ```mermaid ` and ` ```svg ` blocks are drawn in a `kit::block` on `bg`, as wide as the pane allows up to the drawing's own width and as tall as its proportions make it (no empty space under a shrunk diagram). Above it, right-aligned, a ghost `xsmall` `Expand` icon button (enlarge) and the **Source** / **Diagram** toggle. A click on the diagram also enlarges it.
+
+The enlarged diagram follows Zed's image viewer: a `kit::modal` 92% wide and 90% tall over the scrim, with a toolbar (`MD` title on the left; zoom out `Minus`, the zoom percentage as a ghost button that goes to the actual size, zoom in `Plus`, fit `Maximize`, close `Close`) above a stage on `bg`. It opens fitted to the stage, never past the actual size. The wheel or a drag pans (open / closed hand cursor); ⌘-wheel or a pinch zooms at the pointer, 10% to 2000%. Keys: ⌘= / ⌘+ zoom in, ⌘- zoom out, ⌘0 actual size, ⇧⌘0 fit, Esc closes, as does a click on the scrim. The drawing is rasterized again at the next power of two of the zoom, so it stays sharp when zoomed in.
 
 ## 5. State styling
 
@@ -288,6 +294,7 @@ Sizes that are layout, not style (pane widths, the 72px severity column, the dia
 | `key_hint(p, kbd, label)` | A keyboard shortcut and what it does, in the status bar |
 | `error_line(p, message)` | A one-line failure in the must color |
 | `scrim()` | The backdrop color behind a modal overlay |
+| `modal(p)` | A panel floating over the window on the scrim (Settings, the diagram viewer): `bg`, `line` border, `LG` radius, large shadow; the caller sets its size |
 | `hint(p, message)` | An empty state or footer note |
 | `toast(p)` | A short message floating at the bottom of the window (see Toasts below): `surface` card, `line` border, `LG` radius, large shadow, `MD` text |
 | `edited_tag(p, id, open)` | "edited" (`Pencil`, `XS`, `muted`, hoverable) after the location of a review point changed since the review; a click opens its edit history, and `open` keeps it in `fg` while the history shows |
