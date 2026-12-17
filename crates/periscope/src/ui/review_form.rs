@@ -3,10 +3,11 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AppContext, Context, Entity, EventEmitter, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, Styled, Subscription, Window, div,
+    ParentElement, Render, SharedString, Styled, Subscription, Window, div, relative,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
+use gpui_component::scroll::ScrollableElement;
 use gpui_component::{ActiveTheme, Disableable, Sizable, h_flex, v_flex};
 use periscope_core::diff::Side;
 use periscope_core::emoji::Completion;
@@ -33,6 +34,11 @@ pub struct ReviewForm {
     details: details::Toggled,
     _subscription: Subscription,
 }
+
+/// The most of the PR pane's height the form takes. Past it the drafts
+/// scroll, while the title, the summary and the buttons stay in view (like
+/// Zed's git panel, whose entries scroll above a pinned commit editor).
+const MAX_HEIGHT: f32 = 0.6;
 
 /// The review of the form was sent; the form is done and closes. A toast
 /// says it was sent.
@@ -267,6 +273,7 @@ impl Render for ReviewForm {
                 .debug_selector(|| "review-form".into()),
             on_key,
         )
+        .max_h(relative(MAX_HEIGHT))
         .gap_2()
         .px_4()
         .py_3()
@@ -276,6 +283,7 @@ impl Render for ReviewForm {
         .text_size(text::MD)
         .child(
             h_flex()
+                .flex_none()
                 .gap_2()
                 .child(
                     div()
@@ -291,15 +299,34 @@ impl Render for ReviewForm {
         )
         .children((outdated > 0).then(|| {
             div()
+                .flex_none()
                 .text_color(c(p.severity[1].0))
                 .child(t!("review.outdated", n = outdated).to_string())
         }))
-        .children(draft_rows)
-        .child(Textarea::new(&self.body))
-        .when_some(choices, |el, choices| el.child(choices))
-        .children(status.map(|(text, color)| div().text_color(c(color)).child(text)))
+        // The only part that gives way: the drafts shrink and scroll so the
+        // rest of the form keeps its height.
+        .when(!draft_rows.is_empty(), |el| {
+            el.child(
+                v_flex()
+                    .id("review-drafts")
+                    .debug_selector(|| "review-drafts".into())
+                    .h_auto()
+                    .flex_shrink(1.)
+                    .min_h_0()
+                    .gap_2()
+                    .children(draft_rows)
+                    .overflow_y_scrollbar(),
+            )
+        })
+        .child(div().flex_none().child(Textarea::new(&self.body)))
+        .when_some(choices, |el, choices| {
+            el.child(div().flex_none().child(choices))
+        })
+        .children(status.map(|(text, color)| div().flex_none().text_color(c(color)).child(text)))
         .child(
             h_flex()
+                .debug_selector(|| "review-actions".into())
+                .flex_none()
                 .gap_2()
                 .child(event_button(
                     "review-comment",
