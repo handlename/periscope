@@ -156,6 +156,8 @@ In the Comments tab, the conversation lists the submitted reviews among the comm
 
 A GitHub permalink to lines of a file (`https://github.com/OWNER/REPO/blob/REV/PATH#L10` or `#L10-L20`) in a PR description, a comment, a draft comment, its preview or the conversation shows those lines under it, up to 50, with the repository, path and revision, as GitHub does. periscope fetches the file through the GitHub API with your token; a file it cannot fetch leaves the link as it is.
 
+An issue or pull request reference (`#123`, `GH-123` or `OWNER/REPO#123`) in a PR description, a comment, a draft comment or its preview is a link, as on GitHub; clicking it opens the issue or pull request in your browser. A bare number points into the PR's repository. Inline code, code blocks and existing links are left as they are.
+
 Avatars and images in PR descriptions and comments are fetched without your token.
 
 A `<details>` section in a PR description or comment is shown as its summary with an arrow; click it to unfold the rest. Sections start folded, except those whose tag has `open`, as on GitHub.
