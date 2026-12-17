@@ -9,11 +9,12 @@ use std::time::{Duration, SystemTime};
 use gpui::{AppContext, Context, Task};
 use periscope_core::agent_comments::Unplaced;
 use periscope_core::checks::{Check, rollup};
+use periscope_core::commit_links::CommitRef;
 use periscope_core::diff::Side;
 use periscope_core::knowledge::{KnowledgeState, PROFILE_BATCH, new_questions};
 use periscope_core::point_edits::{self, Applied, Skipped};
 use periscope_core::pr::{CiState, PrKey, PrSummary};
-use periscope_core::prompt::{FileChange, PrMeta};
+use periscope_core::prompt::{CommitInfo, FileChange, PrMeta};
 use periscope_core::queue::{JobKind, ReviewJob, ReviewQueue};
 use periscope_core::record::{PrRecord, Question, utc_timestamp};
 use periscope_core::settings::Settings;
@@ -25,8 +26,8 @@ use crate::claude::ClaudeCodeRunner;
 use crate::env::Tools;
 use crate::git::Git;
 use crate::github::{
-    API_URL, DraftComment, GitHubClient, GitHubError, IssueComment, PrReview, PrSearch, Reaction,
-    ReactionGroup, ReactionTarget, Reactions, ReviewEvent,
+    API_URL, CommitDetail, DraftComment, GitHubClient, GitHubError, IssueComment, PrReview,
+    PrSearch, Reaction, ReactionGroup, ReactionTarget, Reactions, ReviewEvent,
 };
 use crate::poller::{AskOutcome, JobOutcome, JobResult, Jobs, confirm_closed};
 use crate::store::Store;
@@ -42,7 +43,18 @@ pub enum PrBody {
         /// The files `.gitattributes` marks `linguist-generated`, which the
         /// diff starts collapsed.
         generated: HashSet<String>,
+        /// The PR's commits, oldest first, or why they could not be
+        /// fetched; the rest of the PR shows either way.
+        commits: Result<Vec<CommitInfo>, String>,
     },
+    Failed(String),
+}
+
+/// A commit opened from the Commits tab or a link, with its changes.
+#[derive(Debug, Clone)]
+pub enum CommitBody {
+    Loading,
+    Loaded(Box<CommitDetail>),
     Failed(String),
 }
 
@@ -127,6 +139,9 @@ pub struct AppState {
     pub tools: Tools,
     pub has_pat: bool,
     pub threads: HashMap<PrKey, ThreadsBody>,
+    /// The commits opened in the app, kept while it runs: a commit does not
+    /// change.
+    pub commit_bodies: HashMap<CommitRef, CommitBody>,
     /// The last failed reply or reaction per PR.
     pub thread_errors: HashMap<PrKey, String>,
     /// PRs being fetched again by `refresh_pr`.
@@ -196,6 +211,7 @@ impl AppState {
             tools,
             has_pat: jobs.is_some(),
             threads: HashMap::new(),
+            commit_bodies: HashMap::new(),
             thread_errors: HashMap::new(),
             drafts: HashMap::new(),
             submits: HashMap::new(),
@@ -466,6 +482,38 @@ impl AppState {
             };
             let _ = this.update(cx, |s, cx| {
                 s.bodies.insert(key, body);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Fetches a commit and its changes, unless it is loaded or loading. A
+    /// failure is kept, and opening the commit again retries.
+    pub fn load_commit(&mut self, commit: CommitRef, cx: &mut Context<Self>) {
+        if matches!(
+            self.commit_bodies.get(&commit),
+            Some(CommitBody::Loading | CommitBody::Loaded(_))
+        ) {
+            return;
+        }
+        let Some(github) = self.github() else {
+            return;
+        };
+        self.commit_bodies
+            .insert(commit.clone(), CommitBody::Loading);
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let fetch = commit.clone();
+            let body = match cx
+                .background_spawn(async move { github.commit(&fetch) })
+                .await
+            {
+                Ok(detail) => CommitBody::Loaded(Box::new(detail)),
+                Err(e) => CommitBody::Failed(e.to_string()),
+            };
+            let _ = this.update(cx, |s, cx| {
+                s.commit_bodies.insert(commit, body);
                 cx.notify();
             });
         })
@@ -1497,6 +1545,7 @@ pub fn launch_editor(
 fn fetch_body(github: &GitHubClient, key: &PrKey) -> Result<(PrBody, Vec<PrSummary>), GitHubError> {
     let detail = github.pr_detail(key)?;
     let files = github.pr_files(key)?;
+    let commits = github.pr_commits(key).map_err(|e| e.to_string());
     // Only decoration: without it every file starts expanded.
     let generated = github
         .generated_files(key, &detail.meta.head_sha, &files)
@@ -1508,6 +1557,7 @@ fn fetch_body(github: &GitHubClient, key: &PrKey) -> Result<(PrBody, Vec<PrSumma
             meta: Box::new(detail.meta),
             files,
             generated,
+            commits,
         },
         stack,
     ))

@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use periscope_core::checks::{Check, CheckState};
+use periscope_core::commit_links::CommitRef;
 use periscope_core::diff::Side;
 use periscope_core::permalink::Permalink;
 use periscope_core::poll::FetchedList;
@@ -283,6 +284,13 @@ impl PrSearch {
 
 /// Blocking GitHub client; callers run it on the background executor.
 /// `base_url` is swapped for a mock server in tests.
+/// A commit with the files it changes.
+#[derive(Debug, Clone)]
+pub struct CommitDetail {
+    pub info: CommitInfo,
+    pub files: Vec<FileChange>,
+}
+
 #[derive(Clone)]
 pub struct GitHubClient {
     agent: Agent,
@@ -597,11 +605,27 @@ impl GitHubClient {
         Ok(self
             .get_pages(&url, usize::MAX)?
             .iter()
-            .map(|c| CommitInfo {
-                sha: str_of(&c["sha"]),
-                message: str_of(&c["commit"]["message"]),
-            })
+            .map(commit_info)
             .collect())
+    }
+
+    /// One commit of any repository, with its changed files (GitHub gives
+    /// the first 300).
+    pub fn commit(&self, commit: &CommitRef) -> Result<CommitDetail, GitHubError> {
+        let url = format!(
+            "{}/repos/{}/{}/commits/{}",
+            self.base_url, commit.owner, commit.repo, commit.sha
+        );
+        let c = self.get_json(&url)?;
+        Ok(CommitDetail {
+            info: commit_info(&c),
+            files: c["files"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(file_change)
+                .collect(),
+        })
     }
 
     pub fn pr_files(&self, key: &PrKey) -> Result<Vec<FileChange>, GitHubError> {
@@ -609,13 +633,7 @@ impl GitHubClient {
         Ok(self
             .get_pages(&url, MAX_FILES)?
             .iter()
-            .map(|f| FileChange {
-                filename: str_of(&f["filename"]),
-                status: str_of(&f["status"]),
-                additions: f["additions"].as_u64().unwrap_or(0) as u32,
-                deletions: f["deletions"].as_u64().unwrap_or(0) as u32,
-                patch: f["patch"].as_str().map(str::to_string),
-            })
+            .map(file_change)
             .collect())
     }
 
@@ -1162,6 +1180,32 @@ fn line_count(c: &Value) -> u32 {
         .unwrap_or(1)
 }
 
+/// A commit as `GET /pulls/{n}/commits` and `GET /commits/{sha}` give it.
+fn commit_info(c: &Value) -> CommitInfo {
+    let login = str_of(&c["author"]["login"]);
+    CommitInfo {
+        sha: str_of(&c["sha"]),
+        message: str_of(&c["commit"]["message"]),
+        author: if login.is_empty() {
+            str_of(&c["commit"]["author"]["name"])
+        } else {
+            login
+        },
+        date: str_of(&c["commit"]["author"]["date"]),
+    }
+}
+
+/// A changed file as `GET /pulls/{n}/files` and `GET /commits/{sha}` give it.
+fn file_change(f: &Value) -> FileChange {
+    FileChange {
+        filename: str_of(&f["filename"]),
+        status: str_of(&f["status"]),
+        additions: f["additions"].as_u64().unwrap_or(0) as u32,
+        deletions: f["deletions"].as_u64().unwrap_or(0) as u32,
+        patch: f["patch"].as_str().map(str::to_string),
+    }
+}
+
 fn str_of(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
 }
@@ -1538,12 +1582,19 @@ mod tests {
                 "link",
                 &format!(r#"<{next}>; rel="next", <{next}>; rel="last""#),
             )
-            .with_body(json!([{ "sha": "a1", "commit": { "message": "First" } }]).to_string())
+            .with_body(
+                json!([{
+                    "sha": "a1",
+                    "author": { "login": "octocat" },
+                    "commit": { "message": "First", "author": { "name": "Octo Cat", "date": "2026-12-01T00:00:00Z" } }
+                }])
+                .to_string(),
+            )
             .create();
         server
             .mock("GET", "/repos/acme/app/pulls/7/commits?per_page=100&page=2")
             .with_body(
-                json!([{ "sha": "b2", "commit": { "message": "Second\n\nbody" } }]).to_string(),
+                json!([{ "sha": "b2", "author": null, "commit": { "message": "Second\n\nbody", "author": { "name": "Ann" } } }]).to_string(),
             )
             .create();
         let commits = GitHubClient::new(server.url(), "t")
@@ -1552,6 +1603,33 @@ mod tests {
         let shas: Vec<&str> = commits.iter().map(|c| c.sha.as_str()).collect();
         assert_eq!(shas, vec!["a1", "b2"]);
         assert_eq!(commits[1].message, "Second\n\nbody");
+        assert_eq!(commits[0].author, "octocat");
+        assert_eq!(commits[0].date, "2026-12-01T00:00:00Z");
+        assert_eq!(commits[1].author, "Ann");
+    }
+
+    #[test]
+    fn one_commit_with_its_files() {
+        let mut server = Server::new();
+        server
+            .mock("GET", "/repos/octo/lib/commits/abc1234")
+            .with_body(
+                json!({
+                    "sha": "abc1234def",
+                    "author": { "login": "octocat" },
+                    "commit": { "message": "Fix\n\nBecause", "author": { "name": "Octo", "date": "2026-12-02T00:00:00Z" } },
+                    "files": [{ "filename": "a.rs", "status": "modified", "additions": 1, "deletions": 0, "patch": "@@ -1 +1,2 @@\n a\n+b" }]
+                })
+                .to_string(),
+            )
+            .create();
+        let commit = GitHubClient::new(server.url(), "t")
+            .commit(&CommitRef::new("octo", "lib", "abc1234"))
+            .unwrap();
+        assert_eq!(commit.info.sha, "abc1234def");
+        assert_eq!(commit.info.body(), "Because");
+        assert_eq!(commit.files[0].filename, "a.rs");
+        assert_eq!(commit.files[0].additions, 1);
     }
 
     #[test]

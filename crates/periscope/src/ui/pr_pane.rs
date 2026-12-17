@@ -18,16 +18,17 @@ use gpui_component::scroll::ScrollableElement;
 use gpui_component::tab::{Tab, TabBar};
 use gpui_component::{ActiveTheme, Disableable, Icon, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::checks::{CheckState, Tally, group};
+use periscope_core::commit_links::CommitRef;
 use periscope_core::diff::{DiffLine, LineKind, Side};
 use periscope_core::emoji::Completion;
 use periscope_core::find::DiffMatch;
 use periscope_core::note::{Effort, PointTarget, Severity};
 use periscope_core::pr::{CiState, PrKey, PrSummary};
-use periscope_core::prompt::FileChange;
+use periscope_core::prompt::{CommitInfo, FileChange};
 use periscope_core::suggestion;
 use rust_i18n::t;
 
-use crate::app_state::{AppState, Draft, PrBody, ReplyTarget, ThreadsBody};
+use crate::app_state::{AppState, CommitBody, Draft, PrBody, ReplyTarget, ThreadsBody};
 use crate::github::{DraftComment, ReviewEvent};
 use crate::icons::IconName;
 use crate::theme::{Palette, c, palette};
@@ -35,13 +36,14 @@ use crate::theme::{alpha, radius, text};
 use crate::ui::find::{self, FindBar, FindOp, Findable};
 use crate::ui::review_form::{ReviewForm, Submitted};
 use crate::ui::threads::{self, JumpToThread, ThreadsView};
-use crate::ui::{details, diff_view, emoji, kit};
+use crate::ui::{commits, details, diff_view, emoji, kit};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrTab {
     Description,
     Diff,
     Comments,
+    Commits,
 }
 
 pub struct PrPane {
@@ -89,6 +91,12 @@ pub struct PrPane {
     /// thread starts folded, others open.
     pub(crate) thread_folds: HashSet<u64>,
     pub find: FindBar,
+    /// The commit the Commits tab shows instead of its list, with the PR it
+    /// was opened from.
+    pub(crate) open_commit: Option<(PrKey, CommitRef)>,
+    /// The commit last opened from each PR, marked in its list.
+    last_commit: HashMap<PrKey, CommitRef>,
+    commit_diffs: HashMap<CommitRef, Entity<DiffState>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -226,8 +234,99 @@ impl PrPane {
             details: details::Toggled::new(),
             thread_folds: HashSet::new(),
             find,
+            open_commit: None,
+            last_commit: HashMap::new(),
+            commit_diffs: HashMap::new(),
             _subscriptions: subscriptions,
         }
+    }
+
+    /// Shows `commit` in the Commits tab, fetching it if it is not loaded.
+    pub fn open_commit(&mut self, commit: CommitRef, cx: &mut Context<Self>) {
+        let Some(key) = self.state.read(cx).selected.clone() else {
+            return;
+        };
+        self.state
+            .update(cx, |s, cx| s.load_commit(commit.clone(), cx));
+        self.last_commit.insert(key.clone(), commit.clone());
+        self.open_commit = Some((key, commit));
+        self.set_tab(PrTab::Commits, cx);
+    }
+
+    /// Goes back from a commit to the PR's list of commits.
+    pub fn close_commit(&mut self, cx: &mut Context<Self>) {
+        self.open_commit = None;
+        cx.notify();
+    }
+
+    fn commit_list(
+        &self,
+        key: &PrKey,
+        commits: &[CommitInfo],
+        scroll: &gpui::ScrollHandle,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pane = cx.entity().downgrade();
+        commits::list(
+            key,
+            commits,
+            self.last_commit.get(key),
+            scroll,
+            Rc::new(move |commit, _, cx| {
+                pane.update(cx, |this, cx| this.open_commit(commit, cx))
+                    .ok();
+            }),
+            palette(cx),
+            cx.theme().mono_font_family.clone(),
+        )
+    }
+
+    fn commit_view(
+        &mut self,
+        key: &PrKey,
+        commit: &CommitRef,
+        commits: &[CommitInfo],
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let state = self.state.read(cx);
+        let body = state.commit_bodies.get(commit).cloned();
+        let hide = state.settings.hide_whitespace;
+        let links = super::CommitLinks::of(state, key);
+        let in_pr = commit.owner.eq_ignore_ascii_case(&key.owner)
+            && commit.repo.eq_ignore_ascii_case(&key.repo)
+            && commits.iter().any(|c| c.sha.starts_with(&commit.sha));
+        let diff = match &body {
+            Some(CommitBody::Loaded(detail)) => Some(
+                self.commit_diffs
+                    .entry(commit.clone())
+                    .or_insert_with(|| {
+                        diff_view::new_state(&detail.files, &HashSet::new(), hide, cx)
+                    })
+                    .clone(),
+            ),
+            _ => None,
+        };
+        let pane = cx.entity().downgrade();
+        commits::view(
+            commit,
+            body.as_ref(),
+            in_pr,
+            diff,
+            &links,
+            move |_, cx| {
+                pane.update(cx, |this, cx| this.close_commit(cx)).ok();
+            },
+            palette(cx),
+            cx.theme().mono_font_family.clone(),
+        )
+    }
+
+    /// The commit the Commits tab shows for `key`, if one is open.
+    fn shown_commit(&self, key: &PrKey) -> Option<&CommitRef> {
+        self.open_commit
+            .as_ref()
+            .filter(|(k, _)| k == key)
+            .map(|(_, c)| c)
     }
 
     /// Shows the diff at a review point's lines on the new side, in the
@@ -936,6 +1035,7 @@ impl PrPane {
     }
 
     fn diff_element(&self, diff: &Entity<DiffState>, key: &PrKey, cx: &mut Context<Self>) -> Diff {
+        let commit_links = super::CommitLinks::of(self.state.read(cx), key);
         let drafts = self
             .state
             .read(cx)
@@ -1201,6 +1301,7 @@ impl PrPane {
                             toggled: &details,
                             on_toggle: &on_toggle,
                             mono: cx.theme().mono_font_family.clone(),
+                            commits: commit_links.clone(),
                             key: &key,
                         },
                         reply,
@@ -1231,6 +1332,7 @@ impl PrPane {
                             toggled: &details,
                             on_toggle: &on_toggle,
                             mono: cx.theme().mono_font_family.clone(),
+                            commits: commit_links.clone(),
                             key: &key,
                         },
                         p,
@@ -1423,6 +1525,7 @@ fn comment_preview(
                 toggled,
                 on_toggle,
                 mono: cx.theme().mono_font_family.clone(),
+                commits: super::CommitLinks::default(),
                 key,
             },
             &|id, text| {
@@ -1605,15 +1708,24 @@ impl Render for PrPane {
                 PrTab::Description => 0,
                 PrTab::Diff => 1,
                 PrTab::Comments => 2,
+                PrTab::Commits => 3,
             })
             .child(Tab::new().label(t!("pr.description").to_string()))
             .child(Tab::new().label(t!("pr.diff").to_string()))
             .child(Tab::new().label(t!("pr.comments").to_string()))
+            .child(Tab::new().label(t!("pr.commits").to_string()))
             .on_click(cx.listener(|this, ix: &usize, _, cx| {
                 let tab = match ix {
                     0 => PrTab::Description,
                     1 => PrTab::Diff,
-                    _ => PrTab::Comments,
+                    2 => PrTab::Comments,
+                    _ => {
+                        // The tab, clicked again, goes back to the list.
+                        if this.tab == PrTab::Commits {
+                            this.open_commit = None;
+                        }
+                        PrTab::Commits
+                    }
                 };
                 this.set_tab(tab, cx)
             }));
@@ -1769,8 +1881,23 @@ impl Render for PrPane {
                 meta,
                 files,
                 generated,
+                commits,
             }) => match self.tab {
                 PrTab::Comments => unreachable!("handled above"),
+                PrTab::Commits => match (self.shown_commit(&key).cloned(), &commits) {
+                    (Some(commit), _) => {
+                        let listed = commits.as_deref().unwrap_or_default();
+                        self.commit_view(&key, &commit, listed, cx)
+                    }
+                    (None, Ok(commits)) => self.commit_list(&key, commits, &scroll, cx),
+                    (None, Err(reason)) => div()
+                        .p_4()
+                        .child(kit::error_line(
+                            p,
+                            t!("pr.commits_load_failed", reason = reason).to_string(),
+                        ))
+                        .into_any_element(),
+                },
                 PrTab::Description => div()
                     .id("pr-description")
                     .debug_selector(|| "pr-description".into())
@@ -1791,7 +1918,7 @@ impl Render for PrPane {
                         let body = if meta.body.trim().is_empty() {
                             t!("pr.no_description").to_string()
                         } else {
-                            meta.body.clone()
+                            super::CommitLinks::of(self.state.read(cx), &key).apply(&meta.body)
                         };
                         details::render(
                             &format!("md-{}", key.file_stem()),

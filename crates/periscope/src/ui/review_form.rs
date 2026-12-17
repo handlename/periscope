@@ -157,6 +157,7 @@ impl Render for ReviewForm {
             toggled: &self.details,
             on_toggle: &on_toggle,
             mono: cx.theme().mono_font_family.clone(),
+            commits: super::CommitLinks::of(state, &self.key),
             key: &self.key,
         };
         let draft_rows: Vec<_> = state
