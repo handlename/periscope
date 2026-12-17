@@ -271,6 +271,12 @@ draft:
   placeholder: Write a comment on this line
   save: Add review comment
   cancel: Cancel
+  close: Close
+  close_tip: Keep what is written, to go on with when this comment opens again
+  discard: Discard
+  unsent: Unsent comment
+  resume: Continue
+  unsaved_edit: "Unsaved edit"
   label: Draft
   remove: Remove
 question:
@@ -303,6 +309,7 @@ threads:
   none: No comments yet.
   resolved: Resolved
   outdated: outdated
+  reply_unsent: Continue reply
   reply: Reply
   reply_placeholder: Write a reply
   send: Send reply

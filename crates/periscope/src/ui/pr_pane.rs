@@ -28,7 +28,9 @@ use periscope_core::prompt::{CommitInfo, FileChange};
 use periscope_core::suggestion;
 use rust_i18n::t;
 
-use crate::app_state::{AppState, CommitBody, Draft, PrBody, ReplyTarget, ThreadsBody};
+use crate::app_state::{
+    AppState, CommitBody, Draft, PrBody, ReplyTarget, ThreadsBody, UnsentTarget,
+};
 use crate::github::{DraftComment, ReviewEvent};
 use crate::icons::IconName;
 use crate::theme::{Palette, c, palette};
@@ -119,6 +121,22 @@ pub struct DraftEditor {
 }
 
 impl DraftEditor {
+    /// What the comment is written on, which its text is kept under when
+    /// the editor closes unsent.
+    pub fn target(&self) -> UnsentTarget {
+        if let Some(id) = self.editing {
+            UnsentTarget::Draft(id)
+        } else if self.on_file {
+            UnsentTarget::File(self.range.path().to_string())
+        } else {
+            UnsentTarget::Lines {
+                path: self.range.path().to_string(),
+                start: (side_of(self.range.side()), self.range.start() as u32),
+                end: (side_of(self.range.end_side()), self.range.end() as u32),
+            }
+        }
+    }
+
     /// The fill on the lines a draft of several lines is being written on:
     /// they stay selected until it is saved or cancelled, as on GitHub.
     pub fn decoration(&self, cx: &App) -> Option<DiffDecoration> {
@@ -133,6 +151,8 @@ impl DraftEditor {
 }
 
 const EDITOR_ID: &str = "draft-editor";
+/// The prefix of the annotation ids of comments closed unsent.
+const UNSENT_ID: &str = "unsent";
 const LINE_EDITOR_ID: &str = "diff-open-line";
 const FILE_COMMENT_ID: &str = "diff-comment-file";
 const INLINE_THREAD: &str = "inline-thread-";
@@ -164,6 +184,28 @@ fn position_of(comment: &DraftComment) -> DiffLinePosition {
         diff_side(comment.side),
         comment.line as usize,
     )
+}
+
+/// The range a comment on the whole file at `path` is kept under.
+fn file_range(path: &str) -> DiffLineRange {
+    DiffLineRange::new(path.to_string(), DiffSide::Modified, 0, 0)
+}
+
+/// The lines a comment kept unsent on `target` is on, or None when it is
+/// not on lines.
+fn range_of_target(target: &UnsentTarget) -> Option<DiffLineRange> {
+    match target {
+        UnsentTarget::Lines { path, start, end } => Some(
+            DiffLineRange::new(
+                path.clone(),
+                diff_side(start.0),
+                start.1 as usize,
+                end.1 as usize,
+            )
+            .with_end_side(diff_side(end.0)),
+        ),
+        _ => None,
+    }
 }
 
 /// The lines a multi-line draft covers, to mark in the diff.
@@ -524,25 +566,29 @@ impl PrPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.start_editor(range, false, window, cx);
+        self.start_editor(range, false, None, window, cx);
     }
 
     /// Starts a draft on the whole file at `path`, shown under its header.
     pub fn open_file_editor(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let range = DiffLineRange::new(path.to_string(), DiffSide::Modified, 0, 0);
-        self.start_editor(&range, true, window, cx);
+        self.start_editor(&file_range(path), true, None, window, cx);
     }
 
+    /// Opens the editor on `range` (or its file), or on draft `editing`
+    /// with its comment `.0`. What was written there and closed unsent
+    /// comes back in it; an editor already open closes and keeps its text.
     fn start_editor(
         &mut self,
         range: &DiffLineRange,
         on_file: bool,
+        editing: Option<(u64, String)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(key) = self.state.read(cx).selected.clone() else {
             return;
         };
+        self.close_editor(cx);
         let position = DiffLinePosition::new(range.path().clone(), range.end_side(), range.end());
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
@@ -553,7 +599,6 @@ impl PrPane {
                     t!("draft.placeholder").to_string()
                 })
         });
-        input.update(cx, |s, cx| s.focus(window, cx));
         // Cmd-Shift-Enter is bound to the single comment; the input keeps
         // Cmd-Enter, and says so with this event.
         let subscription = cx.subscribe(&input, |this, _, event: &InputEvent, cx| match event {
@@ -567,17 +612,30 @@ impl PrPane {
             }
             _ => {}
         });
-        self.editor = Some(DraftEditor {
+        let (editing, body) = editing.unzip();
+        let editor = DraftEditor {
             key,
             range: range.clone(),
             position,
-            input,
+            input: input.clone(),
             preview: false,
             emoji: None,
-            editing: None,
+            editing,
             on_file,
             _subscription: subscription,
+        };
+        let target = editor.target();
+        let text = self
+            .state
+            .update(cx, |s, _| s.take_unsent(&editor.key, &target))
+            .or(body);
+        input.update(cx, |s, cx| {
+            if let Some(text) = text {
+                s.set_value(text, window, cx);
+            }
+            s.focus(window, cx);
         });
+        self.editor = Some(editor);
         cx.notify();
     }
 
@@ -652,21 +710,52 @@ impl PrPane {
             return;
         };
         let comment = draft.comment.clone();
-        if comment.on_file {
-            self.open_file_editor(&comment.path, window, cx);
+        let range = if comment.on_file {
+            file_range(&comment.path)
         } else {
-            let range = range_of(&comment).unwrap_or_else(|| {
+            range_of(&comment).unwrap_or_else(|| {
                 let at = position_of(&comment);
                 DiffLineRange::new(at.path().clone(), at.side(), at.line(), at.line())
-            });
-            self.open_editor(&range, window, cx);
+            })
+        };
+        self.start_editor(
+            &range,
+            comment.on_file,
+            Some((id, comment.body)),
+            window,
+            cx,
+        );
+    }
+
+    /// Reopens the editor on the comment kept unsent on `target`.
+    pub fn resume_unsent(
+        &mut self,
+        target: &UnsentTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match target {
+            UnsentTarget::Lines { .. } => {
+                if let Some(range) = range_of_target(target) {
+                    self.open_editor(&range, window, cx);
+                }
+            }
+            UnsentTarget::File(path) => self.open_file_editor(path, window, cx),
+            UnsentTarget::Draft(id) => self.edit_draft(*id, window, cx),
+            UnsentTarget::Review => self.open_review_form(window, cx),
+            // A reply goes on in its thread's own box.
+            UnsentTarget::Reply(_) => {}
         }
-        if let Some(editor) = &mut self.editor {
-            editor.editing = Some(id);
-            editor
-                .input
-                .update(cx, |s, cx| s.set_value(comment.body, window, cx));
-        }
+    }
+
+    /// Forgets the comment kept unsent on `target` of the selected PR.
+    pub fn discard_unsent(&mut self, target: &UnsentTarget, cx: &mut Context<Self>) {
+        self.state.update(cx, |s, cx| {
+            if let Some(key) = s.selected.clone() {
+                s.take_unsent(&key, target);
+                cx.notify();
+            }
+        });
     }
 
     /// Adds the comment being written to the pending review, or puts it in
@@ -982,11 +1071,24 @@ impl PrPane {
             .filter(|f| f.read(cx).key() == selected)
     }
 
+    /// Closes the review form, keeping the summary written in it for when
+    /// the form of its PR opens again.
+    fn close_review_form(&mut self, cx: &mut Context<Self>) {
+        let Some(form) = self.review_form.take() else {
+            return;
+        };
+        let form = form.read(cx);
+        let key = form.key().clone();
+        let text = form.body.read(cx).value().to_string();
+        self.state
+            .update(cx, |s, _| s.keep_unsent(&key, UnsentTarget::Review, text));
+        cx.notify();
+    }
+
     /// Opens the selected PR's review form, or closes it when it is open.
     pub fn toggle_review_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.open_form(cx).is_some() {
-            self.review_form = None;
-            cx.notify();
+            self.close_review_form(cx);
         } else {
             self.open_review_form(window, cx);
         }
@@ -1008,6 +1110,19 @@ impl PrPane {
         }
     }
 
+    /// Closes the draft comment editor, keeping what was written in it for
+    /// when the editor opens there again.
+    pub fn close_editor(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = self.editor.take() else {
+            return;
+        };
+        let text = editor.input.read(cx).value().to_string();
+        let target = editor.target();
+        self.state
+            .update(cx, |s, _| s.keep_unsent(&editor.key, target, text));
+        cx.notify();
+    }
+
     /// Closes the draft comment editor, dropping what was written in it.
     pub fn discard_editor(&mut self, cx: &mut Context<Self>) {
         if self.editor.take().is_some() {
@@ -1019,6 +1134,8 @@ impl PrPane {
         let Some(key) = self.state.read(cx).selected.clone() else {
             return;
         };
+        // The form of another PR closes, keeping its summary.
+        self.close_review_form(cx);
         let state = self.state.clone();
         let form = cx.new(|cx| ReviewForm::new(state, key, window, cx));
         // Once sent, the form is done: it closes and a toast says so.
@@ -1098,6 +1215,19 @@ impl PrPane {
                 DiffAnnotation::line(EDITOR_ID, e.position.clone())
             });
         }
+        // Comments closed unsent stay under their lines (or file header),
+        // ready to go on with.
+        let unsent = unsent_in_diff(self.state.read(cx), key);
+        annotations.extend(unsent.iter().map(|(id, target, _)| match target {
+            UnsentTarget::File(path) => DiffAnnotation::file(id.clone(), path.clone()),
+            _ => {
+                let range = range_of_target(target).expect("on lines");
+                DiffAnnotation::line(
+                    id.clone(),
+                    DiffLinePosition::new(range.path().clone(), range.end_side(), range.end()),
+                )
+            }
+        }));
         let decorations: Vec<DiffDecoration> = drafts
             .iter()
             .filter_map(|d| range_of(&d.comment))
@@ -1308,6 +1438,9 @@ impl PrPane {
                         p,
                     );
                 }
+                if let Some((_, target, text)) = unsent.iter().find(|(id, ..)| id == name) {
+                    return unsent_view(name, target, text, &pane, p);
+                }
                 if name.as_ref() == EDITOR_ID {
                     return match &editor {
                         Some((input, preview, completion, original)) => {
@@ -1384,6 +1517,108 @@ impl PrPane {
     }
 }
 
+/// The comments of `key` closed unsent on lines or files, each with the id
+/// of its annotation in the diff, in a steady order.
+fn unsent_in_diff(state: &AppState, key: &PrKey) -> Vec<(SharedString, UnsentTarget, String)> {
+    let mut unsent: Vec<_> = state
+        .unsent
+        .get(key)
+        .into_iter()
+        .flatten()
+        .filter(|(t, _)| matches!(t, UnsentTarget::Lines { .. } | UnsentTarget::File(_)))
+        .map(|(t, text)| {
+            let id = match t {
+                UnsentTarget::Lines { path, start, end } => format!(
+                    "{UNSENT_ID}-{path}-{:?}{}-{:?}{}",
+                    start.0, start.1, end.0, end.1
+                ),
+                UnsentTarget::File(path) => format!("{UNSENT_ID}-{path}"),
+                _ => unreachable!(),
+            };
+            (SharedString::from(id), t.clone(), text.clone())
+        })
+        .collect();
+    unsent.sort_by(|a, b| a.0.cmp(&b.0));
+    unsent
+}
+
+/// A comment closed unsent: its first line, with buttons to go on writing
+/// it or to drop it.
+fn unsent_view(
+    id: &SharedString,
+    target: &UnsentTarget,
+    text: &str,
+    pane: &Entity<PrPane>,
+    p: &'static Palette,
+) -> AnyElement {
+    let first = text.trim().lines().next().unwrap_or_default().to_string();
+    let (resume, discard) = (pane.clone(), pane.clone());
+    let (resume_target, discard_target) = (target.clone(), target.clone());
+    annotation_box(p)
+        .id(id.clone())
+        .debug_selector({
+            let id = id.clone();
+            move || id.to_string()
+        })
+        .border_color(c(p.line))
+        .child(
+            h_flex()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(text::XS)
+                        .text_color(c(p.muted))
+                        .child(t!("draft.unsent").to_string()),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(c(p.muted))
+                        .child(first),
+                )
+                .child(
+                    div()
+                        .debug_selector({
+                            let id = format!("{id}-resume");
+                            move || id
+                        })
+                        .child(
+                            Button::new(SharedString::from(format!("{id}-resume")))
+                                .ghost()
+                                .xsmall()
+                                .label(t!("draft.resume").to_string())
+                                .on_click(move |_, window, cx: &mut App| {
+                                    resume.update(cx, |this, cx| {
+                                        this.resume_unsent(&resume_target, window, cx)
+                                    });
+                                }),
+                        ),
+                )
+                .child(
+                    div()
+                        .debug_selector({
+                            let id = format!("{id}-discard");
+                            move || id
+                        })
+                        .child(
+                            Button::new(SharedString::from(format!("{id}-discard")))
+                                .ghost()
+                                .xsmall()
+                                .label(t!("draft.discard").to_string())
+                                .on_click(move |_, _, cx: &mut App| {
+                                    discard.update(cx, |this, cx| {
+                                        this.discard_unsent(&discard_target, cx)
+                                    });
+                                }),
+                        ),
+                ),
+        )
+        .into_any_element()
+}
+
 fn annotation_box(p: &Palette) -> gpui::Div {
     v_flex()
         .gap_1()
@@ -1408,6 +1643,7 @@ fn draft_editor(
     let save = pane.clone();
     let post = pane.clone();
     let cancel = pane.clone();
+    let discard = pane.clone();
     let previewing = preview.is_some();
     let mode = |id: &'static str, label: String, selected: bool| {
         let pane = pane.clone();
@@ -1491,9 +1727,19 @@ fn draft_editor(
                 Button::new("draft-cancel")
                     .ghost()
                     .xsmall()
-                    .label(t!("draft.cancel").to_string())
+                    .label(t!("draft.close").to_string())
+                    .tooltip(t!("draft.close_tip").to_string())
                     .on_click(move |_, _, cx: &mut App| {
-                        cancel.update(cx, |this, cx| this.discard_editor(cx));
+                        cancel.update(cx, |this, cx| this.close_editor(cx));
+                    }),
+            )
+            .child(
+                Button::new("draft-discard")
+                    .ghost()
+                    .xsmall()
+                    .label(t!("draft.discard").to_string())
+                    .on_click(move |_, _, cx: &mut App| {
+                        discard.update(cx, |this, cx| this.discard_editor(cx));
                     }),
             ),
     )
@@ -1617,7 +1863,15 @@ fn draft_view(
                                     .to_string()
                             }
                             None => t!("draft.label").to_string(),
-                        }),
+                        })
+                        // An edit closed unsaved comes back with Edit.
+                        .when(
+                            state
+                                .read(cx)
+                                .unsent(&key, &UnsentTarget::Draft(id))
+                                .is_some(),
+                            |el| el.child(format!(" · {}", t!("draft.unsaved_edit"))),
+                        ),
                 )
                 .child(
                     h_flex()
