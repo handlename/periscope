@@ -226,8 +226,11 @@ fn diagram(
         code.into_any_element()
     } else {
         // As wide as the pane allows up to the drawing's own width, and as
-        // tall as that width keeps its proportions, so a wide diagram that
-        // is shrunk leaves no empty space under it.
+        // tall as that width keeps its proportions, so the frame leaves no
+        // empty space under a diagram, shrunk or not. The width is capped on
+        // an outer box: an aspect ratio on the capped box itself would take
+        // its height from the pane's full width. A narrower diagram sits in
+        // the middle of the frame.
         let (w, h) = drawing.size;
         super::kit::block(palette())
             .id(gpui::SharedString::from(format!("mermaid-{id}")))
@@ -239,12 +242,18 @@ fn diagram(
             .bg(c(palette().bg))
             .cursor_pointer()
             .on_click(open)
+            .items_center()
             .child(
-                div()
-                    .w_full()
-                    .max_w(px(w))
-                    .aspect_ratio(w / h.max(1.))
-                    .child(img(drawing.image).size_full()),
+                div().w_full().max_w(px(w)).child(
+                    div()
+                        .debug_selector({
+                            let id = id.clone();
+                            move || format!("mermaid-image-{id}")
+                        })
+                        .w_full()
+                        .aspect_ratio(w / h.max(1.))
+                        .child(img(drawing.image).size_full()),
+                ),
             )
             .into_any_element()
     };
