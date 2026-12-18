@@ -248,6 +248,37 @@ pub fn reviewers(
     out
 }
 
+/// Shows a review `login` just submitted in `reviewers` until the next search
+/// brings GitHub's own list: it answers the review request, and, as on GitHub,
+/// a comment does not undo an earlier approval or change request. The
+/// author's own reviews are not listed.
+pub fn record_review(
+    reviewers: &mut Vec<Reviewer>,
+    author: &str,
+    login: &str,
+    state: ReviewerState,
+) {
+    if login == author {
+        return;
+    }
+    match reviewers.iter_mut().find(|r| !r.team && r.login == login) {
+        Some(r) => {
+            let opinion = matches!(
+                r.state,
+                ReviewerState::Approved | ReviewerState::ChangesRequested
+            );
+            if !(opinion && state == ReviewerState::Commented) {
+                r.state = state;
+            }
+        }
+        None => reviewers.push(Reviewer {
+            login: login.to_string(),
+            state,
+            team: false,
+        }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,6 +309,33 @@ mod tests {
         assert_eq!(at("2026-12-07T21:00:00Z"), Some(Age::Hours(3)));
         assert_eq!(at("2026-11-28T00:00:00Z"), Some(Age::Days(10)));
         assert_eq!(at(""), None);
+    }
+
+    #[test]
+    fn submitted_reviews_update_the_reviewers() {
+        let r = |login: &str, state| Reviewer {
+            login: login.into(),
+            state,
+            team: false,
+        };
+        let mut got = vec![
+            r("alice", ReviewerState::Pending),
+            r("bob", ReviewerState::Approved),
+        ];
+        record_review(&mut got, "author", "alice", ReviewerState::Approved);
+        record_review(&mut got, "author", "bob", ReviewerState::Commented);
+        record_review(&mut got, "author", "carol", ReviewerState::ChangesRequested);
+        record_review(&mut got, "author", "author", ReviewerState::Commented);
+        assert_eq!(
+            got,
+            vec![
+                r("alice", ReviewerState::Approved),
+                r("bob", ReviewerState::Approved),
+                r("carol", ReviewerState::ChangesRequested),
+            ]
+        );
+        record_review(&mut got, "author", "bob", ReviewerState::ChangesRequested);
+        assert_eq!(got[1].state, ReviewerState::ChangesRequested);
     }
 
     #[test]
