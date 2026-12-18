@@ -21,6 +21,7 @@ Guidance for coding agents working in this repository. Terms follow [GLOSSARY.md
 - A new token or component is documented in UI_DESIGN.md in the same change.
 - `crates/periscope/tests/design_tokens.rs` enforces these rules in `cargo test`.
 - To look at the UI without GitHub, run a debug build with `PERISCOPE_PREVIEW=light` or `PERISCOPE_PREVIEW=dark`: it shows fixture PRs (`src/preview.rs`) and does not poll. `PERISCOPE_PREVIEW_LOCALE=en|ja` and `PERISCOPE_PREVIEW_TAB=diff|comments|commits` pick its language and PR tab, and `PERISCOPE_PREVIEW_THEME` a bundled theme by name (such as `Gruvbox Dark`). The fixtures are published in README screenshots, so keep every repository, person and text in them made up. On Linux, add `--features gpui_platform/x11` and run it under `xvfb-run` to take screenshots.
+- Before calling a UI change done, run the `ui-review` skill (`.claude/skills/ui-review`): Zed's UI/UX checklist applied to periscope, with preview screenshots in light and dark, English and Japanese, and wide and narrow windows.
 - User-facing strings go through `t!(...)` with keys in `crates/periscope/locales/{en,ja}.yml` (UI_DESIGN.md section 7).
 
 ## Documentation
