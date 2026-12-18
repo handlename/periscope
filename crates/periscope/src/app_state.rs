@@ -886,7 +886,8 @@ impl AppState {
     }
 
     /// Sends the drafts as one review on the head at send time, then reloads
-    /// the review threads to show it. The drafts stay when GitHub refuses them.
+    /// the review threads and the list's reviewers to show it. The drafts
+    /// stay when GitHub refuses them.
     pub fn submit_review(
         &mut self,
         key: PrKey,
@@ -916,7 +917,20 @@ impl AppState {
                 .await;
             let _ = this.update(cx, |s, cx| {
                 let state = match result {
-                    Ok(()) => {
+                    Ok(login) => {
+                        // The list shows the review right away; the search
+                        // started here then brings GitHub's own reviewers.
+                        if let (Some(login), Some(pr)) =
+                            (login, s.prs.iter_mut().find(|p| p.key == key))
+                        {
+                            periscope_core::pr::record_review(
+                                &mut pr.reviewers,
+                                &pr.author,
+                                &login,
+                                event.reviewer_state(),
+                            );
+                        }
+                        s.refresh(cx);
                         // Drafts added while sending stay for the next review.
                         if let Some(ds) = s.drafts.get_mut(&key) {
                             ds.retain(|d| !sent_ids.contains(&d.id));

@@ -650,7 +650,7 @@ fn draft_shown_in_diff_and_submitted(cx: &mut TestAppContext) {
             "event": "COMMENT",
             "comments": [{ "path": "src/lib.rs", "line": 1, "side": "RIGHT", "body": "Why new?" }]
         })))
-        .with_body("{}")
+        .with_body(r#"{ "id": 5, "user": { "login": "me" }, "state": "COMMENTED" }"#)
         .create();
     let (root, cx) = setup_with(cx, state_with_github(server.url()));
     let state = cx.update(|_, cx| root.read(cx).state.clone());
@@ -685,7 +685,15 @@ fn draft_shown_in_diff_and_submitted(cx: &mut TestAppContext) {
             matches!(s.threads.get(&key(1)), Some(ThreadsBody::Loaded { review, .. }) if !review.is_empty()),
             "threads reloaded"
         );
+        // The list shows the review at once, before the next search.
+        let reviewers: Vec<_> = s.prs[0]
+            .reviewers
+            .iter()
+            .map(|r| (r.login.as_str(), r.state))
+            .collect();
+        assert_eq!(reviewers, [("me", periscope_core::pr::ReviewerState::Commented)]);
     });
+    assert!(bounds(cx, format!("reviewer-badge-{}-me", key(1).file_stem())).is_some());
     assert_eq!(cx.update(|_, cx| body.read(cx).value().to_string()), "");
     // Sent, the form closes and a toast says so in its place.
     assert!(cx.update(|_, cx| pane.read(cx).review_form.is_none()));

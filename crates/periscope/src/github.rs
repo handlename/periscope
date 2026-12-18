@@ -46,6 +46,17 @@ pub enum ReviewEvent {
     RequestChanges,
 }
 
+impl ReviewEvent {
+    /// Where the review leaves its author among the PR's reviewers.
+    pub fn reviewer_state(self) -> ReviewerState {
+        match self {
+            Self::Comment => ReviewerState::Commented,
+            Self::Approve => ReviewerState::Approved,
+            Self::RequestChanges => ReviewerState::ChangesRequested,
+        }
+    }
+}
+
 /// A comment on a diff line, or on the lines from `start_line` to `line`,
 /// or, with `on_file`, on the whole file, sent with a review submission.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -792,7 +803,8 @@ reactors(first: 10) { totalCount nodes { ... on Actor { login } } } }";
     /// Sends the drafts and the event as one review on `commit_id`. The
     /// review endpoint takes only line comments, so with comments on files
     /// the review is opened pending, those are added to it as file threads,
-    /// and then it is submitted.
+    /// and then it is submitted. Returns the login of the review's author
+    /// when GitHub's answer names it.
     pub fn create_review(
         &self,
         key: &PrKey,
@@ -800,7 +812,7 @@ reactors(first: 10) { totalCount nodes { ... on Actor { login } } } }";
         event: ReviewEvent,
         body: &str,
         comments: &[DraftComment],
-    ) -> Result<(), GitHubError> {
+    ) -> Result<Option<String>, GitHubError> {
         let path = format!("pulls/{}/reviews", key.number);
         let (on_files, on_lines): (Vec<_>, Vec<_>) = comments.iter().partition(|c| c.on_file);
         let lines: Vec<Value> = on_lines.iter().map(|c| c.payload()).collect();
@@ -813,7 +825,7 @@ reactors(first: 10) { totalCount nodes { ... on Actor { login } } } }";
             });
             return self
                 .post_json(&self.repo_url(key, &path), &payload)
-                .map(drop);
+                .map(|r| review_author(&r));
         }
         let pending = self.post_json(
             &self.repo_url(key, &path),
@@ -837,7 +849,7 @@ reactors(first: 10) { totalCount nodes { ... on Actor { login } } } }";
             &self.repo_url(key, &format!("{path}/{id}/events")),
             &json!({ "event": event, "body": body }),
         )
-        .map(drop)
+        .map(|r| review_author(&r))
     }
 
     /// Adds a comment on the file at `path` to the pending review `review`
@@ -1033,6 +1045,11 @@ fn error_message(body: &Value) -> String {
         }
     }
     parts.join(": ")
+}
+
+/// The login of the author of the review in `review`, a REST review object.
+fn review_author(review: &Value) -> Option<String> {
+    review["user"]["login"].as_str().map(str::to_string)
 }
 
 fn read_json(mut resp: Response<ureq::Body>) -> Result<Value, GitHubError> {
