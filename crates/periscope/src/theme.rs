@@ -650,6 +650,11 @@ fn apply_mode(mode: ThemeMode, cx: &mut App) {
         t.list_active_border = c(p.accent);
         t.list_hover = c(p.surface);
         t.tab_bar = c(p.surface);
+        // Markdown table headers, after Zed's: `fg` on a tint of `fg`, which
+        // stands out on both `bg` and `surface`. gpui-component's default
+        // is its own muted gray, faint on a dark theme.
+        t.table_head = c(p.fg).opacity(alpha::TINT);
+        t.table_head_foreground = c(p.fg);
         t.tab_active_foreground = c(p.fg);
         t.tab_foreground = c(p.muted);
         t.danger = c(p.severity[0].0);
