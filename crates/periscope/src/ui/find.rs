@@ -8,13 +8,13 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, AppContext, Bounds, Context, Entity, Hsla, InteractiveElement, IntoElement,
-    ParentElement, Pixels, ScrollHandle, SharedString, Styled, Subscription, Window, WindowId, div,
-    px,
+    AnyElement, App, AppContext, Bounds, Context, Entity, FontWeight, Hsla, InteractiveElement,
+    IntoElement, ParentElement, Pixels, ScrollHandle, SharedString, StyleRefinement, Styled,
+    Subscription, Window, WindowId, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Escape, Input, InputEvent, InputState};
-use gpui_component::text::{RangeHighlight, TextView, TextViewState};
+use gpui_component::text::{RangeHighlight, TextView, TextViewState, TextViewStyle};
 use gpui_component::{Icon, IconName, Sizable, h_flex, v_flex};
 use periscope_core::find::{DiffMatch, find_all, find_in_diff};
 use periscope_core::prompt::FileChange;
@@ -150,7 +150,10 @@ pub fn view(pane: Pane, id: SharedString, text: String) -> TextView {
                 TextView::markdown(id, text)
             }
         };
-        view.on_reveal(move |line, window, _| reveal(&scroll, line, window))
+        // Table headers are semibold, after Zed's Markdown.
+        let head = StyleRefinement::default().font_weight(FontWeight::SEMIBOLD);
+        view.style(TextViewStyle::default().table_head(head))
+            .on_reveal(move |line, window, _| reveal(&scroll, line, window))
             .on_link_click(|url, _, window, cx| super::open_link(url, window, cx))
     })
 }
