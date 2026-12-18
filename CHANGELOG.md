@@ -1,5 +1,38 @@
 # Changelog
 
+## [v0.3.0](https://github.com/handlename/periscope/compare/v0.2.0...v0.3.0) - 2026-12-18
+
+- Add a setting that lets the agent run commands such as Bash by @handlename in https://github.com/handlename/periscope/pull/123
+- Make Submit review a toggle and give review actions commands by @handlename in https://github.com/handlename/periscope/pull/124
+- Show submitted reviews in the Comments tab by @handlename in https://github.com/handlename/periscope/pull/125
+- Show the PR's CI checks as a bar that unfolds its workflows by @handlename in https://github.com/handlename/periscope/pull/126
+- Add a setting that lets the agent access the network by @handlename in https://github.com/handlename/periscope/pull/128
+- Mark call tree functions outside the diff and open them in the editor by @handlename in https://github.com/handlename/periscope/pull/129
+- Show escaped line breaks in review notes as real line breaks by @handlename in https://github.com/handlename/periscope/pull/130
+- Move the facts from the note pane to the PR pane by @handlename in https://github.com/handlename/periscope/pull/131
+- Keep the lines of a multi-line draft selected while it is written by @handlename in https://github.com/handlename/periscope/pull/132
+- Fit the panes on laptop screens with drawers and zoom by @handlename in https://github.com/handlename/periscope/pull/134
+- Let users set file patterns the diff starts collapsed by @handlename in https://github.com/handlename/periscope/pull/135
+- Make Mermaid diagrams readable in the dark appearance by @handlename in https://github.com/handlename/periscope/pull/136
+- Let the agent change review points from a conversation by @handlename in https://github.com/handlename/periscope/pull/137
+- Let the agent answer with Mermaid diagrams and SVG images by @handlename in https://github.com/handlename/periscope/pull/139
+- Close the review form once sent, show a toast, and complete emoji in its summary by @handlename in https://github.com/handlename/periscope/pull/138
+- Link issue and pull request references in descriptions and comments by @handlename in https://github.com/handlename/periscope/pull/140
+- Browse a PR's commits in the app and link commit hashes by @handlename in https://github.com/handlename/periscope/pull/142
+- Choose the UI and code fonts and their sizes in Settings by @handlename in https://github.com/handlename/periscope/pull/143
+- Open and copy the permalink of each comment by @handlename in https://github.com/handlename/periscope/pull/141
+- Redraw the screen anatomy figure for the current layout by @handlename in https://github.com/handlename/periscope/pull/133
+- Keep comments closed unsent and bring them back by @handlename in https://github.com/handlename/periscope/pull/145
+- Open and fold stacks by clicking the stack icon by @handlename in https://github.com/handlename/periscope/pull/144
+- Keep the review buttons in view when there are many drafts by @handlename in https://github.com/handlename/periscope/pull/146
+- Fix a crash linking issue references after multibyte text by @handlename in https://github.com/handlename/periscope/pull/147
+- Choose the color theme for light and dark mode by @handlename in https://github.com/handlename/periscope/pull/149
+- Enlarge diagrams in the conversation, and fit them without empty space by @handlename in https://github.com/handlename/periscope/pull/148
+- Order the panes from the PR list to the agent conversations by @handlename in https://github.com/handlename/periscope/pull/150
+- Show a submitted review in the PR list's reviewer icons by @handlename in https://github.com/handlename/periscope/pull/151
+- Make Markdown table headers readable in dark themes by @handlename in https://github.com/handlename/periscope/pull/152
+- Add a ui-review skill based on Zed's UI/UX checklist by @handlename in https://github.com/handlename/periscope/pull/154
+
 ## [v0.2.0](https://github.com/handlename/periscope/compare/v0.1.2...v0.2.0) - 2026-12-13
 
 - Keep settings in ~/.config/periscope by @handlename in https://github.com/handlename/periscope/pull/31
