@@ -57,6 +57,7 @@ list:
   truncated: "%{total} 件中 %{shown} 件を表示しています。GitHub の検索結果は最大 1,000 件です。残りを見るにはクエリを絞り込んでください。"
   refreshing: 一覧を取得中…
   updated: "%{time} に更新"
+  open_settings: 設定を開く
   no_pat: 巡回を始めるには設定で Personal access token を入力してください。
   no_query: PR を一覧するには設定で検索クエリを入力してください。
   other_group: その他
@@ -181,7 +182,7 @@ pr:
   load_failed: PR の読み込みに失敗しました
   no_description: 説明はありません。
 root:
-  command_placeholder: "PR を検索、またはコマンドを実行…"
+  command_placeholder: "コマンドを実行、# で PR を検索…"
   hide_agents: 対話ペインを隠す
   show_agents: 対話ペインを表示
   hide_list: PR 一覧を隠す
@@ -295,7 +296,7 @@ draft:
   remove: 削除
 question:
   title: 質問
-  placeholder: この PR について Claude Code に質問する (差分への下書きコメントも頼めます)
+  placeholder: この PR について質問
   hint: 質問する
   ask: 質問する
   since: "head %{head} のレビュー以降"
@@ -326,18 +327,19 @@ threads:
   comments:
     one: "コメント %{n} 件"
     other: "コメント %{n} 件"
+  add_reaction: リアクションを追加
   reactors_more: "%{who} ほか %{n} 人"
   reactors_count: "%{n} 人"
   review: レビュースレッド
   conversation: 会話
-  none: コメントはまだありません。
+  no_review_threads: レビュースレッドはまだありません。
+  no_conversation: コメントはまだありません。
   resolved: 解決済み
   outdated: 古い差分
   reply_unsent: 返信の続きを書く
   reply: 返信
   reply_placeholder: 返信を書く
   send: 返信を送信
-  react: "リアクション: %{reaction}"
   load_failed: コメントの読み込みに失敗しました
   action_failed: GitHub への投稿に失敗しました
 reviewer:

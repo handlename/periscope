@@ -271,43 +271,11 @@ impl Render for PrListView {
         let state = self.state.read(cx);
         let mut list = v_flex().id("pr-list-rows").flex_1().overflow_y_scrollbar();
         if !state.has_pat {
-            list = list.child(
-                div()
-                    .px_3()
-                    .py_2()
-                    .text_size(text::XS)
-                    .text_color(c(p.muted))
-                    .child(t!("list.no_pat").to_string()),
-            );
+            list = list.child(setup_hint(p, t!("list.no_pat").to_string()));
         } else if state.settings.query.trim().is_empty() {
-            list = list.child(
-                v_flex()
-                    .px_3()
-                    .py_2()
-                    .gap_1()
-                    .items_start()
-                    .text_size(text::XS)
-                    .text_color(c(p.muted))
-                    .child(t!("list.no_query").to_string())
-                    .child(
-                        Button::new("open-settings")
-                            .xsmall()
-                            .outline()
-                            .label(t!("root.settings").to_string())
-                            .on_click(|_, window, cx| {
-                                window.dispatch_action(Box::new(OpenSettings), cx)
-                            }),
-                    ),
-            );
+            list = list.child(setup_hint(p, t!("list.no_query").to_string()));
         } else if state.prs.is_empty() && !state.polling && state.last_polled.is_some() {
-            list = list.child(
-                div()
-                    .px_3()
-                    .py_2()
-                    .text_size(text::XS)
-                    .text_color(c(p.muted))
-                    .child(t!("list.no_hits").to_string()),
-            );
+            list = list.child(kit::hint(p, t!("list.no_hits").to_string()).px_3().py_2());
         }
         if let Some(total) = state.unlisted_total {
             list = list.child(
@@ -379,6 +347,24 @@ impl Render for PrListView {
             .child(grouping_menu(state.settings.pr_grouping, p))
             .child(list)
     }
+}
+
+/// What the list needs before it can show PRs (a token, a query), with a
+/// button that opens Settings: the empty state of a first start.
+fn setup_hint(p: &'static Palette, message: String) -> impl IntoElement {
+    v_flex()
+        .px_3()
+        .py_2()
+        .gap_2()
+        .items_start()
+        .child(kit::hint(p, message))
+        .child(
+            Button::new("open-settings")
+                .xsmall()
+                .outline()
+                .label(t!("list.open_settings").to_string())
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenSettings), cx)),
+        )
 }
 
 impl PrListView {

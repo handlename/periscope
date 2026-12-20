@@ -8,6 +8,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
+use gpui_component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{Icon, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::diff::{DiffLine, LineKind};
@@ -500,20 +501,36 @@ fn reaction_row(
                 .on_click(toggle(g.reaction)),
         )
     });
+    // One button opens the kinds of reaction, as GitHub's smiley does,
+    // instead of a button per kind under every comment.
+    let (menu_key, menu_state) = (key.clone(), state.clone());
+    let picker = Button::new(SharedString::from(format!("react-{id}")))
+        .ghost()
+        .xsmall()
+        .icon(Icon::new(IconName::FaceGrinning))
+        .tooltip(t!("threads.add_reaction").to_string())
+        .dropdown_menu(move |menu, _, _| {
+            Reaction::ALL.into_iter().fold(menu, |menu, reaction| {
+                let (icon, name) = reaction_icon(reaction);
+                menu.item(
+                    PopupMenuItem::new(t!(format!("reaction.{name}")).to_string())
+                        .icon(Icon::new(icon))
+                        .on_click({
+                            let (key, state) = (menu_key.clone(), menu_state.clone());
+                            move |_, _, cx| {
+                                state.update(cx, |s, cx| {
+                                    s.toggle_reaction(key.clone(), target, reaction, cx)
+                                });
+                            }
+                        }),
+                )
+            })
+        });
     h_flex()
         .gap_1()
         .flex_wrap()
         .children(chips)
-        .child(div().w(px(6.)))
-        .children(Reaction::ALL.into_iter().map(|reaction| {
-            let (icon, name) = reaction_icon(reaction);
-            Button::new(SharedString::from(format!("react-{id}-{name}")))
-                .ghost()
-                .xsmall()
-                .icon(Icon::new(icon))
-                .tooltip(t!("threads.react", reaction = t!(format!("reaction.{name}"))).to_string())
-                .on_click(toggle(reaction))
-        }))
+        .child(picker)
         .into_any_element()
 }
 
@@ -707,7 +724,7 @@ impl Render for ThreadsView {
             items.push(
                 div()
                     .text_color(c(p.muted))
-                    .child(t!("threads.none").to_string())
+                    .child(t!("threads.no_review_threads").to_string())
                     .into_any_element(),
             );
         }
@@ -793,7 +810,7 @@ impl Render for ThreadsView {
             items.push(
                 div()
                     .text_color(c(p.muted))
-                    .child(t!("threads.none").to_string())
+                    .child(t!("threads.no_conversation").to_string())
                     .into_any_element(),
             );
         }

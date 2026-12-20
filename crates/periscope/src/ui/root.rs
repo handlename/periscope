@@ -213,6 +213,8 @@ const AGENT_PANE: usize = 3;
 const SETTINGS_WIDTH: f32 = 960.;
 /// The width of the command field in the title bar.
 const COMMAND_FIELD_WIDTH: f32 = 360.;
+/// The narrowest the command field gets in a narrow window.
+const COMMAND_FIELD_MIN_WIDTH: f32 = 200.;
 const NOTE_PANE: usize = 2;
 /// The height of the status bar.
 const STATUS_BAR_HEIGHT: f32 = 28.;
@@ -1021,7 +1023,9 @@ impl Render for RootView {
                     .outline()
                     .small()
                     .flex_none()
-                    .w(px(COMMAND_FIELD_WIDTH))
+                    // A quarter of the window up to its full width, so a narrow
+                    // window keeps room for the PR's title beside it.
+                    .w(px((self.width / 4.).clamp(COMMAND_FIELD_MIN_WIDTH, COMMAND_FIELD_WIDTH)))
                     .icon(IconName::Search)
                     .tooltip_with_action(
                         t!("menu.palette").to_string(),
@@ -1278,6 +1282,11 @@ impl Render for RootView {
                     .h_full()
                     .w(px(width))
                     .bg(c(p.bg))
+                    // A shadow alone vanishes in dark themes: the open edge
+                    // also gets a hairline, as Zed's docks do.
+                    .border_color(c(p.line))
+                    .when(right, |el| el.border_l_1())
+                    .when(!right, |el| el.border_r_1())
                     .shadow_lg()
                     .on_mouse_down_out(cx.listener(|this, e: &MouseDownEvent, window, cx| {
                         // A click in the status bar leaves it to the bar's

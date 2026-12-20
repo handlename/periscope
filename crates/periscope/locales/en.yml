@@ -57,6 +57,7 @@ list:
   truncated: "Showing %{shown} of %{total} PRs: GitHub search returns at most 1,000. Narrow the query to see the rest."
   refreshing: Refreshing the list…
   updated: "Updated at %{time}"
+  open_settings: Open Settings
   no_pat: Set a Personal access token in Settings to start polling.
   no_query: Set a search query in Settings to list PRs.
   other_group: Other
@@ -181,7 +182,7 @@ pr:
   load_failed: Loading the PR failed
   no_description: No description provided.
 root:
-  command_placeholder: "Search PRs or run a command…"
+  command_placeholder: "Run a command, or # to find a PR…"
   hide_agents: Hide agent pane
   show_agents: Show agent pane
   hide_list: Hide PR list
@@ -295,7 +296,7 @@ draft:
   remove: Remove
 question:
   title: Questions
-  placeholder: Ask Claude Code about this PR, or ask it to draft comments on the diff
+  placeholder: Ask about this PR
   hint: ask
   ask: Ask
   since: "Since the review of head %{head}"
@@ -326,18 +327,19 @@ threads:
   comments:
     one: "%{n} comment"
     other: "%{n} comments"
+  add_reaction: Add reaction
   reactors_more: "%{who} and %{n} more"
   reactors_count: "%{n} people"
   review: Review threads
   conversation: Conversation
-  none: No comments yet.
+  no_review_threads: No review threads yet.
+  no_conversation: No comments yet.
   resolved: Resolved
   outdated: outdated
   reply_unsent: Continue reply
   reply: Reply
   reply_placeholder: Write a reply
   send: Send reply
-  react: "React: %{reaction}"
   load_failed: Loading the comments failed
   action_failed: Posting to GitHub failed
 reviewer:
