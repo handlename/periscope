@@ -294,7 +294,10 @@ fn said_view(
                 .child(
                     div()
                         .text_color(c(p.muted))
-                        .child(crate::ui::pr_list::github_time(created_at)),
+                        .child(crate::ui::pr_list::time_ago(
+                            SharedString::from(format!("time-{body_id}")),
+                            created_at,
+                        )),
                 )
                 .children(tag)
                 .child(div().flex_1())

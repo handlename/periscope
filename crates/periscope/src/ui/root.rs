@@ -841,6 +841,9 @@ impl RootView {
                 el.border_r_1()
             })
             .when(pane == PaneFocus::Agent, |el| el.border_l_1())
+            // The PR pane sits on `surface`: its label row does too, so the
+            // column has one background.
+            .when(pane == PaneFocus::Pr, |el| el.bg(c(p.surface)))
             .border_color(c(p.line))
             .flex()
             .flex_col()

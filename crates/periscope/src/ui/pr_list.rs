@@ -70,6 +70,24 @@ pub fn github_time(t: &str) -> String {
     periscope_core::pr::local_timestamp(t, system_zone)
 }
 
+/// A GitHub timestamp as the PR list writes ages ("3h ago"), or as a date
+/// past 30 days, with the full local time in its tooltip, as GitHub shows
+/// times on comments and commits.
+pub fn time_ago(id: impl Into<gpui::ElementId>, t: &str) -> gpui::Stateful<gpui::Div> {
+    let full = github_time(t);
+    let label = match age(t, now_secs()) {
+        Some(Age::Now) => t!("list.age.now").to_string(),
+        Some(Age::Minutes(n)) => t!("list.age.minutes", n = n).to_string(),
+        Some(Age::Hours(n)) => t!("list.age.hours", n = n).to_string(),
+        Some(Age::Days(n)) if n < 30 => t!("list.age.days", n = n).to_string(),
+        _ => full.chars().take(10).collect(),
+    };
+    div()
+        .id(id)
+        .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(full.clone()).build(window, cx))
+        .child(label)
+}
+
 pub fn local_time(t: SystemTime) -> String {
     let secs = t
         .duration_since(SystemTime::UNIX_EPOCH)

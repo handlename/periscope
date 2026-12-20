@@ -268,7 +268,8 @@ settings:
   add_repo: Add repository…
   remove_repo: Remove
   language: Language
-  tools: Resolved tools
+  tools: Tools
+  tools_found: Programs periscope runs
   not_found: not found
   saved: Settings saved.
 draft:

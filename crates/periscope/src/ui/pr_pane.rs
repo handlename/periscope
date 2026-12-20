@@ -2357,6 +2357,21 @@ fn meta_line(state: &AppState, pr: &PrSummary, p: &'static Palette) -> AnyElemen
     .into_any_element()
 }
 
+/// The note's review state in the UI's words when it is one of GitHub's
+/// review decisions (as the agent copies them from the PR's status), and as
+/// the agent wrote it otherwise.
+fn review_state_label(state: &str) -> String {
+    let normal = state.trim().to_lowercase().replace(['_', '-'], " ");
+    match normal.as_str() {
+        "review requested" | "review required" | "no review yet" => t!("reviewer.pending"),
+        "changes requested" => t!("reviewer.changes_requested"),
+        "approved" => t!("reviewer.approved"),
+        "commented" => t!("reviewer.commented"),
+        _ => return state.to_string(),
+    }
+    .to_string()
+}
+
 /// The PR's facts as quiet chips, left of the header's actions: the diff's
 /// size with its additions and deletions colored, CI in its state's color
 /// when no checks are listed under it, and from the note the review state
@@ -2403,7 +2418,7 @@ fn facts(state: &AppState, key: &PrKey, p: &'static Palette) -> Option<AnyElemen
     }
     if let Some(n) = note {
         if !n.review_state.is_empty() {
-            chips.push(kit::fact_chip(p).child(n.review_state.clone()));
+            chips.push(kit::fact_chip(p).child(review_state_label(&n.review_state)));
         }
         let effort = match n.effort {
             Effort::S => "S",

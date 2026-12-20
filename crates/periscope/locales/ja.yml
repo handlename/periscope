@@ -268,7 +268,8 @@ settings:
   add_repo: リポジトリを追加…
   remove_repo: 削除
   language: 言語
-  tools: 解決したツール
+  tools: ツール
+  tools_found: periscope が実行するプログラム
   not_found: 見つかりません
   saved: 設定を保存しました。
 draft:

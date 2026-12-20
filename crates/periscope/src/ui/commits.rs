@@ -101,7 +101,7 @@ pub fn list(
                     .child(avatar::avatar(&commit.author, false, LIST_AVATAR, p))
                     .child(commit.author.clone())
                     .child("·")
-                    .child(pr_list::github_time(&commit.date))
+                    .child(pr_list::time_ago(SharedString::from(format!("commit-time-{}", commit.sha)), &commit.date))
                     .child("·")
                     .child(
                         div()
@@ -204,7 +204,7 @@ pub fn view(
                         .text_color(c(p.fg))
                         .child(info.author.clone()),
                 )
-                .child(pr_list::github_time(&info.date))
+                .child(pr_list::time_ago(SharedString::from(format!("commit-view-time-{}", info.sha)), &info.date))
                 .child(
                     h_flex()
                         .gap_1()
