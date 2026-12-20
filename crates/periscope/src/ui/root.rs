@@ -977,6 +977,13 @@ impl Render for RootView {
             self.compact = compact;
             if !compact {
                 self.drawer = None;
+            } else if matches!(self.pane_focus, PaneFocus::List | PaneFocus::Agent)
+                && self.drawer != Some(self.pane_focus)
+            {
+                // The pane the keyboard was in left the columns: the keyboard
+                // moves to a pane still shown, so one label stays marked.
+                let pane = if self.pr_open { PaneFocus::Pr } else { PaneFocus::Note };
+                self.mark_pane(pane, cx);
             }
         }
         let agents_shown = self.agents_shown(cx);

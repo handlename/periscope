@@ -13,7 +13,6 @@ use gpui_component::{Sizable, h_flex, v_flex};
 use rust_i18n::t;
 
 use crate::app_state::AppState;
-use crate::theme::text;
 use crate::theme::{Palette, c, palette};
 use crate::ui::find::{self, FindBar, FindOp, Findable};
 use crate::ui::question::QuestionBox;
@@ -53,7 +52,7 @@ impl Findable for AgentPane {
 impl Render for AgentPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let scroll = find::begin(find::Pane::Agent, window, cx);
-        let body = self.body(&scroll, cx);
+        let body = self.body(&scroll, window, cx);
         find::flush(cx);
         let bar = self.find.render(palette(cx), find::handler(cx), cx);
         find::frame(bar, body)
@@ -61,7 +60,7 @@ impl Render for AgentPane {
 }
 
 impl AgentPane {
-    fn body(&mut self, scroll: &ScrollHandle, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn body(&mut self, scroll: &ScrollHandle, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let p = palette(cx);
         let state = self.state.read(cx);
         let body = v_flex()
@@ -104,13 +103,13 @@ impl AgentPane {
                 .pt_2()
                 .border_t_1()
                 .border_color(c(p.line))
-                .when(can_ask, |el| el.child(self.question_input(p, cx))),
+                .when(can_ask, |el| el.child(self.question_input(p, window, cx))),
         )
     }
 }
 
 impl AgentPane {
-    fn question_input(&self, p: &Palette, cx: &Context<Self>) -> impl IntoElement {
+    fn question_input(&self, p: &Palette, window: &Window, cx: &Context<Self>) -> impl IntoElement {
         let question = self.question.clone();
         v_flex()
             .gap_2()
@@ -123,9 +122,12 @@ impl AgentPane {
             .child(
                 h_flex()
                     .justify_between()
-                    .text_size(text::SM)
-                    .text_color(c(p.muted))
-                    .child(t!("question.hint").to_string())
+                    .child(
+                        div().children(
+                            super::send_key(window)
+                                .map(|kbd| super::kit::key_hint(p, kbd, t!("question.hint").to_string())),
+                        ),
+                    )
                     .child(
                         Button::new("ask")
                             .primary()

@@ -36,7 +36,7 @@ use crate::icons::IconName;
 use crate::theme::{Palette, c, palette};
 use crate::theme::{alpha, radius, text};
 use crate::ui::find::{self, FindBar, FindOp, Findable};
-use crate::ui::review_form::{ReviewForm, Submitted};
+use crate::ui::review_form::{Dismissed, ReviewForm, Submitted};
 use crate::ui::threads::{self, JumpToThread, ThreadsView};
 use crate::ui::{commits, details, diff_view, emoji, kit};
 
@@ -1086,11 +1086,18 @@ impl PrPane {
     }
 
     /// Opens the selected PR's review form, or closes it when it is open.
+    /// Opening it puts the keyboard in its summary, as Zed's commit modal
+    /// does; closing it gives the keyboard back to the panes.
     pub fn toggle_review_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.open_form(cx).is_some() {
             self.close_review_form(cx);
+            crate::ui::root::focus_panes(window, cx);
         } else {
             self.open_review_form(window, cx);
+            if let Some(form) = self.open_form(cx) {
+                let body = form.read(cx).body.clone();
+                body.update(cx, |b, cx| b.focus(window, cx));
+            }
         }
     }
 
@@ -1144,6 +1151,13 @@ impl PrPane {
                 this.review_form = None;
                 crate::ui::root::focus_panes(window, cx);
                 cx.notify();
+            }
+        })
+        .detach();
+        cx.subscribe_in(&form, window, |this, form, _: &Dismissed, window, cx| {
+            if this.review_form.as_ref() == Some(form) {
+                this.close_review_form(cx);
+                crate::ui::root::focus_panes(window, cx);
             }
         })
         .detach();
@@ -1708,7 +1722,11 @@ fn draft_editor(
                     .primary()
                     .xsmall()
                     .label(t!("draft.save").to_string())
-                    .tooltip(t!("draft.save_tip").to_string())
+                    .tooltip_with_action(
+                        t!("draft.save_tip").to_string(),
+                        &crate::ui::root::AddReviewComment,
+                        Some("DraftEditor"),
+                    )
                     .on_click(move |_, _, cx: &mut App| {
                         save.update(cx, |this, cx| this.save_draft(cx));
                     }),
@@ -1718,7 +1736,11 @@ fn draft_editor(
                     .outline()
                     .xsmall()
                     .label(t!("draft.post").to_string())
-                    .tooltip(t!("draft.post_tip").to_string())
+                    .tooltip_with_action(
+                        t!("draft.post_tip").to_string(),
+                        &crate::ui::root::AddSingleComment,
+                        Some("DraftEditor"),
+                    )
                     .on_click(move |_, _, cx: &mut App| {
                         post.update(cx, |this, cx| this.post_comment(cx));
                     }),
@@ -2350,7 +2372,7 @@ fn facts(state: &AppState, key: &PrKey, p: &'static Palette) -> Option<AnyElemen
         chips.push(
             kit::fact_chip(p)
                 .debug_selector(|| "fact-files".into())
-                .child(t!("facts.file_count", n = files.len()).to_string())
+                .child(crate::counted("facts.file_count", files.len()))
                 .child(div().text_color(c(p.ok)).child(format!("+{add}")))
                 .child(
                     div()

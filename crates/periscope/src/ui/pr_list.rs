@@ -585,7 +585,7 @@ impl PrListView {
             })
             .group(ROW_GROUP)
             .when(selected, |d| d.bg(c(p.surface)))
-            .hover(|d| d.bg(c(p.surface)).border_color(c(p.line)))
+            .when(!selected, |d| d.hover(|d| d.bg(c(crate::theme::hover_fill(p)))))
             .cursor_pointer()
             .on_click({
                 let key = key.clone();
@@ -744,7 +744,9 @@ fn reviewers(pr: &PrSummary, selected: bool, p: &'static Palette) -> impl IntoEl
                         .rounded_full()
                         .border(px(1.5))
                         .border_color(c(ring))
-                        .group_hover(ROW_GROUP, |s| s.border_color(c(p.surface)))
+                        .when(!selected, |el| {
+                            el.group_hover(ROW_GROUP, |s| s.border_color(c(crate::theme::hover_fill(p))))
+                        })
                         .bg(c(color))
                         .flex()
                         .items_center()

@@ -186,7 +186,11 @@ impl ThreadsView {
                             .primary()
                             .xsmall()
                             .label(t!("threads.send").to_string())
-                            .tooltip(t!("threads.send_tip").to_string())
+                            .tooltip_with_action(
+                                t!("threads.send_tip").to_string(),
+                                &super::send_action(),
+                                Some("Input"),
+                            )
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.send_reply(window, cx)),
                             ),
@@ -569,7 +573,7 @@ pub fn inline_thread(
             p,
         ))
         .child(thread.root.author.clone())
-        .child(t!("threads.comments", n = count).to_string())
+        .child(crate::counted("threads.comments", count))
         .when(thread.root.line.is_none(), |el| {
             el.child(format!(
                 "({})",

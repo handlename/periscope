@@ -16,7 +16,7 @@ use periscope_core::emoji::Completion;
 
 use crate::theme::{Palette, c, radius};
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
     Up,
     Down,

@@ -83,7 +83,7 @@ pub fn list(
                 gpui::transparent_black()
             })
             .when(selected, |d| d.bg(c(p.bg)))
-            .hover(|d| d.bg(c(p.bg)).border_color(c(p.line)))
+            .when(!selected, |d| d.hover(|d| d.bg(c(crate::theme::hover_fill(p)))))
             .cursor_pointer()
             .on_click(move |_, window, cx| on_open(target.clone(), window, cx))
             .child(
