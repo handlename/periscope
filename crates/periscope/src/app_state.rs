@@ -26,8 +26,8 @@ use crate::claude::ClaudeCodeRunner;
 use crate::env::Tools;
 use crate::git::Git;
 use crate::github::{
-    API_URL, CommitDetail, DraftComment, GitHubClient, GitHubError, IssueComment, PrReview,
-    PrSearch, Reaction, ReactionGroup, ReactionTarget, Reactions, ReviewEvent,
+    API_URL, Artifact, CommitDetail, DraftComment, GitHubClient, GitHubError, IssueComment,
+    PrReview, PrSearch, Reaction, ReactionGroup, ReactionTarget, Reactions, ReviewEvent,
 };
 use crate::poller::{AskOutcome, JobOutcome, JobResult, Jobs, confirm_closed};
 use crate::store::Store;
@@ -46,6 +46,9 @@ pub enum PrBody {
         /// The PR's commits, oldest first, or why they could not be
         /// fetched; the rest of the PR shows either way.
         commits: Result<Vec<CommitInfo>, String>,
+        /// The documents published to the PR's Artifacts tab, or why they
+        /// could not be fetched.
+        artifacts: Result<Vec<Artifact>, String>,
     },
     Failed(String),
 }
@@ -1629,6 +1632,7 @@ fn fetch_body(github: &GitHubClient, key: &PrKey) -> Result<(PrBody, Vec<PrSumma
     let detail = github.pr_detail(key)?;
     let files = github.pr_files(key)?;
     let commits = github.pr_commits(key).map_err(|e| e.to_string());
+    let artifacts = github.pr_artifacts(key).map_err(|e| e.to_string());
     // Only decoration: without it every file starts expanded.
     let generated = github
         .generated_files(key, &detail.meta.head_sha, &files)
@@ -1641,6 +1645,7 @@ fn fetch_body(github: &GitHubClient, key: &PrKey) -> Result<(PrBody, Vec<PrSumma
             files,
             generated,
             commits,
+            artifacts,
         },
         stack,
     ))

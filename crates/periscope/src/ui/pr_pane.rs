@@ -31,14 +31,14 @@ use rust_i18n::t;
 use crate::app_state::{
     AppState, CommitBody, Draft, PrBody, ReplyTarget, ThreadsBody, UnsentTarget,
 };
-use crate::github::{DraftComment, ReviewEvent};
+use crate::github::{Artifact, ArtifactKind, DraftComment, ReviewEvent};
 use crate::icons::IconName;
 use crate::theme::{Palette, c, palette};
 use crate::theme::{alpha, radius, text};
 use crate::ui::find::{self, FindBar, FindOp, Findable};
 use crate::ui::review_form::{ReviewForm, Submitted};
 use crate::ui::threads::{self, JumpToThread, ThreadsView};
-use crate::ui::{commits, details, diff_view, emoji, kit};
+use crate::ui::{artifacts, commits, details, diff_view, emoji, kit};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrTab {
@@ -46,6 +46,7 @@ pub enum PrTab {
     Diff,
     Comments,
     Commits,
+    Artifacts,
 }
 
 pub struct PrPane {
@@ -99,6 +100,11 @@ pub struct PrPane {
     /// The commit last opened from each PR, marked in its list.
     last_commit: HashMap<PrKey, CommitRef>,
     commit_diffs: HashMap<CommitRef, Entity<DiffState>>,
+    /// The artifact (by its number) the Artifacts tab shows instead of its
+    /// list, with the PR it is on.
+    pub(crate) open_artifact: Option<(PrKey, u64)>,
+    /// The artifact last opened on each PR, marked in its list.
+    last_artifact: HashMap<PrKey, u64>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -279,6 +285,8 @@ impl PrPane {
             open_commit: None,
             last_commit: HashMap::new(),
             commit_diffs: HashMap::new(),
+            open_artifact: None,
+            last_artifact: HashMap::new(),
             _subscriptions: subscriptions,
         }
     }
@@ -293,6 +301,96 @@ impl PrPane {
         self.last_commit.insert(key.clone(), commit.clone());
         self.open_commit = Some((key, commit));
         self.set_tab(PrTab::Commits, cx);
+    }
+
+    /// Shows the artifact numbered `number` on the selected PR in the
+    /// Artifacts tab.
+    pub fn open_artifact(&mut self, number: u64, cx: &mut Context<Self>) {
+        let Some(key) = self.state.read(cx).selected.clone() else {
+            return;
+        };
+        self.last_artifact.insert(key.clone(), number);
+        self.open_artifact = Some((key, number));
+        self.set_tab(PrTab::Artifacts, cx);
+    }
+
+    /// Goes back from an artifact to the PR's list of artifacts.
+    pub fn close_artifact(&mut self, cx: &mut Context<Self>) {
+        self.open_artifact = None;
+        cx.notify();
+    }
+
+    /// The Artifacts tab: the open artifact, or the list.
+    fn artifacts_tab(
+        &mut self,
+        key: &PrKey,
+        artifacts: &[Artifact],
+        head_sha: &str,
+        scroll: &gpui::ScrollHandle,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = palette(cx);
+        let mono = cx.theme().mono_font_family.clone();
+        let open = self
+            .open_artifact
+            .as_ref()
+            .filter(|(k, _)| k == key)
+            .and_then(|(_, n)| artifacts.iter().find(|a| a.number == *n));
+        let Some(artifact) = open else {
+            let pane = cx.entity().downgrade();
+            return artifacts::list(
+                artifacts,
+                head_sha,
+                self.last_artifact.get(key).copied(),
+                scroll,
+                Rc::new(move |number, _, cx| {
+                    pane.update(cx, |this, cx| this.open_artifact(number, cx))
+                        .ok();
+                }),
+                p,
+                mono,
+            );
+        };
+        let markdown = (artifact.kind == ArtifactKind::Markdown).then(|| {
+            let pane = cx.entity().downgrade();
+            let on_toggle: details::OnToggle = Rc::new(move |id, cx| {
+                pane.update(cx, |this, cx| {
+                    details::flip(&mut this.details, id);
+                    cx.notify();
+                })
+                .ok();
+            });
+            let body = super::CommitLinks::of(self.state.read(cx), key).apply(&artifact.body);
+            details::render(
+                &format!("artifact-{}-{}", key.file_stem(), artifact.number),
+                &body,
+                &self.details,
+                &on_toggle,
+                &|id, text| {
+                    super::find::view(
+                        super::find::Pane::Pr,
+                        SharedString::from(id),
+                        threads::linked(&text, key),
+                    )
+                    .image_source(crate::images::source)
+                    .selectable(true)
+                },
+                p,
+            )
+        });
+        let pane = cx.entity().downgrade();
+        artifacts::view(
+            key,
+            artifact,
+            head_sha,
+            markdown,
+            scroll,
+            move |_, cx| {
+                pane.update(cx, |this, cx| this.close_artifact(cx)).ok();
+            },
+            p,
+            mono,
+        )
     }
 
     /// Goes back from a commit to the PR's list of commits.
@@ -1963,16 +2061,25 @@ impl Render for PrPane {
                 PrTab::Diff => 1,
                 PrTab::Comments => 2,
                 PrTab::Commits => 3,
+                PrTab::Artifacts => 4,
             })
             .child(Tab::new().label(t!("pr.description").to_string()))
             .child(Tab::new().label(t!("pr.diff").to_string()))
             .child(Tab::new().label(t!("pr.comments").to_string()))
             .child(Tab::new().label(t!("pr.commits").to_string()))
+            .child(Tab::new().label(t!("artifacts.tab").to_string()))
             .on_click(cx.listener(|this, ix: &usize, _, cx| {
                 let tab = match ix {
                     0 => PrTab::Description,
                     1 => PrTab::Diff,
                     2 => PrTab::Comments,
+                    4 => {
+                        // The tab, clicked again, goes back to the list.
+                        if this.tab == PrTab::Artifacts {
+                            this.open_artifact = None;
+                        }
+                        PrTab::Artifacts
+                    }
                     _ => {
                         // The tab, clicked again, goes back to the list.
                         if this.tab == PrTab::Commits {
@@ -2136,8 +2243,21 @@ impl Render for PrPane {
                 files,
                 generated,
                 commits,
+                artifacts,
             }) => match self.tab {
                 PrTab::Comments => unreachable!("handled above"),
+                PrTab::Artifacts => match &artifacts {
+                    Ok(artifacts) => {
+                        self.artifacts_tab(&key, artifacts, &meta.head_sha, &scroll, cx)
+                    }
+                    Err(reason) => div()
+                        .p_4()
+                        .child(kit::error_line(
+                            p,
+                            t!("artifacts.load_failed", reason = reason).to_string(),
+                        ))
+                        .into_any_element(),
+                },
                 PrTab::Commits => match (self.shown_commit(&key).cloned(), &commits) {
                     (Some(commit), _) => {
                         let listed = commits.as_deref().unwrap_or_default();

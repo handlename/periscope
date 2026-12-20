@@ -1,4 +1,5 @@
 pub mod agent_pane;
+pub mod artifacts;
 pub mod avatar;
 pub mod call_tree;
 pub mod commits;

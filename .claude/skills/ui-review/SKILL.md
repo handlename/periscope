@@ -41,7 +41,7 @@ poll GitHub. Take the cases the change can affect, at least light and dark:
 |---|---|
 | Light / dark | `PERISCOPE_PREVIEW=light` / `dark` |
 | Language | `PERISCOPE_PREVIEW_LOCALE=en` / `ja` (Japanese is the default and usually longer) |
-| PR tab | `PERISCOPE_PREVIEW_TAB=diff` / `comments` / `commits` |
+| PR tab | `PERISCOPE_PREVIEW_TAB=diff` / `comments` / `commits` / `artifacts` |
 | Theme | `PERISCOPE_PREVIEW_THEME="Gruvbox Dark"` (or another bundled theme with different contrast) |
 | Wide window | `PERISCOPE_PREVIEW_WINDOW=2100x1000` |
 | Laptop / narrow | `PERISCOPE_PREVIEW_WINDOW=1280x800`, and the 900pt minimum width |

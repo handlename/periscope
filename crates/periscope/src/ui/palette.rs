@@ -138,6 +138,7 @@ pub fn commands() -> Vec<(String, Box<dyn Action>)> {
         (t!("cmd.diff").into(), Box::new(ShowDiff)),
         (t!("cmd.comments").into(), Box::new(ShowComments)),
         (t!("cmd.commits").into(), Box::new(ShowCommits)),
+        (t!("cmd.artifacts").into(), Box::new(ShowArtifacts)),
         (t!("cmd.toggle_files").into(), Box::new(ToggleFileTree)),
         (t!("cmd.toggle_checks").into(), Box::new(ToggleChecks)),
         (

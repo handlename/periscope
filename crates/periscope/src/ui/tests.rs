@@ -23,15 +23,15 @@ use crate::app_state::{
 use crate::claude::ClaudeCodeRunner;
 use crate::env::Tools;
 use crate::git::Git;
-use crate::github::{GitHubClient, Reaction, ReactionTarget, ReviewEvent};
+use crate::github::{Artifact, ArtifactKind, GitHubClient, Reaction, ReactionTarget, ReviewEvent};
 use crate::poller::Jobs;
 use crate::store::Store;
 use crate::ui::pr_pane::{PrPane, PrTab};
 use crate::ui::question::{LogOwner, QuestionStatus, question_status};
 use crate::ui::root::{
     ApproveReview, GroupByCreatedNewest, GroupByCreatedOldest, GroupByRepository, OpenCommit,
-    RefreshList, RefreshPr, RequestChanges, RootView, ShowComments, ShowCommits, ShowDiff,
-    ToggleChecks, ToggleReviewForm,
+    RefreshList, RefreshPr, RequestChanges, RootView, ShowArtifacts, ShowComments, ShowCommits,
+    ShowDiff, ToggleChecks, ToggleReviewForm,
 };
 
 const FIRST_COMMIT: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
@@ -150,6 +150,26 @@ fn state() -> AppState {
                         message: "Use the cache".into(),
                         author: "hubot".into(),
                         date: "2026-12-02T00:00:00Z".into(),
+                    },
+                ]),
+                artifacts: Ok(vec![
+                    Artifact {
+                        number: 2,
+                        name: "Test report".into(),
+                        kind: ArtifactKind::Markdown,
+                        body: "All 12 tests passed.".into(),
+                        commit: Some(pr.head_sha.clone()),
+                        author: "ci-bot".into(),
+                        updated_at: "2026-12-02T00:00:00Z".into(),
+                    },
+                    Artifact {
+                        number: 1,
+                        name: "Walkthrough".into(),
+                        kind: ArtifactKind::Html,
+                        body: "<h1>Walkthrough</h1>".into(),
+                        commit: Some(FIRST_COMMIT.into()),
+                        author: "octocat".into(),
+                        updated_at: "2026-12-01T00:00:00Z".into(),
                     },
                 ]),
             },
@@ -4831,6 +4851,37 @@ fn commits_tab_lists_the_commits_and_opens_one(cx: &mut TestAppContext) {
     cx.run_until_parked();
     commit.assert();
     assert!(bounds(cx, "commit-subject".into()).is_some());
+}
+
+#[gpui::test]
+fn artifacts_tab_lists_the_artifacts_and_opens_one(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowArtifacts);
+    cx.run_until_parked();
+    assert!(bounds(cx, "pr-artifacts".into()).is_some());
+    let newest = bounds(cx, "artifact-2".into()).expect("newest artifact row");
+    let older = bounds(cx, "artifact-1".into()).expect("older artifact row");
+    assert!(newest.top() < older.top(), "most recently updated first");
+
+    // A Markdown artifact reads in the tab.
+    cx.simulate_click(newest.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(bounds(cx, "pr-artifact".into()).is_some());
+    assert!(bounds(cx, "artifact-name".into()).is_some());
+    assert!(bounds(cx, "artifact-html".into()).is_none());
+
+    // Back to the list, then an HTML artifact, which GitHub renders.
+    let back = bounds(cx, "artifact-back".into()).expect("back button");
+    cx.simulate_click(back.center(), Modifiers::default());
+    cx.run_until_parked();
+    let older = bounds(cx, "artifact-1".into()).unwrap();
+    cx.simulate_click(older.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(bounds(cx, "artifact-html".into()).is_some());
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    assert_eq!(cx.update(|_, cx| pane.read(cx).tab), PrTab::Artifacts);
 }
 
 #[gpui::test]

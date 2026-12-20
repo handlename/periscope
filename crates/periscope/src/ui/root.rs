@@ -92,6 +92,7 @@ actions!(
         ShowDiff,
         ShowComments,
         ShowCommits,
+        ShowArtifacts,
         PrevStep,
         NextStep,
         CloseSettings,
@@ -165,6 +166,7 @@ pub fn set_menus(cx: &mut gpui::App) {
             item("pr.diff", Box::new(ShowDiff)),
             item("pr.comments", Box::new(ShowComments)),
             item("pr.commits", Box::new(ShowCommits)),
+            item("artifacts.tab", Box::new(ShowArtifacts)),
         ]),
         Menu::new(t!("menu.go").to_string()).items([
             item("menu.prev_pr", Box::new(SelectPrevPr)),
@@ -336,7 +338,7 @@ impl RootView {
         let agents = cx.new(|cx| AgentPane::new(state.clone(), window, cx));
         let note = cx.new(|cx| NotePane::new(state.clone(), window, cx));
         let pr_pane = cx.new(|cx| PrPane::new(state.clone(), window, cx));
-        // PERISCOPE_PREVIEW_TAB=diff|comments|commits opens that tab of the PR pane in
+        // PERISCOPE_PREVIEW_TAB=diff|comments|commits|artifacts opens that tab of the PR pane in
         // the fixture preview (debug builds only), for screenshots.
         #[cfg(debug_assertions)]
         if std::env::var_os("PERISCOPE_PREVIEW").is_some() {
@@ -344,6 +346,7 @@ impl RootView {
                 Ok("diff") => Some(PrTab::Diff),
                 Ok("comments") => Some(PrTab::Comments),
                 Ok("commits") => Some(PrTab::Commits),
+                Ok("artifacts") => Some(PrTab::Artifacts),
                 _ => None,
             };
             if let Some(tab) = tab {
@@ -435,6 +438,7 @@ impl RootView {
                     find::Pane::Note => "review note",
                     find::Pane::Agent => "agent conversation",
                     find::Pane::Pr if pr.tab == PrTab::Comments => "PR comments",
+                    find::Pane::Pr if pr.tab == PrTab::Artifacts => "PR artifact",
                     find::Pane::Pr => "PR description",
                 };
                 find::selected_text(pane, window, cx).map(|t| quote(&Source::Pane(name), &t))
@@ -1458,6 +1462,10 @@ impl Render for RootView {
             .on_action(cx.listener(|this, _: &ShowCommits, _, cx| {
                 this.pr_pane
                     .update(cx, |p, cx| p.set_tab(PrTab::Commits, cx))
+            }))
+            .on_action(cx.listener(|this, _: &ShowArtifacts, _, cx| {
+                this.pr_pane
+                    .update(cx, |p, cx| p.set_tab(PrTab::Artifacts, cx))
             }))
             .on_action(cx.listener(|this, d: &ViewDiagram, window, cx| {
                 this.view_diagram(&d.lang, &d.source, window, cx)

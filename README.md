@@ -162,6 +162,8 @@ In the Comments tab, the conversation lists the submitted reviews among the comm
 
 The **Commits** tab lists the PR's commits, oldest first as on GitHub, each with its subject, author, time and short SHA. Click one to open it in the tab: its full message, author, time, SHA (with a button that copies the full SHA), a link to it on GitHub, and its diff. **All commits** (or the Commits tab again) goes back to the list.
 
+The **Artifacts** tab lists the PR's [pull request artifacts](https://docs.github.com/en/pull-requests/reference/pull-request-artifacts): reports, screenshots and walkthroughs that people, workflows and agents published to the PR's Artifacts tab on GitHub. Each shows its name, whether it is Markdown or HTML, who published it, when, and the commit it describes, marked "older commit" when that is not the PR's head. Click one to read it in the tab. A Markdown artifact is shown rendered, like the description; GitHub renders HTML artifacts itself, so one opens there with **Open on GitHub**. **All artifacts** (or the Artifacts tab again) goes back to the list.
+
 A commit hash in a PR description, a comment or a commit message is a link, as on GitHub: a hash of seven digits or more that starts one of the PR's commits (and no other), or any full 40-digit SHA. Hashes in code, in existing links and plain numbers are left alone. A bare GitHub commit URL (`https://github.com/OWNER/REPO/commit/SHA`, or a PR's `/pull/N/commits/SHA`) is shortened to its SHA, or to `OWNER/REPO@SHA` for another repository. Clicking any of these, or any Markdown link to a commit URL, opens the commit in the Commits tab instead of the browser; a commit of another repository opens there too, marked as not one of the PR's.
 
 A GitHub permalink to lines of a file (`https://github.com/OWNER/REPO/blob/REV/PATH#L10` or `#L10-L20`) in a PR description, a comment, a draft comment, its preview or the conversation shows those lines under it, up to 50, with the repository, path and revision, as GitHub does. periscope fetches the file through the GitHub API with your token; a file it cannot fetch leaves the link as it is.
@@ -207,7 +209,7 @@ A diagram wider than its pane is shrunk to fit, keeping its proportions. Click i
 | ⌘O | Open the selected PR's worktree in the editor |
 | ⇧⌘R | Refresh the PR list now |
 | ⌥⌘R | Fetch the open PR again: description, files, comments, reactions and stack (also the ↻ button by its number) |
-| ⌃1 / ⌃2 / ⌃3 / ⌃4 | Description / Diff / Comments / Commits tab |
+| ⌃1 / ⌃2 / ⌃3 / ⌃4 / ⌃5 | Description / Diff / Comments / Commits / Artifacts tab |
 | ⌘F | Find in the pane last clicked (note, PR or agent conversations); Enter / ⇧Enter or ⌘G / ⇧⌘G move between matches, Esc closes the find bar |
 | ⌘\\ | Show or hide the PR pane |
 | ⌥⌘B | Show or hide the agent conversations pane (in a narrow window, its drawer) |
@@ -268,7 +270,7 @@ GitHub Actions runs `ci-core` on Linux for pull requests, and the full `ci` on m
 
 ### Previewing the UI
 
-A debug build started with `PERISCOPE_PREVIEW=light` or `PERISCOPE_PREVIEW=dark` shows made-up PRs from `crates/periscope/src/preview.rs` instead of polling GitHub. `PERISCOPE_PREVIEW_LOCALE=en` or `ja` picks the UI language (Japanese by default), and `PERISCOPE_PREVIEW_TAB=diff`, `comments` or `commits` opens that tab of the PR pane. `PERISCOPE_PREVIEW_WINDOW=2100x1000` sets the window's size in points. `PERISCOPE_PREVIEW_LAYOUT=drawer` opens the PR list's drawer (in a window too narrow for the columns) and `zoom` zooms the PR pane. The screenshots in this README are taken this way.
+A debug build started with `PERISCOPE_PREVIEW=light` or `PERISCOPE_PREVIEW=dark` shows made-up PRs from `crates/periscope/src/preview.rs` instead of polling GitHub. `PERISCOPE_PREVIEW_LOCALE=en` or `ja` picks the UI language (Japanese by default), and `PERISCOPE_PREVIEW_TAB=diff`, `comments`, `commits` or `artifacts` opens that tab of the PR pane. `PERISCOPE_PREVIEW_WINDOW=2100x1000` sets the window's size in points. `PERISCOPE_PREVIEW_LAYOUT=drawer` opens the PR list's drawer (in a window too narrow for the columns) and `zoom` zooms the PR pane. The screenshots in this README are taken this way.
 
 ```sh
 PERISCOPE_PREVIEW=dark PERISCOPE_PREVIEW_LOCALE=en PERISCOPE_PREVIEW_TAB=diff cargo run -p periscope

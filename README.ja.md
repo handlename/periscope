@@ -164,6 +164,8 @@ PR のタイトルの下の **チェック** の行には、head コミットの
 
 **コミット**タブには PR のコミットを GitHub と同じく古い順に、件名、作者、日時、短い SHA 付きで並べます。クリックするとタブの中でそのコミットを開き、メッセージ全文、作者、日時、SHA（完全な SHA をコピーするボタン付き）、GitHub へのリンク、差分を表示します。**コミット一覧**（またはコミットタブをもう一度）で一覧に戻ります。
 
+**アーティファクト**タブには PR の [pull request artifacts](https://docs.github.com/en/pull-requests/reference/pull-request-artifacts)、つまり人やワークフロー、エージェントが GitHub の PR の Artifacts タブに公開したレポート、スクリーンショット、ウォークスルーを並べます。それぞれ名前、Markdown か HTML か、公開した人、日時、対象のコミットを表示し、そのコミットが PR の head でなければ「古いコミット」と示します。クリックするとタブの中で読めます。Markdown のアーティファクトは説明と同じように整形して表示します。HTML のアーティファクトは GitHub が表示するので、**GitHub で開く**からそちらで開きます。**アーティファクト一覧**（またはアーティファクトタブをもう一度）で一覧に戻ります。
+
 PR の説明、コメント、コミットメッセージの中のコミットハッシュは、GitHub と同じくリンクになります。対象は、PR のコミットのどれか 1 つだけの先頭に一致する 7 桁以上のハッシュと、40 桁の完全な SHA です。コードの中や既存のリンクの中のハッシュ、数字だけの並びはそのままです。GitHub のコミット URL（`https://github.com/OWNER/REPO/commit/SHA` や PR の `/pull/N/commits/SHA`）がそのまま書かれていれば SHA に、別のリポジトリなら `OWNER/REPO@SHA` に短くします。これらや、コミット URL への Markdown のリンクをクリックすると、ブラウザではなくコミットタブでそのコミットを開きます。別のリポジトリのコミットもそこで開き、この PR のコミットではないと表示します。
 
 PR の説明、コメント、下書きコメントとそのプレビュー、エージェントとの対話の中にある、ファイルの行への GitHub のパーマリンク（`https://github.com/OWNER/REPO/blob/REV/PATH#L10` や `#L10-L20`）は、GitHub と同じく、その下に該当行（最大 50 行）をリポジトリ、パス、リビジョン付きで表示します。ファイルはあなたのトークンで GitHub API から取得します。取得できないファイルのリンクはそのまま残ります。
@@ -209,7 +211,7 @@ PR の説明やコメント内の `<details>` セクションは、矢印付き�
 | ⌘O | 選択中の PR の worktree をエディタで開く |
 | ⇧⌘R | PR 一覧をすぐに更新 |
 | ⌥⌘R | 開いている PR を取得し直す: 説明、ファイル、コメント、リアクション、スタック（番号の横の ↻ ボタンでも可） |
-| ⌃1 / ⌃2 / ⌃3 / ⌃4 | 説明 / 差分 / コメント / コミットタブ |
+| ⌃1 / ⌃2 / ⌃3 / ⌃4 / ⌃5 | 説明 / 差分 / コメント / コミット / アーティファクトタブ |
 | ⌘F | 最後にクリックしたペイン（ノート、PR、エージェントとの対話）で検索。Enter / ⇧Enter または ⌘G / ⇧⌘G で一致箇所を移動、Esc で検索バーを閉じる |
 | ⌘\\ | PR ペインを表示 / 非表示 |
 | ⌥⌘B | エージェントとの対話ペインを表示 / 非表示（狭いウィンドウでは引き出し） |
@@ -270,7 +272,7 @@ GitHub Actions は、Pull Request では Linux で `ci-core` を実行し、macO
 
 ### UI のプレビュー
 
-デバッグビルドを `PERISCOPE_PREVIEW=light` か `PERISCOPE_PREVIEW=dark` 付きで起動すると、GitHub を巡回する代わりに `crates/periscope/src/preview.rs` の架空の PR を表示します。`PERISCOPE_PREVIEW_LOCALE=en` / `ja` で UI の言語（既定は日本語）を、`PERISCOPE_PREVIEW_TAB=diff` / `comments` / `commits` で PR ペインのタブを、`PERISCOPE_PREVIEW_WINDOW=2100x1000` でウィンドウの大きさ（pt）を選べます。`PERISCOPE_PREVIEW_LAYOUT=drawer` で PR 一覧の引き出しを（列が並ばない狭いウィンドウのとき）開き、`zoom` で PR ペインをズームします。この README のスクリーンショットもこの方法で撮っています。
+デバッグビルドを `PERISCOPE_PREVIEW=light` か `PERISCOPE_PREVIEW=dark` 付きで起動すると、GitHub を巡回する代わりに `crates/periscope/src/preview.rs` の架空の PR を表示します。`PERISCOPE_PREVIEW_LOCALE=en` / `ja` で UI の言語（既定は日本語）を、`PERISCOPE_PREVIEW_TAB=diff` / `comments` / `commits` / `artifacts` で PR ペインのタブを、`PERISCOPE_PREVIEW_WINDOW=2100x1000` でウィンドウの大きさ（pt）を選べます。`PERISCOPE_PREVIEW_LAYOUT=drawer` で PR 一覧の引き出しを（列が並ばない狭いウィンドウのとき）開き、`zoom` で PR ペインをズームします。この README のスクリーンショットもこの方法で撮っています。
 
 ```sh
 PERISCOPE_PREVIEW=dark PERISCOPE_PREVIEW_LOCALE=ja PERISCOPE_PREVIEW_TAB=diff cargo run -p periscope

@@ -122,6 +122,43 @@ impl DraftComment {
     }
 }
 
+/// What a pull request artifact holds, as GitHub types it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ArtifactKind {
+    /// A Markdown report (GitHub's `generic`).
+    Markdown,
+    /// An HTML document GitHub renders (`embedded_html`).
+    Html,
+    /// A type GitHub added after this was written, shown as its source.
+    Other(String),
+}
+
+impl ArtifactKind {
+    fn from_api(kind: &str) -> Self {
+        match kind {
+            "" | "generic" => Self::Markdown,
+            "embedded_html" => Self::Html,
+            other => Self::Other(other.to_string()),
+        }
+    }
+}
+
+/// A document published to a PR's Artifacts tab: a report, screenshots, a
+/// walkthrough. Its newest version, whatever commit that describes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Artifact {
+    /// The artifact's number within the PR.
+    pub number: u64,
+    pub name: String,
+    pub kind: ArtifactKind,
+    pub body: String,
+    /// The full SHA of the commit the artifact describes, when it names one.
+    pub commit: Option<String>,
+    /// Who wrote this version (else who created the artifact).
+    pub author: String,
+    pub updated_at: String,
+}
+
 /// A comment on the conversation tab.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IssueComment {
@@ -620,6 +657,43 @@ impl GitHubClient {
             .collect())
     }
 
+    /// The PR's artifacts, newest version of each whatever commit it
+    /// describes, most recently updated first.
+    pub fn pr_artifacts(&self, key: &PrKey) -> Result<Vec<Artifact>, GitHubError> {
+        let url = self.repo_url(
+            key,
+            &format!("pulls/{}/artifacts?commit_oid=all", key.number),
+        );
+        let mut artifacts: Vec<Artifact> = self
+            .get_pages(&url, usize::MAX)?
+            .iter()
+            .filter_map(|a| {
+                crate::images::remember(a["body_html"].as_str().unwrap_or_default());
+                let login = |actor: &Value| str_of(&actor["login"]);
+                let author = Some(login(&a["updated_by_actor"]))
+                    .filter(|l| !l.is_empty())
+                    .unwrap_or_else(|| login(&a["creator"]));
+                Some(Artifact {
+                    number: a["number"].as_u64()?,
+                    name: str_of(&a["name"]),
+                    kind: ArtifactKind::from_api(a["type"].as_str().unwrap_or_default()),
+                    body: str_of(&a["body"]),
+                    commit: a["commit_oid"]
+                        .as_str()
+                        .filter(|c| !c.is_empty())
+                        .map(str::to_string),
+                    author,
+                    updated_at: Some(str_of(&a["updated_at"]))
+                        .filter(|t| !t.is_empty())
+                        .unwrap_or_else(|| str_of(&a["created_at"])),
+                })
+            })
+            .collect();
+        // RFC 3339 times in UTC sort as text.
+        artifacts.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        Ok(artifacts)
+    }
+
     /// One commit of any repository, with its changed files (GitHub gives
     /// the first 300).
     pub fn commit(&self, commit: &CommitRef) -> Result<CommitDetail, GitHubError> {
@@ -957,7 +1031,8 @@ reactors(first: 10) { totalCount nodes { ... on Actor { login } } } }";
     /// Follows `Link: rel="next"` until there is none or `limit` items are read.
     fn get_pages(&self, url: &str, limit: usize) -> Result<Vec<Value>, GitHubError> {
         let mut items = Vec::new();
-        let mut next = Some(format!("{url}?per_page={PER_PAGE}"));
+        let sep = if url.contains('?') { '&' } else { '?' };
+        let mut next = Some(format!("{url}{sep}per_page={PER_PAGE}"));
         while let Some(page_url) = next.take() {
             let resp = check(self.authorize(self.agent.get(&page_url)).call()?)?;
             next = resp
@@ -1623,6 +1698,49 @@ mod tests {
         assert_eq!(commits[0].author, "octocat");
         assert_eq!(commits[0].date, "2026-12-01T00:00:00Z");
         assert_eq!(commits[1].author, "Ann");
+    }
+
+    #[test]
+    fn list_artifacts_newest_first() {
+        let mut server = Server::new();
+        server
+            .mock(
+                "GET",
+                "/repos/acme/app/pulls/7/artifacts?commit_oid=all&per_page=100",
+            )
+            .with_body(
+                json!([
+                    {
+                        "id": 41, "number": 1, "name": "test-report", "type": "generic",
+                        "body": "## Passed", "commit_oid": "a1b2",
+                        "creator": { "login": "ci-bot", "id": 2 },
+                        "updated_by_actor": null,
+                        "created_at": "2026-12-01T00:00:00Z", "updated_at": "2026-12-01T00:00:00Z"
+                    },
+                    {
+                        "id": 42, "number": 2, "name": "walkthrough", "type": "embedded_html",
+                        "body": "<h1>Hi</h1>", "commit_oid": null,
+                        "creator": { "login": "octocat", "id": 1 },
+                        "updated_by_actor": { "login": "hubot", "id": 3 },
+                        "created_at": "2026-12-01T00:00:00Z", "updated_at": "2026-12-02T00:00:00Z"
+                    },
+                    { "id": 43, "number": 3, "name": "plan", "type": "plan", "body": "x" }
+                ])
+                .to_string(),
+            )
+            .create();
+        let artifacts = GitHubClient::new(server.url(), "t")
+            .pr_artifacts(&key())
+            .unwrap();
+        let numbers: Vec<u64> = artifacts.iter().map(|a| a.number).collect();
+        assert_eq!(numbers, vec![2, 1, 3]);
+        assert_eq!(artifacts[0].kind, ArtifactKind::Html);
+        assert_eq!(artifacts[0].author, "hubot");
+        assert_eq!(artifacts[0].commit, None);
+        assert_eq!(artifacts[1].kind, ArtifactKind::Markdown);
+        assert_eq!(artifacts[1].author, "ci-bot");
+        assert_eq!(artifacts[1].commit.as_deref(), Some("a1b2"));
+        assert_eq!(artifacts[2].kind, ArtifactKind::Other("plan".into()));
     }
 
     #[test]

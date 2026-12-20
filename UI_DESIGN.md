@@ -93,7 +93,8 @@ The scale is in rems. gpui-component makes the window's rem the theme's font siz
 ┌ PR list (340px) ┬ PR (560px)                ┬ Note (480px)  ┬ Agent conversations (280px) ┐
 │ search          │ title, meta, facts        │ summary       │ review session log          │
 │ group headings  │ [Description] [Diff]      │ focus         │ questions and answers       │
-│ PRs ...         │ [Comments] [Commits] tabs │ review_points │                             │
+│ PRs ...         │ [Comments] [Commits]      │ review_points │                             │
+│                 │ [Artifacts] tabs          │               │                             │
 │                 │ body / diff + file list   │ call tree     │                             │
 │                 │                           │ diagram       │ question input              │
 └─────────────────┴───────────────────────────┴───────────────┴─────────────────────────────┘
