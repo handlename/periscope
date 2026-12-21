@@ -291,6 +291,8 @@ draft:
   unsaved_edit: "未保存の編集あり"
   label: 下書き
   remove: 削除
+  label_reply: "下書き · 返信"
+  reply_tip: このコメントのスレッドに入る返信を書き、レビューと一緒に送信します
 question:
   title: 質問
   placeholder: この PR について Claude Code に質問する (差分への下書きコメントも頼めます)

@@ -190,18 +190,39 @@ impl Render for ReviewForm {
                 } else {
                     Vec::new()
                 };
-                let body = threads::body_view(
-                    &format!("form-draft-body-{id}"),
-                    &d.comment.body,
-                    &original,
-                    &folding,
-                    &|id, text| {
-                        find::view(find::Pane::Pr, SharedString::from(id), text)
-                            .image_source(crate::images::source)
-                            .selectable(true)
-                    },
-                    p,
-                );
+                let body = |selector: String, text: &str| {
+                    threads::body_view(
+                        &selector,
+                        text,
+                        &original,
+                        &folding,
+                        &|id, text| {
+                            find::view(find::Pane::Pr, SharedString::from(id), text)
+                                .image_source(crate::images::source)
+                                .selectable(true)
+                        },
+                        p,
+                    )
+                };
+                // Replies follow the comment they answer, each under a label.
+                let body = v_flex()
+                    .gap_1()
+                    .child(body(format!("form-draft-body-{id}"), &d.comment.body))
+                    .children(d.replies.iter().map(|r| {
+                        v_flex()
+                            .debug_selector({
+                                let rid = r.id;
+                                move || format!("form-draft-reply-{rid}")
+                            })
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .text_size(text::XS)
+                                    .text_color(c(p.muted))
+                                    .child(t!("draft.label_reply").to_string()),
+                            )
+                            .child(body(format!("form-draft-body-{}", r.id), &r.body))
+                    }));
                 h_flex()
                     .items_start()
                     .gap_2()

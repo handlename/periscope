@@ -26,8 +26,8 @@ use crate::claude::ClaudeCodeRunner;
 use crate::env::Tools;
 use crate::git::Git;
 use crate::github::{
-    API_URL, CommitDetail, DraftComment, GitHubClient, GitHubError, IssueComment, PrReview,
-    PrSearch, Reaction, ReactionGroup, ReactionTarget, Reactions, ReviewEvent,
+    API_URL, CommitDetail, DraftComment, DraftThread, GitHubClient, GitHubError, IssueComment,
+    PrReview, PrSearch, Reaction, ReactionGroup, ReactionTarget, Reactions, ReviewEvent,
 };
 use crate::poller::{AskOutcome, JobOutcome, JobResult, Jobs, confirm_closed};
 use crate::store::Store;
@@ -88,6 +88,16 @@ pub struct Draft {
     pub comment: DraftComment,
     /// The head of the diff the comment was written on.
     pub head_sha: String,
+    /// Replies in the comment's thread, sent with it.
+    pub replies: Vec<DraftReply>,
+}
+
+/// A reply to a draft comment, kept until the review is submitted. Its id
+/// is drawn from the same count as the drafts'.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DraftReply {
+    pub id: u64,
+    pub body: String,
 }
 
 /// What a comment input writes on: the text left in it when it closes
@@ -104,8 +114,10 @@ pub enum UnsentTarget {
     },
     /// A new comment on the whole file at the path.
     File(String),
-    /// An edit of the draft with this id.
+    /// An edit of the draft, or of the draft reply, with this id.
     Draft(u64),
+    /// A new reply to the draft with this id.
+    DraftReply(u64),
     /// A reply to the review thread or conversation comment with this id
     /// (as `threads::target_id` names it).
     Reply(String),
@@ -784,7 +796,53 @@ impl AppState {
             id: self.next_draft_id,
             comment,
             head_sha,
+            replies: Vec::new(),
         });
+        cx.notify();
+    }
+
+    /// Adds a reply with `body` to draft `draft`, sent in its thread with
+    /// the review.
+    pub fn add_draft_reply(
+        &mut self,
+        key: &PrKey,
+        draft: u64,
+        body: String,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(d) = self
+            .drafts
+            .get_mut(key)
+            .and_then(|ds| ds.iter_mut().find(|d| d.id == draft))
+        else {
+            return;
+        };
+        self.next_draft_id += 1;
+        d.replies.push(DraftReply {
+            id: self.next_draft_id,
+            body,
+        });
+        cx.notify();
+    }
+
+    /// Replaces the body of draft reply `id`.
+    pub fn update_draft_reply(
+        &mut self,
+        key: &PrKey,
+        id: u64,
+        body: String,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(r) = self
+            .drafts
+            .get_mut(key)
+            .into_iter()
+            .flatten()
+            .flat_map(|d| d.replies.iter_mut())
+            .find(|r| r.id == id)
+        {
+            r.body = body;
+        }
         cx.notify();
     }
 
@@ -839,11 +897,22 @@ impl AppState {
         cx.notify();
     }
 
+    /// Removes draft `id` with its replies, or the draft reply `id`.
     pub fn remove_draft(&mut self, key: &PrKey, id: u64, cx: &mut Context<Self>) {
+        let mut gone = vec![UnsentTarget::Draft(id)];
         if let Some(drafts) = self.drafts.get_mut(key) {
+            if let Some(d) = drafts.iter().find(|d| d.id == id) {
+                gone.push(UnsentTarget::DraftReply(id));
+                gone.extend(d.replies.iter().map(|r| UnsentTarget::Draft(r.id)));
+            }
             drafts.retain(|d| d.id != id);
+            for d in drafts.iter_mut() {
+                d.replies.retain(|r| r.id != id);
+            }
         }
-        self.take_unsent(key, &UnsentTarget::Draft(id));
+        for target in &gone {
+            self.take_unsent(key, target);
+        }
         cx.notify();
     }
 
@@ -907,12 +976,26 @@ impl AppState {
         cx.spawn(async move |this, cx| {
             let send_key = key.clone();
             let sent_ids: Vec<u64> = drafts.iter().map(|d| d.id).collect();
+            // Edits and replies left unsent go with what they were on.
+            let sent_unsent: Vec<UnsentTarget> = drafts
+                .iter()
+                .flat_map(|d| {
+                    [UnsentTarget::Draft(d.id), UnsentTarget::DraftReply(d.id)]
+                        .into_iter()
+                        .chain(d.replies.iter().map(|r| UnsentTarget::Draft(r.id)))
+                })
+                .collect();
             let result = cx
                 .background_spawn(async move {
                     let head = github.pr_detail(&send_key)?.meta.head_sha;
-                    let comments: Vec<DraftComment> =
-                        drafts.into_iter().map(|d| d.comment).collect();
-                    github.create_review(&send_key, &head, event, &body, &comments)
+                    let threads: Vec<DraftThread> = drafts
+                        .into_iter()
+                        .map(|d| DraftThread {
+                            comment: d.comment,
+                            replies: d.replies.into_iter().map(|r| r.body).collect(),
+                        })
+                        .collect();
+                    github.create_review(&send_key, &head, event, &body, &threads)
                 })
                 .await;
             let _ = this.update(cx, |s, cx| {
@@ -935,8 +1018,8 @@ impl AppState {
                         if let Some(ds) = s.drafts.get_mut(&key) {
                             ds.retain(|d| !sent_ids.contains(&d.id));
                         }
-                        for id in &sent_ids {
-                            s.take_unsent(&key, &UnsentTarget::Draft(*id));
+                        for target in &sent_unsent {
+                            s.take_unsent(&key, target);
                         }
                         s.load_threads(key.clone(), cx);
                         let pr = key.to_string();
@@ -1379,6 +1462,7 @@ impl AppState {
                             id: self.next_draft_id,
                             comment,
                             head_sha: head.clone(),
+                            replies: Vec::new(),
                         });
                     }
                 }
