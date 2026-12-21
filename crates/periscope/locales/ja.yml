@@ -16,6 +16,13 @@ diff:
   open_line: この行をエディタで開く
   no_patch: 差分なし
   generated: 自動生成
+  preview_markdown: Markdown をプレビュー
+  preview_title: "%{path} のプレビュー"
+  back_to_diff: 差分に戻る
+  preview_loading: ファイルを読み込み中…
+  preview_load_failed: "ファイルを読み込めませんでした: %{reason}"
+  preview_missing: このファイルは PR の head にありません。
+  preview_open_github: GitHub で開く
 find:
   placeholder: このペインを検索
   none: 見つかりません
@@ -403,6 +410,7 @@ cmd:
   refresh_pr: "PR: 再取得"
   open_editor: "PR: worktree をエディタで開く"
   open_line: "差分: 行をエディタで開く"
+  preview_markdown: "差分: Markdown ファイルをプレビュー、または差分に戻る"
   open_github: "PR: GitHub で開く"
   open_review: "レビュー: レビューフォームを表示/隠す"
   review_comment: "レビュー: コメントとして送信"

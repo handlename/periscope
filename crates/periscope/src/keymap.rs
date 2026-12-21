@@ -105,6 +105,10 @@ pub const COMMANDS: &[(&str, &str)] = &[
         "periscope.diff.openLineInEditor",
         "periscope::OpenLineInEditor",
     ),
+    (
+        "periscope.diff.previewMarkdown",
+        "periscope::PreviewMarkdown",
+    ),
     ("periscope.pr.openOnGitHub", "periscope::OpenOnGitHub"),
     ("periscope.pr.showDescription", "periscope::ShowDescription"),
     ("periscope.pr.showDiff", "periscope::ShowDiff"),
@@ -182,6 +186,8 @@ pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
     (None, "ctrl-4", "periscope.pr.showCommits"),
     (None, "cmd-f", "periscope.pane.find"),
     (None, "shift-cmd-p", "periscope.draft.togglePreview"),
+    // Zed's key for its Markdown preview.
+    (None, "shift-cmd-v", "periscope.diff.previewMarkdown"),
     // Only in the draft editor: elsewhere Cmd-Enter belongs to the input
     // (the question to the agent, a reply).
     (

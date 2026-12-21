@@ -1919,6 +1919,7 @@ fn every_icon_the_ui_draws_is_served() {
         IconName::Undo2,
         IconName::TriangleAlert,
         IconName::CircleAlert,
+        IconName::Eye,
         IconName::EyeOff,
         IconName::X,
     ];
@@ -4836,6 +4837,67 @@ fn commits_tab_lists_the_commits_and_opens_one(cx: &mut TestAppContext) {
     cx.run_until_parked();
     commit.assert();
     assert!(bounds(cx, "commit-subject".into()).is_some());
+}
+
+#[gpui::test]
+fn a_markdown_file_in_the_diff_is_previewed(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let head = format!("{:040}", 1);
+    let file = server
+        .mock(
+            "GET",
+            format!("/repos/acme/app/contents/docs/guide.md?ref={head}").as_str(),
+        )
+        .with_body("# Guide\n\nHow to **cache**.")
+        .expect(1)
+        .create();
+    let mut s = state_with_github(server.url());
+    if let Some(PrBody::Loaded { files, .. }) = s.bodies.get_mut(&key(1)) {
+        files.push(FileChange {
+            filename: "docs/guide.md".into(),
+            status: "added".into(),
+            additions: 1,
+            deletions: 0,
+            patch: Some("@@ -0,0 +1 @@\n+# Guide".into()),
+        });
+    }
+    let (root, cx) = setup_with(cx, s);
+    let (state, pane) = cx.update(|_, cx| {
+        let r = root.read(cx);
+        (r.state.clone(), r.pr_pane.clone())
+    });
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    // Only the Markdown file offers a preview.
+    assert!(bounds(cx, "diff-preview-file-src/lib.rs".into()).is_none());
+    let eye = bounds(cx, "diff-preview-file-docs/guide.md".into()).expect("preview button");
+    cx.simulate_click(eye.center(), Modifiers::default());
+    cx.run_until_parked();
+    file.assert();
+    assert!(bounds(cx, "markdown-preview-body".into()).is_some());
+    assert!(bounds(cx, "pr-diff".into()).is_none());
+
+    let back = bounds(cx, "preview-back".into()).expect("back button");
+    cx.simulate_click(back.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(bounds(cx, "pr-diff".into()).is_some());
+    assert!(cx.update(|_, cx| pane.read(cx).open_preview.is_none()));
+
+    // Opening it again uses the file already fetched (`expect(1)`).
+    let eye = bounds(cx, "diff-preview-file-docs/guide.md".into()).unwrap();
+    cx.simulate_click(eye.center(), Modifiers::default());
+    cx.run_until_parked();
+    file.assert();
+    assert!(bounds(cx, "markdown-preview-body".into()).is_some());
+
+    // ⇧⌘V goes back, and again opens the diff's Markdown file.
+    cx.dispatch_action(crate::ui::root::PreviewMarkdown);
+    cx.run_until_parked();
+    assert!(bounds(cx, "pr-diff".into()).is_some());
+    cx.dispatch_action(crate::ui::root::PreviewMarkdown);
+    cx.run_until_parked();
+    assert!(bounds(cx, "markdown-preview-body".into()).is_some());
 }
 
 #[gpui::test]

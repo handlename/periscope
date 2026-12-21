@@ -9,8 +9,8 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::diff::{
-    Diff, DiffAnnotation, DiffDecoration, DiffGutterMarker, DiffLinePosition, DiffLineRange,
-    DiffSide, DiffSpanHighlight, DiffState,
+    Diff, DiffAnnotation, DiffDecoration, DiffFileStatus, DiffGutterMarker, DiffLinePosition,
+    DiffLineRange, DiffSide, DiffSpanHighlight, DiffState,
 };
 use gpui_component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::link::Link;
@@ -29,7 +29,7 @@ use periscope_core::suggestion;
 use rust_i18n::t;
 
 use crate::app_state::{
-    AppState, CommitBody, Draft, PrBody, ReplyTarget, ThreadsBody, UnsentTarget,
+    AppState, CommitBody, Draft, FileAt, PrBody, ReplyTarget, ThreadsBody, UnsentTarget,
 };
 use crate::github::{DraftComment, ReviewEvent};
 use crate::icons::IconName;
@@ -38,7 +38,7 @@ use crate::theme::{alpha, radius, text};
 use crate::ui::find::{self, FindBar, FindOp, Findable};
 use crate::ui::review_form::{Dismissed, ReviewForm, Submitted};
 use crate::ui::threads::{self, JumpToThread, ThreadsView};
-use crate::ui::{commits, details, diff_view, emoji, kit};
+use crate::ui::{commits, details, diff_view, emoji, kit, markdown_preview};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrTab {
@@ -99,6 +99,8 @@ pub struct PrPane {
     /// The commit last opened from each PR, marked in its list.
     last_commit: HashMap<PrKey, CommitRef>,
     commit_diffs: HashMap<CommitRef, Entity<DiffState>>,
+    /// The Markdown file the Diff tab shows rendered instead of the diff.
+    pub(crate) open_preview: Option<FileAt>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -155,6 +157,7 @@ const EDITOR_ID: &str = "draft-editor";
 const UNSENT_ID: &str = "unsent";
 const LINE_EDITOR_ID: &str = "diff-open-line";
 const FILE_COMMENT_ID: &str = "diff-comment-file";
+const PREVIEW_ID: &str = "diff-preview-file";
 const INLINE_THREAD: &str = "inline-thread-";
 const POINT_MARKER: &str = "review-point-";
 
@@ -279,6 +282,7 @@ impl PrPane {
             open_commit: None,
             last_commit: HashMap::new(),
             commit_diffs: HashMap::new(),
+            open_preview: None,
             _subscriptions: subscriptions,
         }
     }
@@ -299,6 +303,77 @@ impl PrPane {
     pub fn close_commit(&mut self, cx: &mut Context<Self>) {
         self.open_commit = None;
         cx.notify();
+    }
+
+    /// Shows the Markdown file at `path` rendered as it is at the PR's head,
+    /// in the Diff tab, fetching it if it is not loaded.
+    pub fn open_preview(&mut self, path: &str, cx: &mut Context<Self>) {
+        let state = self.state.read(cx);
+        let Some(key) = state.selected.clone() else {
+            return;
+        };
+        let rev = match state.bodies.get(&key) {
+            Some(PrBody::Loaded { meta, .. }) => meta.head_sha.clone(),
+            _ => return,
+        };
+        let file = FileAt {
+            key,
+            path: path.to_string(),
+            rev,
+        };
+        self.state.update(cx, |s, cx| s.load_file(file.clone(), cx));
+        self.open_preview = Some(file);
+        self.set_tab(PrTab::Diff, cx);
+    }
+
+    /// Goes back to the diff from a Markdown preview, or else previews the
+    /// Markdown file of the diff line under the pointer, the line last
+    /// clicked, or the diff's first Markdown file.
+    pub fn toggle_markdown_preview(&mut self, cx: &mut Context<Self>) {
+        let state = self.state.read(cx);
+        let Some(key) = state.selected.clone() else {
+            return;
+        };
+        if self.tab == PrTab::Diff && self.shown_preview(&key).is_some() {
+            self.close_preview(cx);
+            return;
+        }
+        let Some(PrBody::Loaded { files, .. }) = state.bodies.get(&key) else {
+            return;
+        };
+        let previewable = |path: &str| {
+            files.iter().any(|f| {
+                f.filename == path
+                    && f.status != "removed"
+                    && markdown_preview::is_markdown(&f.filename)
+            })
+        };
+        let at_line = [&self.hovered, &self.line]
+            .into_iter()
+            .flatten()
+            .filter(|(k, _)| k == &key)
+            .map(|(_, at)| at.path().to_string())
+            .find(|path| previewable(path));
+        let first = || {
+            files
+                .iter()
+                .map(|f| f.filename.clone())
+                .find(|path| previewable(path))
+        };
+        if let Some(path) = at_line.or_else(first) {
+            self.open_preview(&path, cx);
+        }
+    }
+
+    /// Goes back from a Markdown preview to the diff.
+    pub fn close_preview(&mut self, cx: &mut Context<Self>) {
+        self.open_preview = None;
+        cx.notify();
+    }
+
+    /// The Markdown file the Diff tab shows rendered for `key`, if one is open.
+    fn shown_preview(&self, key: &PrKey) -> Option<&FileAt> {
+        self.open_preview.as_ref().filter(|f| &f.key == key)
     }
 
     fn commit_list(
@@ -1349,23 +1424,52 @@ impl PrPane {
                 let path = file.path().clone();
                 let id = SharedString::from(format!("{FILE_COMMENT_ID}-{path}"));
                 let pane = file_pane.clone();
-                div()
-                    .debug_selector({
-                        let id = id.clone();
-                        move || id.to_string()
-                    })
-                    .child(
-                        Button::new(id)
-                            .ghost()
-                            .xsmall()
-                            .icon(Icon::new(IconName::MessageSquarePlus))
-                            .tooltip(t!("diff.comment_on_file").to_string())
-                            .on_click(move |_, window, cx| {
-                                pane.update(cx, |this, cx| {
-                                    this.open_file_editor(&path, window, cx)
-                                });
-                            }),
-                    )
+                // Zed's Eye button for its Markdown preview; a deleted file
+                // has nothing at the head to show.
+                let preview = (markdown_preview::is_markdown(&path)
+                    && file.status() != DiffFileStatus::Deleted)
+                    .then(|| {
+                        let id = SharedString::from(format!("{PREVIEW_ID}-{path}"));
+                        let (pane, path) = (pane.clone(), path.clone());
+                        div()
+                            .debug_selector({
+                                let id = id.clone();
+                                move || id.to_string()
+                            })
+                            .child(
+                                Button::new(id)
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(Icon::new(IconName::Eye))
+                                    .tooltip_with_action(
+                                        t!("diff.preview_markdown").to_string(),
+                                        &crate::ui::root::PreviewMarkdown,
+                                        None,
+                                    )
+                                    .on_click(move |_, _, cx| {
+                                        pane.update(cx, |this, cx| this.open_preview(&path, cx));
+                                    }),
+                            )
+                    });
+                h_flex().children(preview).child(
+                    div()
+                        .debug_selector({
+                            let id = id.clone();
+                            move || id.to_string()
+                        })
+                        .child(
+                            Button::new(id)
+                                .ghost()
+                                .xsmall()
+                                .icon(Icon::new(IconName::MessageSquarePlus))
+                                .tooltip(t!("diff.comment_on_file").to_string())
+                                .on_click(move |_, window, cx| {
+                                    pane.update(cx, |this, cx| {
+                                        this.open_file_editor(&path, window, cx)
+                                    });
+                                }),
+                        ),
+                )
             })
             .gutter_markers(point_markers.into_iter().chain(open_markers))
             .render_gutter_marker(move |marker, _, cx| {
@@ -2002,7 +2106,13 @@ impl Render for PrPane {
             .on_click(cx.listener(|this, ix: &usize, _, cx| {
                 let tab = match ix {
                     0 => PrTab::Description,
-                    1 => PrTab::Diff,
+                    1 => {
+                        // The tab, clicked again, goes back to the diff.
+                        if this.tab == PrTab::Diff {
+                            this.open_preview = None;
+                        }
+                        PrTab::Diff
+                    }
                     2 => PrTab::Comments,
                     _ => {
                         // The tab, clicked again, goes back to the list.
@@ -2101,22 +2211,26 @@ impl Render for PrPane {
                 h_flex().justify_between().child(tabs).child(
                     h_flex()
                         .gap_2()
-                        .when(self.tab == PrTab::Diff, |el| {
-                            el.child(
-                                Button::new("toggle-files")
-                                    .ghost()
-                                    .xsmall()
-                                    .label(if self.show_files {
-                                        t!("pr.hide_files").to_string()
-                                    } else {
-                                        t!("pr.show_files").to_string()
-                                    })
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.show_files = !this.show_files;
-                                        cx.notify();
-                                    })),
-                            )
-                        })
+                        // A Markdown preview has no file list to toggle.
+                        .when(
+                            self.tab == PrTab::Diff && self.shown_preview(&key).is_none(),
+                            |el| {
+                                el.child(
+                                    Button::new("toggle-files")
+                                        .ghost()
+                                        .xsmall()
+                                        .label(if self.show_files {
+                                            t!("pr.hide_files").to_string()
+                                        } else {
+                                            t!("pr.show_files").to_string()
+                                        })
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.show_files = !this.show_files;
+                                            cx.notify();
+                                        })),
+                                )
+                            },
+                        )
                         .child(
                             div().debug_selector(|| "open-review".into()).child(
                                 Button::new("open-review")
@@ -2223,6 +2337,21 @@ impl Render for PrPane {
                         )
                     })
                     .into_any_element(),
+                PrTab::Diff if self.shown_preview(&key).is_some() => {
+                    let file = self.shown_preview(&key).cloned().expect("checked");
+                    let body = self.state.read(cx).file_bodies.get(&file).cloned();
+                    let pane = cx.entity().downgrade();
+                    markdown_preview::view(
+                        &file,
+                        body.as_ref(),
+                        &scroll,
+                        move |_, cx| {
+                            pane.update(cx, |this, cx| this.close_preview(cx)).ok();
+                        },
+                        p,
+                        mono.clone(),
+                    )
+                }
                 PrTab::Diff => {
                     let refreshes = self.state.read(cx).refreshes.get(&key).copied();
                     let settings = &self.state.read(cx).settings;

@@ -58,6 +58,24 @@ pub enum CommitBody {
     Failed(String),
 }
 
+/// A file of a PR's repository at a revision, fetched to preview it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct FileAt {
+    pub key: PrKey,
+    pub path: String,
+    pub rev: String,
+}
+
+/// The text of a [`FileAt`], once fetched.
+#[derive(Debug, Clone)]
+pub enum FileBody {
+    Loading,
+    Loaded(Arc<str>),
+    /// There is no such file at the revision.
+    Missing,
+    Failed(String),
+}
+
 /// The PR's comments, fetched with its body and again after each reply or reaction.
 #[derive(Debug, Clone)]
 pub enum ThreadsBody {
@@ -163,6 +181,9 @@ pub struct AppState {
     /// The commits opened in the app, kept while it runs: a commit does not
     /// change.
     pub commit_bodies: HashMap<CommitRef, CommitBody>,
+    /// The files previewed in the app, kept while it runs: a file at a
+    /// revision does not change.
+    pub file_bodies: HashMap<FileAt, FileBody>,
     /// The last failed reply or reaction per PR.
     pub thread_errors: HashMap<PrKey, String>,
     /// PRs being fetched again by `refresh_pr`.
@@ -236,6 +257,7 @@ impl AppState {
             has_pat: jobs.is_some(),
             threads: HashMap::new(),
             commit_bodies: HashMap::new(),
+            file_bodies: HashMap::new(),
             thread_errors: HashMap::new(),
             drafts: HashMap::new(),
             unsent: HashMap::new(),
@@ -507,6 +529,40 @@ impl AppState {
             };
             let _ = this.update(cx, |s, cx| {
                 s.bodies.insert(key, body);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Fetches a file at a revision, unless it is loaded or loading. A
+    /// failure is kept, and opening the file again retries.
+    pub fn load_file(&mut self, file: FileAt, cx: &mut Context<Self>) {
+        if matches!(
+            self.file_bodies.get(&file),
+            Some(FileBody::Loading | FileBody::Loaded(_) | FileBody::Missing)
+        ) {
+            return;
+        }
+        let Some(github) = self.github() else {
+            return;
+        };
+        self.file_bodies.insert(file.clone(), FileBody::Loading);
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let fetch = file.clone();
+            let body = match cx
+                .background_spawn(
+                    async move { github.file_at(&fetch.key, &fetch.path, &fetch.rev) },
+                )
+                .await
+            {
+                Ok(Some(text)) => FileBody::Loaded(text.into()),
+                Ok(None) => FileBody::Missing,
+                Err(e) => FileBody::Failed(e.to_string()),
+            };
+            let _ = this.update(cx, |s, cx| {
+                s.file_bodies.insert(file, body);
                 cx.notify();
             });
         })
