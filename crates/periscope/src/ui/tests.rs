@@ -3787,6 +3787,42 @@ fn a_wide_diagram_keeps_its_proportions_and_opens_enlarged(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn a_small_diagram_is_framed_at_its_own_height(cx: &mut TestAppContext) {
+    let mut s = state();
+    s.records
+        .get_mut(&key(1))
+        .unwrap()
+        .questions
+        .push(periscope_core::record::Question {
+            id: 7,
+            asked_at: "2026-12-09T00:00:00Z".into(),
+            text: "Draw it".into(),
+            head_sha: None,
+            answer: Some(
+                "```svg\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"120\"><rect width=\"100\" height=\"120\" fill=\"#4a90d9\"/></svg>\n```\n"
+                    .into(),
+            ),
+            error: None,
+        });
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    let id = format!("question-{}-7-answer", key(1).file_stem());
+    // Narrower than the pane, it is drawn at its own size and its frame is
+    // only as tall as the drawing and the frame's padding.
+    let drawn = bounds(cx, format!("mermaid-{id}-0")).expect("drawn");
+    assert!(drawn.size.width > px(200.), "{drawn:?}");
+    assert!(drawn.size.height < px(140.), "{drawn:?}");
+    let image = bounds(cx, format!("mermaid-image-{id}-0")).expect("image");
+    assert_eq!(image.size, gpui::size(px(100.), px(120.)), "{image:?}");
+    assert!(
+        (f32::from(image.center().x) - f32::from(drawn.center().x)).abs() < 1.,
+        "centered: {image:?} {drawn:?}"
+    );
+}
+
+#[gpui::test]
 fn a_code_location_in_an_answer_opens_the_diff(cx: &mut TestAppContext) {
     let mut s = state();
     s.records
