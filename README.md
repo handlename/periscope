@@ -18,7 +18,7 @@ periscope watches a GitHub search query for pull requests, has Claude Code write
 
 ## Features
 
-- **First-pass review notes.** For every new head commit, Claude Code reads a worktree of the PR and writes a note: a summary, the key changes, where to focus, review points ranked must / should / question / nit with their code, a diagram of the change and a call tree of the changed functions.
+- **First-pass review notes.** For every new head commit, Claude Code reads a worktree of the PR and writes a note: a summary, the key changes, where to focus, a call tree of the changed functions, a diagram of the change, and review points ranked must / should / question / nit with their code.
 - **The whole review in one window.** The PR's description, diff and comments sit next to the note. Write draft comments on diff lines (or let the agent draft them), reply to threads, react, and submit the review without opening a browser.
 - **Ask about the PR.** Ask Claude Code follow-up questions in the agent conversations pane, quoting review points, diff lines or any selected text.
 - **Answers at your level.** An optional knowledge profile, inferred from your questions, tells later reviews and answers what you already know.

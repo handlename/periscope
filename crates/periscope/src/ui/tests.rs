@@ -537,6 +537,8 @@ fn tab_switch_description_diff(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_severity_in_the_heading_toggles_its_points(cx: &mut TestAppContext) {
     let (root, cx) = setup(cx);
+    // Tall enough that the heading below the call tree and diagram is on screen.
+    cx.simulate_resize(size(px(1800.), px(2000.)));
     let state = cx.update(|_, cx| root.read(cx).state.clone());
     cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
     cx.run_until_parked();
