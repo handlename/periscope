@@ -5446,3 +5446,27 @@ fn pr_tabs_show_how_many_items_they_hold(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(bounds(cx, "pr-tab-count-comments".into()).is_none());
 }
+
+#[gpui::test]
+fn pr_tabs_that_do_not_fit_move_to_a_menu(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    // A window too narrow for every tab (`fitting_tabs` tests the split).
+    cx.simulate_resize(size(px(600.), px(900.)));
+    cx.run_until_parked();
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    assert!(
+        bounds(cx, "pr-tabs-more".into()).is_some(),
+        "menu of the hidden tabs"
+    );
+    assert!(
+        bounds(cx, "pr-tab-count-artifacts".into()).is_none(),
+        "Artifacts moved"
+    );
+    // The selected tab stays in the strip.
+    cx.dispatch_action(ShowArtifacts);
+    cx.run_until_parked();
+    assert_eq!(cx.update(|_, cx| pane.read(cx).tab), PrTab::Artifacts);
+    assert!(bounds(cx, "pr-tab-count-artifacts".into()).is_some());
+}
