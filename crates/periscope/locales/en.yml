@@ -162,6 +162,7 @@ note:
   rereview: "Re-review PR #%{n}"
   footer: Notes written by Claude Code from the diff. Use the points as starting places and decide on them yourself.
 pr:
+  more_tabs: More tabs
   details: Details
   open_editor: Open in editor
   refresh_failed: "Could not refresh: %{reason}"

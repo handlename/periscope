@@ -161,7 +161,7 @@ Wide displays keep the panes as columns. Laptops get the same panes without sque
 
 ### PR pane: PR body
 
-- Sticky header: title, then a mono `XS` `muted` meta line `owner/repo#n · author → base · head` (short SHA, with the author's avatar), then a row with the facts on the left and the refresh, "open on GitHub" and "open in editor" actions on the right, then the CI checks line, the stack, and tabs (Description / Diff / Comments). The selected tab has a 2px `accent` underline
+- Sticky header: title, then a mono `XS` `muted` meta line `owner/repo#n · author → base · head` (short SHA, with the author's avatar), then a row with the facts on the left and the refresh, "open on GitHub" and "open in editor" actions on the right, then the CI checks line, the stack, and tabs (Description / Diff / Comments / Commits / Artifacts). The selected tab has a 2px `accent` underline. Comments, Commits and Artifacts follow their label with how many items they hold, `kit::tab_count` (the number in `XS` on a `line` fill, `fg` on the selected tab and `muted` on the others), once the list has loaded and not at zero. Tabs that do not fit the pane move, in order, to a ghost `Ellipsis` menu at the end of the strip (as Zed's overflow menus) that lists them with their counts; the selected tab always stays in the strip. Comments counts every review comment and reply, conversation comment, and submitted review
 - Facts: `kit::fact_chip`s (hairline `line` outline, mono `XS`, `muted`), wrapping. Only parts that carry a state are colored: the file count with `+n` in `ok` and `−n` in the must color, CI as `● CI passed` in `ok` / must / should for passed / failed / running (only when the PR has no checks line, which shows CI itself), then the note's review state and effort
 - Description: Markdown (gpui-component `TextView`)
 - Diff: one collapsible block per file, with a 230px file list fixed on the right (can be hidden). Hunk headers use the `accent_soft` background
@@ -299,6 +299,7 @@ Sizes that are layout, not style (pane widths, the 72px severity column, the dia
 | `meta_row(p)` | A row of secondary facts |
 | `fact_chip(p)` | One fact about a PR (diff size, CI, effort) as a quiet outlined mono chip; the caller adds the content and colors only its state |
 | `count_tag(p, severity, n)` | A compact severity count such as `M2` in dense rows (PR list), where a full badge would crowd the title |
+| `tab_count(p, n, selected)` | How many items a tab holds, after its label: the number in `XS` on a `line` fill, `SM` radius; `fg` when selected, else `muted`; left out while unknown or zero |
 | `key_hint(p, kbd, label)` | A keyboard shortcut and what it does, in the status bar |
 | `error_line(p, message)` | A one-line failure in the must color |
 | `scrim()` | The backdrop color behind a modal overlay |

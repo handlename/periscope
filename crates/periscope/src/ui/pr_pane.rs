@@ -14,6 +14,7 @@ use gpui_component::diff::{
 };
 use gpui_component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::link::Link;
+use gpui_component::menu::DropdownMenu;
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::tab::{Tab, TabBar};
 use gpui_component::{ActiveTheme, Disableable, Icon, Selectable, Sizable, h_flex, v_flex};
@@ -77,6 +78,10 @@ pub struct PrPane {
     center_end: Option<usize>,
     /// The diff's height in its last frame, which centering divides.
     diff_height: Rc<std::cell::Cell<Pixels>>,
+    /// The width the tabs have, measured as they are drawn.
+    tab_room: Rc<std::cell::Cell<Pixels>>,
+    /// Tracks a copy of all the tabs, drawn with no height, for their widths.
+    tab_measure: gpui::ScrollHandle,
     /// The diff line last clicked, which opens in the editor.
     pub(crate) line: Option<(PrKey, DiffLinePosition)>,
     /// The diff line the pointer is on, or was last on while in the diff.
@@ -294,6 +299,8 @@ impl PrPane {
             scroll_to: None,
             center_end: None,
             diff_height: Rc::default(),
+            tab_room: Rc::default(),
+            tab_measure: gpui::ScrollHandle::new(),
             line: None,
             hovered: None,
             dragged: None,
@@ -2352,6 +2359,243 @@ impl Findable for PrPane {
     }
 }
 
+/// A PR tab whose label is followed by how many items it holds
+/// (`kit::tab_count`), when that is known and not zero. `selector` names the
+/// count for tests; the measuring copy of the tabs leaves it out.
+fn counted_tab(
+    label: String,
+    count: Option<usize>,
+    selected: bool,
+    selector: Option<String>,
+    p: &Palette,
+) -> Tab {
+    Tab::new()
+        .label(label)
+        .when_some(count.filter(|n| *n > 0), |tab, n| {
+            let badge = kit::tab_count(p, n, selected);
+            tab.suffix(match selector {
+                Some(selector) => badge.debug_selector(move || selector),
+                None => badge,
+            })
+        })
+}
+
+/// The action that shows a tab, which the menu of hidden tabs runs.
+fn tab_action(tab: PrTab) -> Box<dyn gpui::Action> {
+    use crate::ui::root::{ShowArtifacts, ShowComments, ShowCommits, ShowDescription, ShowDiff};
+    match tab {
+        PrTab::Description => Box::new(ShowDescription),
+        PrTab::Diff => Box::new(ShowDiff),
+        PrTab::Comments => Box::new(ShowComments),
+        PrTab::Commits => Box::new(ShowCommits),
+        PrTab::Artifacts => Box::new(ShowArtifacts),
+    }
+}
+
+/// The room each of `n` tabs, tracked by `handle`, takes in its strip: from
+/// its start to the next tab's, and for the last its width, the space
+/// between tabs, and the strip's padding at both ends. `None` for a tab not laid out yet.
+fn tab_advances(handle: &gpui::ScrollHandle, n: usize) -> Vec<Option<Pixels>> {
+    let starts: Vec<Option<Pixels>> = (0..n)
+        .map(|ix| handle.bounds_for_item(ix).map(|b| b.left()))
+        .collect();
+    let lead = starts[0].map(|first| first - handle.bounds().left());
+    // The space between two tabs, kept after the last one too.
+    let gap = match (starts.first(), starts.get(1)) {
+        (Some(Some(first)), Some(Some(second))) => handle
+            .bounds_for_item(0)
+            .map(|b| *second - *first - b.size.width),
+        _ => Some(px(0.)),
+    };
+    (0..n)
+        .map(|ix| match starts.get(ix + 1) {
+            Some(next) => Some((*next)? - starts[ix]?),
+            None => Some(handle.bounds_for_item(ix)?.size.width + gap? + lead? * 2.),
+        })
+        .collect()
+}
+
+/// The width kept for the menu of the tabs that do not fit.
+const MORE_TABS_WIDTH: f32 = 32.;
+
+/// Which tabs fit in `room`, given each tab's width: all of them when they
+/// fit, otherwise the selected tab and those before the first that does not
+/// fit, leaving room for the menu that lists the rest. All of them before
+/// the tabs are measured.
+fn fitting_tabs(widths: &[Option<Pixels>], room: Pixels, selected: usize) -> Vec<usize> {
+    let all: Vec<usize> = (0..widths.len()).collect();
+    let Some(widths) = widths.iter().copied().collect::<Option<Vec<Pixels>>>() else {
+        return all;
+    };
+    if room <= px(0.) || widths.iter().fold(px(0.), |sum, w| sum + *w) <= room {
+        return all;
+    }
+    let mut budget = room - px(MORE_TABS_WIDTH) - widths[selected];
+    let mut shown = vec![selected];
+    for (ix, width) in widths.iter().enumerate() {
+        if ix == selected {
+            continue;
+        }
+        if *width > budget {
+            break;
+        }
+        budget -= *width;
+        shown.push(ix);
+    }
+    shown.sort_unstable();
+    shown
+}
+
+impl PrPane {
+    /// The PR's tabs. Those that do not fit the pane move, in order, to a
+    /// menu at the end of the strip (`fitting_tabs`), which also lists their
+    /// counts. A copy of all the tabs, drawn with no height, measures them.
+    fn tab_strip(
+        &mut self,
+        comments: Option<usize>,
+        commits: Option<usize>,
+        artifacts: Option<usize>,
+        p: &'static Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        const TABS: [PrTab; 5] = [
+            PrTab::Description,
+            PrTab::Diff,
+            PrTab::Comments,
+            PrTab::Commits,
+            PrTab::Artifacts,
+        ];
+        let spec = |tab: PrTab| -> (String, Option<usize>, &'static str) {
+            match tab {
+                PrTab::Description => (t!("pr.description").to_string(), None, "description"),
+                PrTab::Diff => (t!("pr.diff").to_string(), None, "diff"),
+                PrTab::Comments => (t!("pr.comments").to_string(), comments, "comments"),
+                PrTab::Commits => (t!("pr.commits").to_string(), commits, "commits"),
+                PrTab::Artifacts => (t!("artifacts.tab").to_string(), artifacts, "artifacts"),
+            }
+        };
+        let selected = TABS.iter().position(|t| *t == self.tab).unwrap_or(0);
+        let widths = tab_advances(&self.tab_measure, TABS.len());
+        let shown = fitting_tabs(&widths, self.tab_room.get(), selected);
+        let hidden: Vec<PrTab> = (0..TABS.len())
+            .filter(|ix| !shown.contains(ix))
+            .map(|ix| TABS[ix])
+            .collect();
+        let shown_tabs: Vec<PrTab> = shown.iter().map(|ix| TABS[*ix]).collect();
+
+        let measure = TabBar::new("pr-tabs-measure")
+            .underline()
+            .track_scroll(&self.tab_measure)
+            .children(TABS.iter().map(|tab| {
+                let (label, count, _) = spec(*tab);
+                counted_tab(label, count, false, None, p)
+            }));
+        let clicked = shown_tabs.clone();
+        let bar = TabBar::new("pr-tabs")
+            .underline()
+            .selected_index(shown_tabs.iter().position(|t| *t == self.tab).unwrap_or(0))
+            .children(shown_tabs.iter().map(|tab| {
+                let (label, count, name) = spec(*tab);
+                counted_tab(
+                    label,
+                    count,
+                    *tab == self.tab,
+                    Some(format!("pr-tab-count-{name}")),
+                    p,
+                )
+            }))
+            .on_click(cx.listener(move |this, ix: &usize, _, cx| {
+                let Some(tab) = clicked.get(*ix).copied() else {
+                    return;
+                };
+                // A tab clicked again goes back from what it opened: the
+                // diff from a preview, the list from a commit or artifact.
+                if this.tab == tab {
+                    match tab {
+                        PrTab::Diff => this.open_preview = None,
+                        PrTab::Commits => this.open_commit = None,
+                        PrTab::Artifacts => this.open_artifact = None,
+                        PrTab::Description | PrTab::Comments => {}
+                    }
+                }
+                this.set_tab(tab, cx)
+            }));
+        let more = (!hidden.is_empty()).then(|| {
+            let items: Vec<(String, Option<usize>, PrTab)> = hidden
+                .iter()
+                .map(|tab| {
+                    let (label, count, _) = spec(*tab);
+                    (label, count, *tab)
+                })
+                .collect();
+            div()
+                .flex_none()
+                .debug_selector(|| "pr-tabs-more".into())
+                .child(
+                    Button::new("pr-tabs-more")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::Ellipsis)
+                        .tooltip(t!("pr.more_tabs").to_string())
+                        .dropdown_menu(move |menu, _, _| {
+                            items.iter().fold(menu, |menu, (label, count, tab)| {
+                                let (label, count) = (label.clone(), *count);
+                                menu.menu_element(tab_action(*tab), move |_, _| {
+                                    h_flex()
+                                        .gap_1p5()
+                                        .child(label.clone())
+                                        .when_some(count.filter(|n| *n > 0), |el, n| {
+                                            el.child(kit::tab_count(p, n, false))
+                                        })
+                                })
+                            })
+                        }),
+                )
+        });
+        // Measured after the tabs are laid out: when the room or a tab's
+        // width differs from what this render split the tabs by, split again.
+        let used = (self.tab_room.get(), widths);
+        let (room, handle, view) = (
+            self.tab_room.clone(),
+            self.tab_measure.clone(),
+            cx.entity_id(),
+        );
+        let probe = gpui::canvas(
+            move |bounds, window, _| {
+                let widths = tab_advances(&handle, TABS.len());
+                if (bounds.size.width, widths) != used {
+                    room.set(bounds.size.width);
+                    window.on_next_frame(move |_, cx| cx.notify(view));
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
+        h_flex()
+            .flex_1()
+            .min_w_0()
+            .relative()
+            .child(div().flex_1().min_w_0().child(bar))
+            .children(more)
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .w_full()
+                    .h_0()
+                    .overflow_hidden()
+                    .invisible()
+                    .child(measure),
+            )
+            .child(probe)
+            .into_any_element()
+    }
+}
+
 fn side_of_match(m: &DiffMatch) -> DiffSide {
     if m.old {
         DiffSide::Original
@@ -2385,6 +2629,17 @@ impl Render for PrPane {
         let url = key.html_url();
         let meta = meta_line(state, &pr, p);
         let facts = facts(state, &key, p);
+        // Each count shows once its list has loaded, and not at zero.
+        let comment_count = state.threads.get(&key).and_then(ThreadsBody::count);
+        let (commit_count, artifact_count) = match &body {
+            Some(PrBody::Loaded {
+                commits, artifacts, ..
+            }) => (
+                commits.as_ref().ok().map(Vec::len),
+                artifacts.as_ref().ok().map(Vec::len),
+            ),
+            _ => (None, None),
+        };
         let form_open = self.open_form(cx).is_some();
         // The form of another PR is not drawn: if the keyboard was in its
         // summary, it goes back to the panes, where the actions still reach.
@@ -2395,48 +2650,7 @@ impl Render for PrPane {
         {
             crate::ui::root::focus_panes(window, cx);
         }
-        let tabs = TabBar::new("pr-tabs")
-            .underline()
-            .selected_index(match self.tab {
-                PrTab::Description => 0,
-                PrTab::Diff => 1,
-                PrTab::Comments => 2,
-                PrTab::Commits => 3,
-                PrTab::Artifacts => 4,
-            })
-            .child(Tab::new().label(t!("pr.description").to_string()))
-            .child(Tab::new().label(t!("pr.diff").to_string()))
-            .child(Tab::new().label(t!("pr.comments").to_string()))
-            .child(Tab::new().label(t!("pr.commits").to_string()))
-            .child(Tab::new().label(t!("artifacts.tab").to_string()))
-            .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                let tab = match ix {
-                    0 => PrTab::Description,
-                    1 => {
-                        // The tab, clicked again, goes back to the diff.
-                        if this.tab == PrTab::Diff {
-                            this.open_preview = None;
-                        }
-                        PrTab::Diff
-                    }
-                    2 => PrTab::Comments,
-                    4 => {
-                        // The tab, clicked again, goes back to the list.
-                        if this.tab == PrTab::Artifacts {
-                            this.open_artifact = None;
-                        }
-                        PrTab::Artifacts
-                    }
-                    _ => {
-                        // The tab, clicked again, goes back to the list.
-                        if this.tab == PrTab::Commits {
-                            this.open_commit = None;
-                        }
-                        PrTab::Commits
-                    }
-                };
-                this.set_tab(tab, cx)
-            }));
+        let tabs = self.tab_strip(comment_count, commit_count, artifact_count, p, cx);
         let header = v_flex()
             .px_4()
             .pt_3()
@@ -2521,8 +2735,11 @@ impl Render for PrPane {
             .when_some(self.checks_view(&key, cx), |el, checks| el.child(checks))
             .when_some(self.stack_line(&key, cx), |el, line| el.child(line))
             .child(
-                h_flex().justify_between().child(tabs).child(
+                // The tabs give way to the actions in a narrow pane: they
+                // scroll under them rather than run under the buttons.
+                h_flex().justify_between().gap_2().child(tabs).child(
                     h_flex()
+                        .flex_none()
                         .gap_2()
                         // A Markdown preview has no file list to toggle.
                         .when(
@@ -2982,4 +3199,37 @@ fn point_marker(
                 .tooltip(marker.label().clone())
                 .on_click(move |_, _, cx| on_click(cx)),
         )
+}
+
+#[cfg(test)]
+mod tab_fit_tests {
+    use super::*;
+
+    fn w(widths: &[f32]) -> Vec<Option<Pixels>> {
+        widths.iter().map(|w| Some(px(*w))).collect()
+    }
+
+    #[test]
+    fn all_tabs_show_when_they_fit_or_are_not_measured() {
+        assert_eq!(fitting_tabs(&w(&[50., 50., 50.]), px(150.), 0), [0, 1, 2]);
+        assert_eq!(fitting_tabs(&[None, Some(px(500.))], px(100.), 0), [0, 1]);
+        assert_eq!(fitting_tabs(&w(&[50., 50.]), px(0.), 0), [0, 1]);
+    }
+
+    #[test]
+    fn tabs_that_do_not_fit_leave_room_for_the_menu() {
+        // 200 - 32 for the menu: the first three fit, the rest go.
+        assert_eq!(
+            fitting_tabs(&w(&[50., 50., 50., 50., 50.]), px(200.), 0),
+            [0, 1, 2]
+        );
+    }
+
+    #[test]
+    fn the_selected_tab_always_shows() {
+        assert_eq!(
+            fitting_tabs(&w(&[50., 50., 50., 50., 90.]), px(200.), 4),
+            [0, 4]
+        );
+    }
 }

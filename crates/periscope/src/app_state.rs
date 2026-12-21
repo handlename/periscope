@@ -96,6 +96,27 @@ pub enum ThreadsBody {
     Failed(String),
 }
 
+impl ThreadsBody {
+    /// How many comments the Comments tab lists, for its count: every review
+    /// comment (roots and replies, resolved or not), every conversation
+    /// comment, and every submitted review. `None` until they are loaded.
+    pub fn count(&self) -> Option<usize> {
+        match self {
+            ThreadsBody::Loaded {
+                review,
+                issue,
+                reviews,
+                ..
+            } => Some(
+                review.iter().map(|t| 1 + t.replies.len()).sum::<usize>()
+                    + issue.len()
+                    + reviews.len(),
+            ),
+            _ => None,
+        }
+    }
+}
+
 /// What a reply answers: a review thread by its root comment, or an issue comment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReplyTarget {
@@ -1917,5 +1938,46 @@ mod tests {
         assert!(toggle_group(&mut r, Reaction::ThumbsUp));
         assert!(toggle_group(&mut r, Reaction::Heart));
         assert_eq!(r.groups, vec![group(Reaction::Heart, 2, false)]);
+    }
+
+    #[test]
+    fn the_comment_count_takes_replies_comments_and_reviews() {
+        use super::ThreadsBody;
+        use crate::github::{IssueComment, PrReview, ReviewVerdict};
+        use periscope_core::thread::{ReviewComment, build_threads};
+        let review_comment = |id: u64, reply_to: Option<u64>| -> ReviewComment {
+            serde_json::from_value(serde_json::json!({
+                "id": id, "in_reply_to_id": reply_to, "path": "src/lib.rs",
+                "line": 1, "side": "RIGHT", "author": "octocat", "body": "Why?",
+                "created_at": "2026-12-01T00:00:00Z",
+            }))
+            .unwrap()
+        };
+        let body = ThreadsBody::Loaded {
+            // Two threads, one with two replies: four comments.
+            review: build_threads(&[
+                review_comment(1, None),
+                review_comment(2, Some(1)),
+                review_comment(3, Some(1)),
+                review_comment(4, None),
+            ]),
+            resolved: [4].into(),
+            issue: vec![IssueComment {
+                id: 5,
+                author: "hubot".into(),
+                body: "Thanks".into(),
+                created_at: "2026-12-02T00:00:00Z".into(),
+            }],
+            reviews: vec![PrReview {
+                id: 6,
+                author: "hubot".into(),
+                verdict: ReviewVerdict::Approved,
+                body: String::new(),
+                submitted_at: "2026-12-03T00:00:00Z".into(),
+            }],
+            reactions: Default::default(),
+        };
+        assert_eq!(body.count(), Some(6));
+        assert_eq!(ThreadsBody::Loading.count(), None);
     }
 }
