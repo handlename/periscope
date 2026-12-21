@@ -70,6 +70,26 @@ pub fn github_time(t: &str) -> String {
     periscope_core::pr::local_timestamp(t, system_zone)
 }
 
+/// A GitHub timestamp as the PR list writes ages ("3h ago"), or as a date
+/// past 30 days, with the full local time in its tooltip, as GitHub shows
+/// times on comments and commits.
+pub fn time_ago(id: impl Into<gpui::ElementId>, t: &str) -> gpui::Stateful<gpui::Div> {
+    let full = github_time(t);
+    let label = match age(t, now_secs()) {
+        Some(Age::Now) => t!("list.age.now").to_string(),
+        Some(Age::Minutes(n)) => t!("list.age.minutes", n = n).to_string(),
+        Some(Age::Hours(n)) => t!("list.age.hours", n = n).to_string(),
+        Some(Age::Days(n)) if n < 30 => t!("list.age.days", n = n).to_string(),
+        _ => full.chars().take(10).collect(),
+    };
+    div()
+        .id(id)
+        .tooltip(move |window, cx| {
+            gpui_component::tooltip::Tooltip::new(full.clone()).build(window, cx)
+        })
+        .child(label)
+}
+
 pub fn local_time(t: SystemTime) -> String {
     let secs = t
         .duration_since(SystemTime::UNIX_EPOCH)
@@ -271,43 +291,11 @@ impl Render for PrListView {
         let state = self.state.read(cx);
         let mut list = v_flex().id("pr-list-rows").flex_1().overflow_y_scrollbar();
         if !state.has_pat {
-            list = list.child(
-                div()
-                    .px_3()
-                    .py_2()
-                    .text_size(text::XS)
-                    .text_color(c(p.muted))
-                    .child(t!("list.no_pat").to_string()),
-            );
+            list = list.child(setup_hint(p, t!("list.no_pat").to_string()));
         } else if state.settings.query.trim().is_empty() {
-            list = list.child(
-                v_flex()
-                    .px_3()
-                    .py_2()
-                    .gap_1()
-                    .items_start()
-                    .text_size(text::XS)
-                    .text_color(c(p.muted))
-                    .child(t!("list.no_query").to_string())
-                    .child(
-                        Button::new("open-settings")
-                            .xsmall()
-                            .outline()
-                            .label(t!("root.settings").to_string())
-                            .on_click(|_, window, cx| {
-                                window.dispatch_action(Box::new(OpenSettings), cx)
-                            }),
-                    ),
-            );
+            list = list.child(setup_hint(p, t!("list.no_query").to_string()));
         } else if state.prs.is_empty() && !state.polling && state.last_polled.is_some() {
-            list = list.child(
-                div()
-                    .px_3()
-                    .py_2()
-                    .text_size(text::XS)
-                    .text_color(c(p.muted))
-                    .child(t!("list.no_hits").to_string()),
-            );
+            list = list.child(kit::hint(p, t!("list.no_hits").to_string()).px_3().py_2());
         }
         if let Some(total) = state.unlisted_total {
             list = list.child(
@@ -379,6 +367,24 @@ impl Render for PrListView {
             .child(grouping_menu(state.settings.pr_grouping, p))
             .child(list)
     }
+}
+
+/// What the list needs before it can show PRs (a token, a query), with a
+/// button that opens Settings: the empty state of a first start.
+fn setup_hint(p: &'static Palette, message: String) -> impl IntoElement {
+    v_flex()
+        .px_3()
+        .py_2()
+        .gap_2()
+        .items_start()
+        .child(kit::hint(p, message))
+        .child(
+            Button::new("open-settings")
+                .xsmall()
+                .outline()
+                .label(t!("list.open_settings").to_string())
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenSettings), cx)),
+        )
 }
 
 impl PrListView {
@@ -585,7 +591,9 @@ impl PrListView {
             })
             .group(ROW_GROUP)
             .when(selected, |d| d.bg(c(p.surface)))
-            .hover(|d| d.bg(c(p.surface)).border_color(c(p.line)))
+            .when(!selected, |d| {
+                d.hover(|d| d.bg(c(crate::theme::hover_fill(p))))
+            })
             .cursor_pointer()
             .on_click({
                 let key = key.clone();
@@ -744,7 +752,11 @@ fn reviewers(pr: &PrSummary, selected: bool, p: &'static Palette) -> impl IntoEl
                         .rounded_full()
                         .border(px(1.5))
                         .border_color(c(ring))
-                        .group_hover(ROW_GROUP, |s| s.border_color(c(p.surface)))
+                        .when(!selected, |el| {
+                            el.group_hover(ROW_GROUP, |s| {
+                                s.border_color(c(crate::theme::hover_fill(p)))
+                            })
+                        })
                         .bg(c(color))
                         .flex()
                         .items_center()

@@ -36,7 +36,7 @@ use crate::icons::IconName;
 use crate::theme::{Palette, c, palette};
 use crate::theme::{alpha, radius, text};
 use crate::ui::find::{self, FindBar, FindOp, Findable};
-use crate::ui::review_form::{ReviewForm, Submitted};
+use crate::ui::review_form::{Dismissed, ReviewForm, Submitted};
 use crate::ui::threads::{self, JumpToThread, ThreadsView};
 use crate::ui::{commits, details, diff_view, emoji, kit, markdown_preview};
 
@@ -1161,11 +1161,18 @@ impl PrPane {
     }
 
     /// Opens the selected PR's review form, or closes it when it is open.
+    /// Opening it puts the keyboard in its summary, as Zed's commit modal
+    /// does; closing it gives the keyboard back to the panes.
     pub fn toggle_review_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.open_form(cx).is_some() {
             self.close_review_form(cx);
+            crate::ui::root::focus_panes(window, cx);
         } else {
             self.open_review_form(window, cx);
+            if let Some(form) = self.open_form(cx) {
+                let body = form.read(cx).body.clone();
+                body.update(cx, |b, cx| b.focus(window, cx));
+            }
         }
     }
 
@@ -1219,6 +1226,13 @@ impl PrPane {
                 this.review_form = None;
                 crate::ui::root::focus_panes(window, cx);
                 cx.notify();
+            }
+        })
+        .detach();
+        cx.subscribe_in(&form, window, |this, form, _: &Dismissed, window, cx| {
+            if this.review_form.as_ref() == Some(form) {
+                this.close_review_form(cx);
+                crate::ui::root::focus_panes(window, cx);
             }
         })
         .detach();
@@ -1812,7 +1826,11 @@ fn draft_editor(
                     .primary()
                     .xsmall()
                     .label(t!("draft.save").to_string())
-                    .tooltip(t!("draft.save_tip").to_string())
+                    .tooltip_with_action(
+                        t!("draft.save_tip").to_string(),
+                        &crate::ui::root::AddReviewComment,
+                        Some("DraftEditor"),
+                    )
                     .on_click(move |_, _, cx: &mut App| {
                         save.update(cx, |this, cx| this.save_draft(cx));
                     }),
@@ -1822,7 +1840,11 @@ fn draft_editor(
                     .outline()
                     .xsmall()
                     .label(t!("draft.post").to_string())
-                    .tooltip(t!("draft.post_tip").to_string())
+                    .tooltip_with_action(
+                        t!("draft.post_tip").to_string(),
+                        &crate::ui::root::AddSingleComment,
+                        Some("DraftEditor"),
+                    )
                     .on_click(move |_, _, cx: &mut App| {
                         post.update(cx, |this, cx| this.post_comment(cx));
                     }),
@@ -2060,6 +2082,15 @@ impl Render for PrPane {
         let meta = meta_line(state, &pr, p);
         let facts = facts(state, &key, p);
         let form_open = self.open_form(cx).is_some();
+        // The form of another PR is not drawn: if the keyboard was in its
+        // summary, it goes back to the panes, where the actions still reach.
+        if !form_open
+            && let Some(form) = &self.review_form
+            && gpui::Focusable::focus_handle(form.read(cx).body.read(cx), cx)
+                .contains_focused(window, cx)
+        {
+            crate::ui::root::focus_panes(window, cx);
+        }
         let tabs = TabBar::new("pr-tabs")
             .underline()
             .selected_index(match self.tab {
@@ -2464,6 +2495,21 @@ fn meta_line(state: &AppState, pr: &PrSummary, p: &'static Palette) -> AnyElemen
     .into_any_element()
 }
 
+/// The note's review state in the UI's words when it is one of GitHub's
+/// review decisions (as the agent copies them from the PR's status), and as
+/// the agent wrote it otherwise.
+fn review_state_label(state: &str) -> String {
+    let normal = state.trim().to_lowercase().replace(['_', '-'], " ");
+    match normal.as_str() {
+        "review requested" | "review required" | "no review yet" => t!("reviewer.pending"),
+        "changes requested" => t!("reviewer.changes_requested"),
+        "approved" => t!("reviewer.approved"),
+        "commented" => t!("reviewer.commented"),
+        _ => return state.to_string(),
+    }
+    .to_string()
+}
+
 /// The PR's facts as quiet chips, left of the header's actions: the diff's
 /// size with its additions and deletions colored, CI in its state's color
 /// when no checks are listed under it, and from the note the review state
@@ -2479,7 +2525,7 @@ fn facts(state: &AppState, key: &PrKey, p: &'static Palette) -> Option<AnyElemen
         chips.push(
             kit::fact_chip(p)
                 .debug_selector(|| "fact-files".into())
-                .child(t!("facts.file_count", n = files.len()).to_string())
+                .child(crate::counted("facts.file_count", files.len()))
                 .child(div().text_color(c(p.ok)).child(format!("+{add}")))
                 .child(
                     div()
@@ -2510,7 +2556,7 @@ fn facts(state: &AppState, key: &PrKey, p: &'static Palette) -> Option<AnyElemen
     }
     if let Some(n) = note {
         if !n.review_state.is_empty() {
-            chips.push(kit::fact_chip(p).child(n.review_state.clone()));
+            chips.push(kit::fact_chip(p).child(review_state_label(&n.review_state)));
         }
         let effort = match n.effort {
             Effort::S => "S",

@@ -30,7 +30,9 @@ find:
   previous: 前の一致 (Shift-Enter)
   close: 閉じる (Escape)
 facts:
-  file_count: "%{n} ファイル"
+  file_count:
+    one: "%{n} ファイル"
+    other: "%{n} ファイル"
   effort: 工数
 job:
   waiting: 待ち
@@ -62,6 +64,7 @@ list:
   truncated: "%{total} 件中 %{shown} 件を表示しています。GitHub の検索結果は最大 1,000 件です。残りを見るにはクエリを絞り込んでください。"
   refreshing: 一覧を取得中…
   updated: "%{time} に更新"
+  open_settings: 設定を開く
   no_pat: 巡回を始めるには設定で Personal access token を入力してください。
   no_query: PR を一覧するには設定で検索クエリを入力してください。
   other_group: その他
@@ -186,7 +189,7 @@ pr:
   load_failed: PR の読み込みに失敗しました
   no_description: 説明はありません。
 root:
-  command_placeholder: "PR を検索、またはコマンドを実行…"
+  command_placeholder: "コマンドを実行、# で PR を検索…"
   hide_agents: 対話ペインを隠す
   show_agents: 対話ペインを表示
   hide_list: PR 一覧を隠す
@@ -272,7 +275,8 @@ settings:
   add_repo: リポジトリを追加…
   remove_repo: 削除
   language: 言語
-  tools: 解決したツール
+  tools: ツール
+  tools_found: periscope が実行するプログラム
   not_found: 見つかりません
   saved: 設定を保存しました。
 draft:
@@ -280,8 +284,8 @@ draft:
   file_placeholder: このファイルへのコメントを書く
   edit: 編集
   post: 単発コメントとして送信
-  save_tip: 送信するレビューに含めます (⌘Enter)
-  post_tip: すぐに単独で送信します (⇧⌘Enter)
+  save_tip: 送信するレビューに含めます
+  post_tip: すぐに単独で送信します
   post_failed: "コメントを送信できなかったため、下書きとして残しました: %{reason}"
   write: 編集
   preview: プレビュー
@@ -300,8 +304,8 @@ draft:
   remove: 削除
 question:
   title: 質問
-  placeholder: この PR について Claude Code に質問する (差分への下書きコメントも頼めます)
-  hint: ⌘Enter で質問
+  placeholder: この PR について質問
+  hint: 質問する
   ask: 質問する
   since: "head %{head} のレビュー以降"
 review:
@@ -314,6 +318,11 @@ review:
   comment: コメント
   approve: 承認
   request_changes: 変更を依頼
+  approve_anyway: それでも承認
+  cancel_approve: やめる
+  confirm_approve:
+    one: "MUST の指摘が %{n} 件残っています。それでも承認しますか?"
+    other: "MUST の指摘が %{n} 件残っています。それでも承認しますか?"
   sending: 送信中…
   failed: 送信に失敗しました。下書きは残っています
 threads:
@@ -322,20 +331,23 @@ threads:
   link_copied: リンクをコピーしました
   on_file: ファイル
   suggested_change: 変更の提案
-  send_tip: 返信をすぐに送信します (⌘Enter)
-  comments: "コメント %{n} 件"
+  send_tip: 返信をすぐに送信します
+  comments:
+    one: "コメント %{n} 件"
+    other: "コメント %{n} 件"
+  add_reaction: リアクションを追加
   reactors_more: "%{who} ほか %{n} 人"
   reactors_count: "%{n} 人"
   review: レビュースレッド
   conversation: 会話
-  none: コメントはまだありません。
+  no_review_threads: レビュースレッドはまだありません。
+  no_conversation: コメントはまだありません。
   resolved: 解決済み
   outdated: 古い差分
   reply_unsent: 返信の続きを書く
   reply: 返信
   reply_placeholder: 返信を書く
   send: 返信を送信
-  react: "リアクション: %{reaction}"
   load_failed: コメントの読み込みに失敗しました
   action_failed: GitHub への投稿に失敗しました
 reviewer:
@@ -454,8 +466,12 @@ diagram_viewer:
   actual_size: 実寸
   close: 閉じる
 agent_comments:
-  added: "差分に下書きコメントを %{n} 件追加しました:"
-  unplaced: "%{n} 件のコメントは追加できませんでした:"
+  added:
+    one: "差分に下書きコメントを %{n} 件追加しました:"
+    other: "差分に下書きコメントを %{n} 件追加しました:"
+  unplaced:
+    one: "%{n} 件のコメントは追加できませんでした:"
+    other: "%{n} 件のコメントは追加できませんでした:"
   line: "%{line} 行目"
   lines: "%{start}〜%{end} 行目"
   old: (変更前のファイル)
@@ -465,8 +481,12 @@ agent_comments:
   range_not_in_one_hunk: 行が差分の同じハンクにありません
   error: "回答中の下書きコメントを読み取れなかったため、追加しませんでした: %{reason}"
 point_edits:
-  changed: "%{n} 件の指摘を変更しました:"
-  skipped: "%{n} 件の指摘の変更を適用しませんでした:"
+  changed:
+    one: "%{n} 件の指摘を変更しました:"
+    other: "%{n} 件の指摘を変更しました:"
+  skipped:
+    one: "%{n} 件の指摘の変更を適用しませんでした:"
+    other: "%{n} 件の指摘の変更を適用しませんでした:"
   withdrawn: 取り下げ
   reinstated: 取り下げを撤回
   title_changed: タイトルを修正

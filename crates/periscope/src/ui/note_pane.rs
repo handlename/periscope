@@ -426,7 +426,9 @@ impl NotePane {
             }
             Some(note) => {
                 panel = panel
-                    .child(section(t!("note.summary").into(), p))
+                    // The first heading starts at the top of the pane, as
+                    // the PR pane's title does, without a section's top margin.
+                    .child(kit::section_heading(p, t!("note.summary")).mb_2())
                     .child(
                         div()
                             .debug_selector(|| "note-summary".into())

@@ -806,6 +806,11 @@ fn the_review_button_toggles_the_form_and_commands_submit(cx: &mut TestAppContex
     cx.update(|window, cx| body.update(cx, |b, cx| b.set_value("LGTM", window, cx)));
     cx.dispatch_action(ApproveReview);
     cx.run_until_parked();
+    // The note still has a must point, so approving asks once more.
+    assert!(bounds(cx, "review-confirm-approve".into()).is_some());
+    assert!(bounds(cx, "review-actions".into()).is_none());
+    cx.dispatch_action(ApproveReview);
+    cx.run_until_parked();
     approve.assert();
     assert_eq!(
         cx.update(|_, cx| state.read(cx).submits.get(&key(1)).cloned()),

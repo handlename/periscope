@@ -949,11 +949,14 @@ impl Render for SettingsView {
                         })),
                 )
         }));
+        // The chosen segment also gets an `accent` outline: the selected
+        // fill alone is faint next to its neighbors.
         let segment = |id: &'static str, label: String, selected: bool| {
             Button::new(id)
                 .small()
                 .outline()
                 .selected(selected)
+                .when(selected, |b| b.border_color(c(p.accent)))
                 .label(label)
         };
         let themes = (
@@ -1223,7 +1226,7 @@ impl Render for SettingsView {
             ),
             stacked(
                 Tools,
-                t!("settings.tools"),
+                t!("settings.tools_found"),
                 None,
                 v_flex()
                     .gap_1()
@@ -1285,7 +1288,15 @@ impl Render for SettingsView {
             .gap_0p5()
             .border_r_1()
             .border_color(c(p.line))
-            .child(div().pb_2().child(Input::new(&self.search).small()))
+            .child(
+                div().pb_2().child(
+                    Input::new(&self.search).small().prefix(
+                        gpui_component::Icon::new(IconName::Search)
+                            .small()
+                            .text_color(c(p.muted)),
+                    ),
+                ),
+            )
             .children(Category::ALL.map(|cat| {
                 let selected = !searching && self.category == cat;
                 let id = format!("settings-cat-{}", cat.id());
@@ -1321,10 +1332,27 @@ impl Render for SettingsView {
                 .debug_selector(|| "settings-status".into())
                 .child(t!("settings.applies_now").to_string()),
         };
+        // Escape and a click outside close the panel too; the button shows
+        // how, as the close button of Zed's modals does.
+        let close = div().absolute().top_2().right_2().child(
+            Button::new("settings-close")
+                .ghost()
+                .xsmall()
+                .icon(IconName::Close)
+                .tooltip_with_action(
+                    t!("root.close_settings").to_string(),
+                    &crate::ui::root::CloseSettings,
+                    Some("Settings"),
+                )
+                .on_click(|_, window, cx| {
+                    window.dispatch_action(Box::new(crate::ui::root::CloseSettings), cx)
+                }),
+        );
         v_flex()
             .id("settings-view")
             .debug_selector(|| "settings-view".into())
             .track_focus(&self.focus)
+            .relative()
             .size_full()
             .bg(c(p.bg))
             .text_size(text::MD)
@@ -1349,6 +1377,7 @@ impl Render for SettingsView {
                     .text_color(c(p.muted))
                     .child(status),
             )
+            .child(close)
     }
 }
 

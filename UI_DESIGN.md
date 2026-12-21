@@ -108,8 +108,8 @@ The scale is in rems. gpui-component makes the window's rem the theme's font siz
 
 Wide displays keep the panes as columns. Laptops get the same panes without squeezing the note and the diff, after Zed's docks and zoom:
 
-- Narrow window: when the window is narrower than the open panes at their default widths (PR list 340px, PR pane 560px when open, note 480px, agent conversations 280px when on; `root::is_compact`), the PR list and the agent conversations leave the columns and the PR pane and the note share the width. Widening the window puts the columns back
-- Drawers: there the PR list opens as a drawer over the left edge of the body and the agent conversations over the right edge, each on its column's side, at its default width: `bg`, `shadow_lg`, no scrim, the columns under it staying put. ⌘1 / ⌘4, ⌘B / ⌥⌘B and the status bar toggles open one (one at a time); a click outside it (except in the status bar, whose toggles handle it), ⌘2 / ⌘3 or Enter in the PR list closes it. The agent conversations setting is not changed by its drawer
+- Narrow window: when the window is narrower than the open panes at their default widths (PR list 340px, PR pane 560px when open, note 480px, agent conversations 280px when on; `root::is_compact`), the PR list and the agent conversations leave the columns and the PR pane and the note share the width. If the keyboard was in a pane that left, it moves to the PR pane (the note when the PR pane is hidden), so one pane label stays marked. Widening the window puts the columns back
+- Drawers: there the PR list opens as a drawer over the left edge of the body and the agent conversations over the right edge, each on its column's side, at its default width: `bg`, `shadow_lg`, a `line` hairline on its open edge (a shadow alone does not show in dark themes), no scrim, the columns under it staying put. ⌘1 / ⌘4, ⌘B / ⌥⌘B and the status bar toggles open one (one at a time); a click outside it (except in the status bar, whose toggles handle it), ⌘2 / ⌘3 or Enter in the PR list closes it. The agent conversations setting is not changed by its drawer
 - Zoom: ⇧Esc (Zed's key) draws the pane the keyboard is in over the whole body, in `bg`, as Zed's zoomed pane; ⇧Esc again or moving to another pane puts it back. A `Maximize` / `Minimize` toggle at the right of the status bar, before the agent conversations toggle, is selected while a pane is zoomed
 - The minimum window width is 900px
 
@@ -121,7 +121,7 @@ Wide displays keep the panes as columns. Laptops get the same panes without sque
 
 ### Title bar and status bar
 
-- Title bar: "periscope" and the selected PR's key and title on the left; a command field centered in the bar (an outline button 360px wide with a search icon, "Search PRs or run a command…" and the ⌘K key) that opens the command palette; the settings button on the right
+- Title bar: "periscope" and the selected PR's key and title on the left; a command field centered in the bar (an outline button a quarter of the window wide, from 200px up to 360px, so a narrow window keeps room for the title; a search icon, "Run a command, or # to find a PR…" and the ⌘K key) that opens the command palette; the settings button on the right
 - Status bar (28px, `bg`, mono `text::XS`, `muted`): the PR list and PR pane toggles, refresh and poll time, and usage on the left; key hints (`kit::key_hint`: next PR, review, diff, editor, taken from the active keymap so user rebinding shows) and the zoom and agent conversations toggles on the right, so each pane's toggle is on its side. Key hints are hidden in Settings
 
 ### Toasts
@@ -136,11 +136,12 @@ Wide displays keep the panes as columns. Laptops get the same panes without sque
 
 ### PR list pane
 
-- A search field at the top (sticky). It filters by title, `owner/repo#n`, and author
+- No search field: the command palette finds a PR (`#` followed by a number, title, `owner/repo#n` or author). At the top, the Group by menu
+- Before PRs can show, the list says what is missing (a token, a search query) with `kit::hint` and an **Open Settings** button; a query that finds nothing is a `kit::hint` too
 - Group headings come from the note's `group` ("Other" when absent): 11px, uppercase, `muted`
 - Each row is exactly two lines. First line: the unread dot, stack icon and draft badge when they apply (on the row that heads a stack, the stack icon is the toggle that shows or folds the rest: `muted`, `accent` while open, `bg` on hover), the title (`text::MD`, one line, truncated), and the age (mono, `muted`) on the right. Second line (`text::XS`, `muted`, no wrapping): on the left `repo#n` (mono; the full `owner/repo#n` is in its tooltip), CI mark, the number of PRs folded in its stack (`+n`, `accent`), the job state as an icon, and severity counts (`kit::count_tag`, must / should); on the right the actions and the reviewers' avatars with their state badges
 - Row actions: the Review button (primary) on PRs never reviewed; Re-review (a ghost icon button, its name in the tooltip) only on the selected row; a folder icon button when the clone path is not set (its tooltip says so)
-- Selected row: `surface` background, a `line` outline, and the `MD` radius, inset 6px from the pane's edges. Hovered rows get the same fill and outline. There is no colored bar on the edge
+- Selected row: `surface` background, a `line` outline, and the `MD` radius, inset 6px from the pane's edges. Hovered rows (not the selected one) get `theme::hover_fill` (`line` mixed half onto `bg`) and no outline, so hover and selection read apart, as Zed's `ghost_element_hover` and `ghost_element_selected` do. There is no colored bar on the edge
 - Job state: waiting `○`, running `…` (`accent`), failed `✗` (must), done `✓` (`ok`), not reviewed `−`. The words are in the icon's tooltip, with the reason for a failure
 - A poll error is shown as one line in the must color at the top of the list
 
@@ -166,20 +167,23 @@ Wide displays keep the panes as columns. Laptops get the same panes without sque
 - Review points in the diff: each point the diff shows has a marker in the gutter lane at its first shown line, always visible: its severity's icon (must `CircleAlert`, should `TriangleAlert`, question `CircleQuestionMark`, nit `Info`) in the severity color. Clicking it focuses the point in the note and marks its lines. The lines of the point last opened are marked with `accent` at `alpha::SELECTED`, and opening a point scrolls its lines to the middle of the view
 - Hovering a line shows a "+" button to add a draft comment. Draft comments have a dashed border in the should color. While a comment on several lines is being written, its lines keep the selection fill (`accent` at `alpha::SELECTED`) until it is saved or cancelled, as on GitHub; saved drafts of several lines mark their lines with the should soft color
 - A comment input closed unsent (Close, not Discard) keeps its text. A line or file comment shows as a one-line row under its line or file header in the annotation box with a hairline `line` dashed border instead of the should color: "Unsent comment" (`XS`, `muted`), its first line (`muted`, truncated), and ghost **Continue** / **Discard** buttons
-- Threads appear below their line. The review submission form opens from a button to the right of the tabs
+- Threads appear below their line. The review submission form opens from a button to the right of the tabs, with the keyboard in its summary (as Zed's commit modal); Escape closes it (keeping the summary) and gives the keyboard back to the panes
+- The form's actions are Comment (outline), Approve (`ok` outline, gpui-component `success`) and Request changes (must outline, `danger`). None is primary, so nothing pushes toward approving. Approving while the note still has standing must points first shows, in place of the actions, the count in the must color with **Approve anyway** and **Cancel**; the approve command pressed again confirms
+- Comments and commits show their time as the PR list writes ages ("3h ago", a date past 30 days), with the full local time in a tooltip (`pr_list::time_ago`)
+- Under a comment: its reactions as outline chips with counts (the viewer's own outlined in `accent`), then one ghost `FaceGrinning` button whose menu lists the reaction kinds, as GitHub's smiley
 
 ### Settings
 
-- A floating panel (`kit::modal`, 960px wide at most, 85% of the window's height) over the panes. Escape or a click outside closes it
-- Left: a search field and the categories (General, GitHub, Automatic reviews, Claude, Repositories, Tools). The selected category uses the list selection style (section 5). Typing in the search field lists every setting whose label or hint matches, grouped by category
+- A floating panel (`kit::modal`, 960px wide at most, 85% of the window's height) over the panes. Escape, a click outside, or the ghost `Close` button at its top right closes it
+- Left: a search field (with a `Search` icon) and the categories (General, GitHub, Automatic reviews, Claude, Repositories, Tools). The selected category uses the list selection style (section 5). Typing in the search field lists every setting whose label or hint matches, grouped by category
 - Right: the category's title (`text::TITLE`), then one row per setting separated by `line` hairlines: the label (medium) and its hint (`kit::hint`) on the left, the control (300px) on the right. Wide controls (textareas, the repository list, models) sit under the label
 - Settings apply as they change: buttons, switches and menus save at once; a text field saves when it loses focus or on Return; a textarea when it loses focus. There is no Save button. A footer line (mono `text::XS`) shows the last result or a failure in the must color
 - UI font and Code font are each a searchable menu of the installed families (Default first) beside a size field with − and + steppers
-- Appearance is three cards, each a small picture of the window in the chosen light or dark theme (System is half light, half dark) above its name; the chosen card has a 2px `accent` outline. Light theme and Dark theme are each a menu of the bundled themes for that mode. Language is segmented outline buttons; on/off settings are gpui-component `Switch`es
+- Appearance is three cards, each a small picture of the window in the chosen light or dark theme (System is half light, half dark) above its name; the chosen card has a 2px `accent` outline. Light theme and Dark theme are each a menu of the bundled themes for that mode. Language is segmented outline buttons, the chosen one selected with an `accent` outline; on/off settings are gpui-component `Switch`es
 
 ## 4. Diagram
 
-Nodes are absolutely positioned elements; edges are drawn with canvas `PathBuilder` (plan D5-B). Coordinates use the scene's `w` / `h` as the base and scale to the pane width (minimum 640px wide; narrower panes scroll horizontally).
+Nodes are absolutely positioned elements; edges are drawn with canvas `PathBuilder` (plan D5-B). Coordinates use the scene's `w` / `h` as the base and scale to the pane width (minimum 640px wide; narrower panes scroll horizontally). The frame keeps only the rows that hold nodes and edges, with 32px above and below, instead of the scene's whole height.
 
 | Node `kind` | Look |
 |---|---|
@@ -194,8 +198,8 @@ Node labels are `text::MD` bold; `sub` is `text::XS` `muted`. Edges are 1.6px `l
 
 Interaction:
 
-- Scene switch: a row of scene-name buttons above the diagram. The selected one has an `accent` background
-- Step navigation: "previous" / "next" buttons below, plus one dot per step (current in `accent`; steps containing `bad` get a must outline). The ←/→ keys also step
+- Scene switch: a row of ghost scene-name buttons above the diagram. The selected one has the selected fill
+- Step navigation: "previous" / "next" buttons under the scene switch and above the diagram and its caption (so they stay put while the caption's height changes), plus one dot per step (current in `accent`; steps containing `bad` get a must outline). The ←/→ keys also step
 - Step emphasis: the diagram enters a "focus" state where other nodes drop to 0.38 opacity and other edges to 0.35
   - `on` nodes: 2.5px `accent` border
   - `bad` nodes: 2.5px must border, must soft background
@@ -215,7 +219,7 @@ The enlarged diagram follows Zed's image viewer: a `kit::modal` 92% wide and 90%
 
 | State | Look |
 |---|---|
-| Hover | Row/button background becomes `surface` (list) or `bg` (inside a pane) |
+| Hover | List rows: `theme::hover_fill`, no outline. Other rows and buttons: background becomes `surface` or `bg` (inside a pane) |
 | Focus | 2px `accent` ring |
 | Selected | List: `surface` fill with a `line` outline and rounded corners (never a colored edge bar). Tabs: underline. Toggles: `accent_soft` background |
 | Disabled | 0.55 opacity |
@@ -270,7 +274,7 @@ The rules in this section apply to every change under `crates/periscope/src/ui/`
 
 | Kind | Where | Values |
 |---|---|---|
-| Color | `theme::palette(cx)` → `Palette` fields, `theme::c`, `theme::severity_colors` | Section 1 |
+| Color | `theme::palette(cx)` → `Palette` fields, `theme::c`, `theme::severity_colors`, `theme::hover_fill` (a hovered list row) | Section 1 |
 | Type | `theme::text` (rems of the UI font size); `theme::code_font(cx)` for code | `XS` 11, `SM` 12, `MD` 13, `BASE` 14, `LG` 15, `TITLE` 19 at the default size; code 12 (section 2) |
 | Spacing | gpui's spacing methods (`gap_*`, `p*_*`, `m*_*`), steps of 4px | `0p5` 2px, `1` 4px, `1p5` 6px, `2` 8px, `3` 12px, `4` 16px, `6` 24px |
 | Radius | `theme::radius` | `SM` 4px (badges, chips, inline buttons), `MD` 6px (code excerpts, cards, diagram nodes), `LG` 8px (panels, overlays); `rounded_full()` for avatars and dots |

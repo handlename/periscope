@@ -739,6 +739,13 @@ fn highlight_theme(dark: bool, p: &Palette) -> Arc<HighlightTheme> {
     Arc::new(theme)
 }
 
+/// The fill of a hovered list row: `line` mixed half onto `bg`, so it reads
+/// apart from a selected row (`surface` with a `line` outline), as Zed's
+/// `ghost_element_hover` does from `ghost_element_selected`.
+pub fn hover_fill(p: &Palette) -> u32 {
+    mix(p.line, p.bg, 50)
+}
+
 /// `Rgba` mixed onto a background, for diff line tints.
 pub fn tint(hex: u32, amount: f32) -> Hsla {
     let mut color: Rgba = rgb(hex);

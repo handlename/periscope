@@ -30,7 +30,9 @@ find:
   previous: Previous match (Shift-Enter)
   close: Close (Escape)
 facts:
-  file_count: "%{n} files"
+  file_count:
+    one: "%{n} file"
+    other: "%{n} files"
   effort: Effort
 job:
   waiting: Waiting
@@ -62,6 +64,7 @@ list:
   truncated: "Showing %{shown} of %{total} PRs: GitHub search returns at most 1,000. Narrow the query to see the rest."
   refreshing: Refreshing the list…
   updated: "Updated at %{time}"
+  open_settings: Open Settings
   no_pat: Set a Personal access token in Settings to start polling.
   no_query: Set a search query in Settings to list PRs.
   other_group: Other
@@ -186,7 +189,7 @@ pr:
   load_failed: Loading the PR failed
   no_description: No description provided.
 root:
-  command_placeholder: "Search PRs or run a command…"
+  command_placeholder: "Run a command, or # to find a PR…"
   hide_agents: Hide agent pane
   show_agents: Show agent pane
   hide_list: Hide PR list
@@ -272,7 +275,8 @@ settings:
   add_repo: Add repository…
   remove_repo: Remove
   language: Language
-  tools: Resolved tools
+  tools: Tools
+  tools_found: Programs periscope runs
   not_found: not found
   saved: Settings saved.
 draft:
@@ -280,8 +284,8 @@ draft:
   file_placeholder: Write a comment on this file
   edit: Edit
   post: Add single comment
-  save_tip: Keep it for the review you submit (⌘Enter)
-  post_tip: Post it now, on its own (⇧⌘Enter)
+  save_tip: Keep it for the review you submit
+  post_tip: Post it now, on its own
   post_failed: "The comment could not be posted and is kept as a draft: %{reason}"
   write: Write
   preview: Preview
@@ -300,8 +304,8 @@ draft:
   remove: Remove
 question:
   title: Questions
-  placeholder: Ask Claude Code about this PR, or ask it to draft comments on the diff
-  hint: ⌘Enter to ask
+  placeholder: Ask about this PR
+  hint: ask
   ask: Ask
   since: "Since the review of head %{head}"
 review:
@@ -314,6 +318,11 @@ review:
   comment: Comment
   approve: Approve
   request_changes: Request changes
+  approve_anyway: Approve anyway
+  cancel_approve: Cancel
+  confirm_approve:
+    one: "%{n} must point still stands. Approve anyway?"
+    other: "%{n} must points still stand. Approve anyway?"
   sending: Sending…
   failed: Submitting failed. The drafts are kept
 threads:
@@ -322,20 +331,23 @@ threads:
   link_copied: Link copied
   on_file: file
   suggested_change: Suggested change
-  send_tip: Send the reply now (⌘Enter)
-  comments: "%{n} comments"
+  send_tip: Send the reply now
+  comments:
+    one: "%{n} comment"
+    other: "%{n} comments"
+  add_reaction: Add reaction
   reactors_more: "%{who} and %{n} more"
   reactors_count: "%{n} people"
   review: Review threads
   conversation: Conversation
-  none: No comments yet.
+  no_review_threads: No review threads yet.
+  no_conversation: No comments yet.
   resolved: Resolved
   outdated: outdated
   reply_unsent: Continue reply
   reply: Reply
   reply_placeholder: Write a reply
   send: Send reply
-  react: "React: %{reaction}"
   load_failed: Loading the comments failed
   action_failed: Posting to GitHub failed
 reviewer:
@@ -454,8 +466,12 @@ diagram_viewer:
   actual_size: Actual size
   close: Close
 agent_comments:
-  added: "Added %{n} draft comment(s) to the diff:"
-  unplaced: "Could not add %{n} comment(s):"
+  added:
+    one: "Added %{n} draft comment to the diff:"
+    other: "Added %{n} draft comments to the diff:"
+  unplaced:
+    one: "Could not add %{n} comment:"
+    other: "Could not add %{n} comments:"
   line: "line %{line}"
   lines: "lines %{start}–%{end}"
   old: (old file)
@@ -465,8 +481,12 @@ agent_comments:
   range_not_in_one_hunk: the lines are not in one hunk of the diff
   error: "The draft comments in the answer could not be read, so none were added: %{reason}"
 point_edits:
-  changed: "Changed %{n} review point(s):"
-  skipped: "Left %{n} review point change(s) out:"
+  changed:
+    one: "Changed %{n} review point:"
+    other: "Changed %{n} review points:"
+  skipped:
+    one: "Left %{n} review point change out:"
+    other: "Left %{n} review point changes out:"
   withdrawn: withdrawn
   reinstated: brought back
   title_changed: title rewritten
