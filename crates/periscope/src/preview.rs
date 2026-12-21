@@ -13,7 +13,7 @@ use periscope_core::settings::{Appearance, Locale, RepoSetting, Settings};
 
 use crate::app_state::{AppState, CommitBody, FileAt, FileBody, PrBody, ThreadsBody};
 use crate::env::Tools;
-use crate::github::{CommitDetail, IssueComment, PrReview, ReviewVerdict};
+use crate::github::{Artifact, ArtifactKind, CommitDetail, IssueComment, PrReview, ReviewVerdict};
 use crate::store::Store;
 
 const NOTE: &str = include_str!(concat!(
@@ -245,6 +245,7 @@ pub fn state(dark: bool, locale: Option<&str>) -> AppState {
                 }],
                 generated: HashSet::new(),
                 commits: Ok(commits()),
+                artifacts: Ok(artifacts(&pr.head_sha)),
             },
         );
     }
@@ -296,6 +297,30 @@ the file once and again only when its modification time changes.
 
 /// The Commits tab's fixture, oldest first. The description links the
 /// first by its hash.
+/// Made-up reports on the PR: one on its head, one on an older commit.
+fn artifacts(head_sha: &str) -> Vec<Artifact> {
+    vec![
+        Artifact {
+            number: 2,
+            name: "Benchmark report".into(),
+            kind: ArtifactKind::Markdown,
+            body: "## Config load time\n\nMeasured over 10,000 requests against the sample config.\n\n| | p50 | p99 |\n|---|---|---|\n| main | 1.84 ms | 4.10 ms |\n| This PR | 0.02 ms | 0.31 ms |\n\nThe cache hit rate was 99.9%. The first request after a config change still parses the file.\n\n<details>\n<summary>How it was measured</summary>\n\n`cargo bench --bench config_load` on a 4-core runner, 5 runs, median shown.\n\n</details>".into(),
+            commit: Some(head_sha.to_string()),
+            author: "bench-bot".into(),
+            updated_at: "2026-12-08T10:20:00Z".into(),
+        },
+        Artifact {
+            number: 1,
+            name: "Coverage".into(),
+            kind: ArtifactKind::Html,
+            body: "<h1>Coverage</h1><p>src/config.rs: 92%</p>".into(),
+            commit: Some("3f9c2a7d41e85b06c3a9f1d27e4b8c5a0d6e1f92".into()),
+            author: "carol".into(),
+            updated_at: "2026-12-07T09:30:00Z".into(),
+        },
+    ]
+}
+
 fn commits() -> Vec<CommitInfo> {
     let commit = |sha: &str, message: &str, author: &str, date: &str| CommitInfo {
         sha: sha.into(),
