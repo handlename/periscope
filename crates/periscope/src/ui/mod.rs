@@ -10,6 +10,7 @@ pub mod emoji;
 pub mod find;
 pub mod keybindings;
 pub mod kit;
+pub mod markdown_preview;
 pub mod mermaid;
 pub mod note_pane;
 pub mod palette;

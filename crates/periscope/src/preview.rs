@@ -11,7 +11,7 @@ use periscope_core::prompt::{CommitInfo, FileChange, PrMeta};
 use periscope_core::record::{PrRecord, Question};
 use periscope_core::settings::{Appearance, Locale, RepoSetting, Settings};
 
-use crate::app_state::{AppState, CommitBody, PrBody, ThreadsBody};
+use crate::app_state::{AppState, CommitBody, FileAt, FileBody, PrBody, ThreadsBody};
 use crate::env::Tools;
 use crate::github::{CommitDetail, IssueComment, PrReview, ReviewVerdict};
 use crate::store::Store;
@@ -236,6 +236,12 @@ pub fn state(dark: bool, locale: Option<&str>) -> AppState {
                     additions: 11,
                     deletions: 4,
                     patch: Some("@@ -1,5 +1,9 @@\n use std::fs;\n use std::io;\n+use std::sync::Mutex;\n+use std::time::SystemTime;\n-pub fn load(path: &Path) -> io::Result<Config> {\n-    let text = fs::read_to_string(path)?;\n+pub struct ConfigCache {\n+    path: PathBuf,\n+    cached: Mutex<Option<(SystemTime, Config)>>,\n+}\n }\n@@ -26,13 +28,17 @@ impl ConfigCache {\n     pub fn get(&self) -> io::Result<Config> {\n         let mut cached = self.cached.lock().unwrap();\n-        let text = fs::read_to_string(&self.path)?;\n+        if let Some((mtime, config)) = cached.as_ref() {\n+            return Ok(config.clone());\n+        }\n         let config = parse(&text)?;\n         Ok(config)\n     }\n \n     fn refresh(&self) -> io::Result<()> {\n         let text = fs::read_to_string(&self.path)?;\n-        let mtime = fs::metadata(&self.path)?.modified()?;\n+        let config = parse(&text)?;\n+        let mtime = fs::metadata(&self.path)?.modified()?;\n+        *self.cached.lock().unwrap() = Some((mtime, config));\n         Ok(())\n     }\n }\n".into()),
+                }, FileChange {
+                    filename: "docs/caching.md".into(),
+                    status: "added".into(),
+                    additions: 9,
+                    deletions: 0,
+                    patch: Some(format!("@@ -0,0 +1,9 @@\n{}", CACHING_DOC.lines().map(|l| format!("+{l}\n")).collect::<String>())),
                 }],
                 generated: HashSet::new(),
                 commits: Ok(commits()),
@@ -260,11 +266,33 @@ pub fn state(dark: bool, locale: Option<&str>) -> AppState {
             }],
         })),
     );
+    for pr in &prs {
+        state.file_bodies.insert(
+            FileAt {
+                key: pr.key.clone(),
+                path: "docs/caching.md".into(),
+                rev: pr.head_sha.clone(),
+            },
+            FileBody::Loaded(CACHING_DOC.into()),
+        );
+    }
     state.has_pat = true;
     state.selected = prs.first().map(|p| p.key.clone());
     state.prs = prs;
     state
 }
+
+/// The Markdown file of the fixture diff, which its preview shows.
+const CACHING_DOC: &str = "# Config caching
+
+The handler reads the configuration through `ConfigCache`, which parses
+the file once and again only when its modification time changes.
+
+| Call | Reads the file |
+| --- | --- |
+| First `get` | Yes |
+| Later `get`, file unchanged | No |
+";
 
 /// The Commits tab's fixture, oldest first. The description links the
 /// first by its hash.

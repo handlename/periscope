@@ -68,7 +68,7 @@ periscope talks to GitHub with the token only. Fetching a PR into a worktree use
   | Issues | Read and write | Conversation comments: reading, posting quoted replies, reactions |
   | Checks | Read | CI state of the head commit |
   | Commit statuses | Read | CI state of the head commit |
-  | Contents | Read | Opening a commit in the Commits tab or from a commit link; the lines a permalink shows |
+  | Contents | Read | Opening a commit in the Commits tab or from a commit link; the lines a permalink shows; previewing a Markdown file of the diff |
   | Metadata | Read | Required by GitHub; selected automatically |
 
   If you only read in periscope and never submit reviews, replies or reactions, Read is enough for Pull requests and Issues.
@@ -150,6 +150,8 @@ Under the PR's title, the **Checks** line shows the head commit's CI as a bar of
 
 The Diff tab's file list is a tree of folders, a folder holding only one folder shown joined with it (`src/ui`); clicking a folder folds or unfolds it, clicking a file scrolls to it. The box above it narrows the list to the paths containing its text, case ignored, keeping their folders; Esc clears it.
 
+A Markdown file in the Diff tab (`.md`, `.markdown`) has an eye button in its header, as in Zed's Markdown preview: it shows the file rendered as it is at the PR's head, with Mermaid diagrams drawn, and a link to the file on GitHub. **Back to diff** (or the Diff tab again, or ⇧⌘V) goes back to the diff. A removed file has no preview.
+
 The Diff tab shows each review thread under the line it is on, on the old or new side, with its comments and reactions; a thread whose line is gone from the diff (outdated) shows at the top of its file. A resolved thread starts folded. Click a thread's header to fold or unfold it, and **Reply** under it to answer there as in the Comments tab. In the Comments tab, a thread's location (`src/lib.rs:12`) opens the Diff tab at its lines, marks them and unfolds the thread there; an outdated thread has no link. Hover a comment or review to show two buttons at the end of its header: one opens its permalink on GitHub in the browser, the other copies the permalink.
 
 A draft comment in the Diff tab is shown rendered, as GitHub will show it, and has **Edit**, which opens it again in the comment editor, and **Remove**.
@@ -217,6 +219,7 @@ A diagram wider than its pane is shrunk to fit, keeping its proportions. Click i
 | ⌘> | Quote the text or diff lines selected in the pane last clicked into the question to the agent. Code selected in the diff is quoted with the lines it was dragged across |
 | ⌃P / ⌃N | In a text field: move the cursor up / down a line (keymap.json can rebind them in the `Input` context) |
 | ⇧⌘P | Switch the draft comment between writing and preview |
+| ⇧⌘V | Preview the Markdown file of the diff line under the pointer (or last clicked, or else the diff's first Markdown file); again, back to the diff |
 | ⌘Enter / ⇧⌘Enter | In a draft comment: add it to the review / post it now as a single comment |
 | `:` | In a draft comment or the review summary: offer emoji by GitHub shortcode as you type (`:rocket` → 🚀); ↑ / ↓ choose, Enter or Tab inserts, Esc closes |
 | ⌘Enter | Ask the question you typed |

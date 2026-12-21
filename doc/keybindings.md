@@ -61,6 +61,7 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.pane.findNext` | Next match | `cmd-g` |  |
 | `periscope.pane.findPrevious` | Previous match | `shift-cmd-g` |  |
 | `periscope.diff.openLineInEditor` | Open the diff line under the pointer, or else the one last clicked, in the editor |  |  |
+| `periscope.diff.previewMarkdown` | Preview the Markdown file of the diff line under the pointer, or else of the one last clicked, or else the diff's first Markdown file; in a preview, go back to the diff | `shift-cmd-v` |  |
 | `periscope.pr.openOnGitHub` | Open the PR on GitHub |  |  |
 | `periscope.pr.showDescription` | Description tab | `ctrl-1` |  |
 | `periscope.pr.showDiff` | Diff tab | `ctrl-2` |  |

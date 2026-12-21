@@ -16,6 +16,13 @@ diff:
   no_patch: no diff
   generated: generated
   open_line: Open this line in the editor
+  preview_markdown: Preview Markdown
+  preview_title: "Preview %{path}"
+  back_to_diff: Back to diff
+  preview_loading: Loading the file…
+  preview_load_failed: "Loading the file failed: %{reason}"
+  preview_missing: The file is not in the PR's head.
+  preview_open_github: Open on GitHub
 find:
   placeholder: Find in this pane
   none: No results
@@ -391,6 +398,7 @@ cmd:
   refresh_pr: "PR: Refresh"
   open_editor: "PR: Open the worktree in the editor"
   open_line: "Diff: Open the line in the editor"
+  preview_markdown: "Diff: Preview the Markdown file, or go back to the diff"
   open_github: "PR: Open on GitHub"
   open_review: "Review: Show or hide the review form"
   review_comment: "Review: Submit as a comment"

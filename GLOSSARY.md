@@ -16,6 +16,7 @@ Code, documentation, ADRs, and UI copy in periscope use the terms in these table
 | Side | `Side` (`Left` / `Right`) | — | — | Whether a diff line is on the old (LEFT) or new (RIGHT) side; same as the GitHub API's `side` |
 | Commit | `CommitInfo` / `CommitRef` | Commit | コミット | A commit of the PR, or one a link points to. The Commits tab lists the PR's commits and opens one with its message and diff (`CommitDetail`) |
 | Commit link | `link_commits` | — | — | A commit hash or GitHub commit URL in Markdown made a link to the commit's GitHub URL; clicking it opens the commit in the Commits tab |
+| Markdown preview | `markdown_preview` / `FileAt` | Preview Markdown | Markdown をプレビュー | A Markdown file of the diff rendered as it is at the head SHA, shown in the Diff tab in place of the diff (as Zed's Markdown preview) |
 | Comment | `Comment` | Comment | コメント | A comment on GitHub. Either a review comment on a diff line or an issue comment on the conversation tab |
 | Comment thread | `CommentThread` | Thread | スレッド | Review comments grouped by `in_reply_to_id` into one conversation |
 | Reply | `reply` | Reply | 返信 | A reply in a comment thread. Issue comments have no reply API, so a new issue comment that quotes the original is posted instead |

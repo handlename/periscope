@@ -61,6 +61,7 @@ actions!(
         ToggleZoom,
         OpenInEditor,
         OpenLineInEditor,
+        PreviewMarkdown,
         FindInPane,
         ToggleDraftPreview,
         AddReviewComment,
@@ -1407,6 +1408,10 @@ impl Render for RootView {
             }))
             .on_action(cx.listener(|this, _: &OpenLineInEditor, _, cx| {
                 this.pr_pane.update(cx, |p, cx| p.open_line(cx));
+            }))
+            .on_action(cx.listener(|this, _: &PreviewMarkdown, _, cx| {
+                this.pr_pane
+                    .update(cx, |p, cx| p.toggle_markdown_preview(cx));
             }))
             .on_action(cx.listener(|this, _: &OpenInEditor, _, cx| {
                 if let Some(key) = this.state.read(cx).selected.clone() {
