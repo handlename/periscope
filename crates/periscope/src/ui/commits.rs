@@ -83,7 +83,9 @@ pub fn list(
                 gpui::transparent_black()
             })
             .when(selected, |d| d.bg(c(p.bg)))
-            .when(!selected, |d| d.hover(|d| d.bg(c(crate::theme::hover_fill(p)))))
+            .when(!selected, |d| {
+                d.hover(|d| d.bg(c(crate::theme::hover_fill(p))))
+            })
             .cursor_pointer()
             .on_click(move |_, window, cx| on_open(target.clone(), window, cx))
             .child(
@@ -101,7 +103,10 @@ pub fn list(
                     .child(avatar::avatar(&commit.author, false, LIST_AVATAR, p))
                     .child(commit.author.clone())
                     .child("·")
-                    .child(pr_list::time_ago(SharedString::from(format!("commit-time-{}", commit.sha)), &commit.date))
+                    .child(pr_list::time_ago(
+                        SharedString::from(format!("commit-time-{}", commit.sha)),
+                        &commit.date,
+                    ))
                     .child("·")
                     .child(
                         div()
@@ -204,7 +209,10 @@ pub fn view(
                         .text_color(c(p.fg))
                         .child(info.author.clone()),
                 )
-                .child(pr_list::time_ago(SharedString::from(format!("commit-view-time-{}", info.sha)), &info.date))
+                .child(pr_list::time_ago(
+                    SharedString::from(format!("commit-view-time-{}", info.sha)),
+                    &info.date,
+                ))
                 .child(
                     h_flex()
                         .gap_1()

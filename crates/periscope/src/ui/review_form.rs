@@ -389,9 +389,9 @@ impl Render for ReviewForm {
                             .outline()
                             .label(t!("review.approve_anyway").to_string())
                             .disabled(disabled)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.submit(ReviewEvent::Approve, cx)
-                            })),
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.submit(ReviewEvent::Approve, cx)),
+                            ),
                     )
                     .child(
                         Button::new("review-approve-cancel")
@@ -405,34 +405,36 @@ impl Render for ReviewForm {
                     ),
             )
         })
-        .when(!self.confirm_approve, |el| el.child(
-            h_flex()
-                .debug_selector(|| "review-actions".into())
-                .flex_none()
-                .gap_2()
-                .child(event_button(
-                    "review-comment",
-                    t!("review.comment").to_string(),
-                    ReviewEvent::Comment,
-                ))
-                .child(
-                    event_button(
-                        "review-approve",
-                        t!("review.approve").to_string(),
-                        ReviewEvent::Approve,
+        .when(!self.confirm_approve, |el| {
+            el.child(
+                h_flex()
+                    .debug_selector(|| "review-actions".into())
+                    .flex_none()
+                    .gap_2()
+                    .child(event_button(
+                        "review-comment",
+                        t!("review.comment").to_string(),
+                        ReviewEvent::Comment,
+                    ))
+                    .child(
+                        event_button(
+                            "review-approve",
+                            t!("review.approve").to_string(),
+                            ReviewEvent::Approve,
+                        )
+                        .success()
+                        .outline(),
                     )
-                    .success()
-                    .outline(),
-                )
-                .child(
-                    event_button(
-                        "review-request-changes",
-                        t!("review.request_changes").to_string(),
-                        ReviewEvent::RequestChanges,
-                    )
-                    .danger()
-                    .outline(),
-                ),
-        ))
+                    .child(
+                        event_button(
+                            "review-request-changes",
+                            t!("review.request_changes").to_string(),
+                            ReviewEvent::RequestChanges,
+                        )
+                        .danger()
+                        .outline(),
+                    ),
+            )
+        })
     }
 }

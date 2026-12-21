@@ -60,7 +60,12 @@ impl Render for AgentPane {
 }
 
 impl AgentPane {
-    fn body(&mut self, scroll: &ScrollHandle, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn body(
+        &mut self,
+        scroll: &ScrollHandle,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let p = palette(cx);
         let state = self.state.read(cx);
         let body = v_flex()
@@ -122,12 +127,11 @@ impl AgentPane {
             .child(
                 h_flex()
                     .justify_between()
-                    .child(
-                        div().children(
-                            super::send_key(window)
-                                .map(|kbd| super::kit::key_hint(p, kbd, t!("question.hint").to_string())),
-                        ),
-                    )
+                    .child(div().children(
+                        super::send_key(window).map(|kbd| {
+                            super::kit::key_hint(p, kbd, t!("question.hint").to_string())
+                        }),
+                    ))
                     .child(
                         Button::new("ask")
                             .primary()

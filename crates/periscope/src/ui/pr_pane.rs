@@ -1978,6 +1978,15 @@ impl Render for PrPane {
         let meta = meta_line(state, &pr, p);
         let facts = facts(state, &key, p);
         let form_open = self.open_form(cx).is_some();
+        // The form of another PR is not drawn: if the keyboard was in its
+        // summary, it goes back to the panes, where the actions still reach.
+        if !form_open
+            && let Some(form) = &self.review_form
+            && gpui::Focusable::focus_handle(form.read(cx).body.read(cx), cx)
+                .contains_focused(window, cx)
+        {
+            crate::ui::root::focus_panes(window, cx);
+        }
         let tabs = TabBar::new("pr-tabs")
             .underline()
             .selected_index(match self.tab {

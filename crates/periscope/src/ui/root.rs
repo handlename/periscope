@@ -987,7 +987,11 @@ impl Render for RootView {
             {
                 // The pane the keyboard was in left the columns: the keyboard
                 // moves to a pane still shown, so one label stays marked.
-                let pane = if self.pr_open { PaneFocus::Pr } else { PaneFocus::Note };
+                let pane = if self.pr_open {
+                    PaneFocus::Pr
+                } else {
+                    PaneFocus::Note
+                };
                 self.mark_pane(pane, cx);
             }
         }
@@ -1028,7 +1032,9 @@ impl Render for RootView {
                     .flex_none()
                     // A quarter of the window up to its full width, so a narrow
                     // window keeps room for the PR's title beside it.
-                    .w(px((self.width / 4.).clamp(COMMAND_FIELD_MIN_WIDTH, COMMAND_FIELD_WIDTH)))
+                    .w(px(
+                        (self.width / 4.).clamp(COMMAND_FIELD_MIN_WIDTH, COMMAND_FIELD_WIDTH)
+                    ))
                     .icon(IconName::Search)
                     .tooltip_with_action(
                         t!("menu.palette").to_string(),

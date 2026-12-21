@@ -84,7 +84,9 @@ pub fn time_ago(id: impl Into<gpui::ElementId>, t: &str) -> gpui::Stateful<gpui:
     };
     div()
         .id(id)
-        .tooltip(move |window, cx| gpui_component::tooltip::Tooltip::new(full.clone()).build(window, cx))
+        .tooltip(move |window, cx| {
+            gpui_component::tooltip::Tooltip::new(full.clone()).build(window, cx)
+        })
         .child(label)
 }
 
@@ -589,7 +591,9 @@ impl PrListView {
             })
             .group(ROW_GROUP)
             .when(selected, |d| d.bg(c(p.surface)))
-            .when(!selected, |d| d.hover(|d| d.bg(c(crate::theme::hover_fill(p)))))
+            .when(!selected, |d| {
+                d.hover(|d| d.bg(c(crate::theme::hover_fill(p))))
+            })
             .cursor_pointer()
             .on_click({
                 let key = key.clone();
@@ -749,7 +753,9 @@ fn reviewers(pr: &PrSummary, selected: bool, p: &'static Palette) -> impl IntoEl
                         .border(px(1.5))
                         .border_color(c(ring))
                         .when(!selected, |el| {
-                            el.group_hover(ROW_GROUP, |s| s.border_color(c(crate::theme::hover_fill(p))))
+                            el.group_hover(ROW_GROUP, |s| {
+                                s.border_color(c(crate::theme::hover_fill(p)))
+                            })
                         })
                         .bg(c(color))
                         .flex()
