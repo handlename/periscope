@@ -482,10 +482,20 @@ impl NotePane {
                                     },
                                 )),
                             ))
-                    })
-                    .child(self.points_heading(note, p, cx))
-                    .children(self.visible_indexed(note).into_iter().enumerate().map(
-                        |(i, (note_ix, r))| {
+                    });
+                if let Some(d) = &note.diagram {
+                    panel = panel
+                        .child(section(
+                            format!("{} · {}", t!("note.diagram"), d.title).into(),
+                            p,
+                        ))
+                        .child(self.diagram_view(d, p, &mono, cx));
+                }
+                panel = panel.child(self.points_heading(note, p, cx)).children(
+                    self.visible_indexed(note)
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, (note_ix, r))| {
                             let in_diff = r.target().and_then(|t| diff_presence(state, &key, &t));
                             let focus =
                                 (self.pane_focused && self.last_point == Some(i)).then(|| {
@@ -499,16 +509,8 @@ impl NotePane {
                                 .contains(&note_ix)
                                 .then(|| history_view(&key, r, note_ix, p, &mono, cx));
                             point_view(r, i, note_ix, in_diff, focus, history, p, &mono, cx)
-                        },
-                    ));
-                if let Some(d) = &note.diagram {
-                    panel = panel
-                        .child(section(
-                            format!("{} · {}", t!("note.diagram"), d.title).into(),
-                            p,
-                        ))
-                        .child(self.diagram_view(d, p, &mono, cx));
-                }
+                        }),
+                );
                 if !note.open_threads.is_empty() {
                     panel = panel
                         .child(section(t!("note.open_threads").into(), p))
