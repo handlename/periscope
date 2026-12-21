@@ -188,6 +188,16 @@ pr:
   loading: Loading the PR…
   load_failed: Loading the PR failed
   no_description: No description provided.
+artifacts:
+  tab: Artifacts
+  none: No artifacts have been published to this PR.
+  load_failed: "Loading the artifacts failed: %{reason}"
+  back: All artifacts
+  markdown: Markdown
+  html: HTML
+  older_commit: older commit
+  open_github: Open on GitHub
+  html_on_github: This artifact is an HTML document. GitHub renders it in the PR's Artifacts tab.
 root:
   command_placeholder: "Run a command, or # to find a PR…"
   hide_agents: Hide agent pane
@@ -421,6 +431,7 @@ cmd:
   diff: "PR pane: Show diff"
   comments: "PR pane: Show comments"
   commits: "PR pane: Show commits"
+  artifacts: "PR pane: Show artifacts"
   toggle_files: "PR pane: Show or hide the file list"
   toggle_checks: "PR pane: Show or hide the CI checks"
   toggle_whitespace: "PR pane: Show or hide whitespace changes in the diff"

@@ -114,6 +114,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("periscope.pr.showDiff", "periscope::ShowDiff"),
     ("periscope.pr.showComments", "periscope::ShowComments"),
     ("periscope.pr.showCommits", "periscope::ShowCommits"),
+    ("periscope.pr.showArtifacts", "periscope::ShowArtifacts"),
     ("periscope.pane.focusList", "periscope::FocusListPane"),
     ("periscope.pane.focusAgents", "periscope::FocusAgentPane"),
     ("periscope.pane.focusNote", "periscope::FocusNotePane"),
@@ -184,6 +185,7 @@ pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
     (None, "ctrl-2", "periscope.pr.showDiff"),
     (None, "ctrl-3", "periscope.pr.showComments"),
     (None, "ctrl-4", "periscope.pr.showCommits"),
+    (None, "ctrl-5", "periscope.pr.showArtifacts"),
     (None, "cmd-f", "periscope.pane.find"),
     (None, "shift-cmd-p", "periscope.draft.togglePreview"),
     // Zed's key for its Markdown preview.
