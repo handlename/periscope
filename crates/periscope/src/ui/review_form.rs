@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AppContext, Context, Entity, EventEmitter, FontWeight, InteractiveElement, IntoElement,
+    App, AppContext, Context, Entity, EventEmitter, FontWeight, InteractiveElement, IntoElement,
     ParentElement, Render, SharedString, Styled, Subscription, Window, div, relative,
 };
 use gpui_component::button::{Button, ButtonVariants};
@@ -11,6 +11,7 @@ use gpui_component::scroll::ScrollableElement;
 use gpui_component::{ActiveTheme, Disableable, Sizable, h_flex, v_flex};
 use periscope_core::diff::Side;
 use periscope_core::emoji::Completion;
+use periscope_core::note::Severity;
 use periscope_core::pr::PrKey;
 use rust_i18n::t;
 
@@ -32,6 +33,9 @@ pub struct ReviewForm {
     sending: bool,
     /// The `<details>` sections in the drafts whose folding was flipped.
     details: details::Toggled,
+    /// Approve was asked for while must points still stand: the form asks
+    /// once more before approving.
+    confirm_approve: bool,
     _subscription: Subscription,
 }
 
@@ -45,6 +49,11 @@ const MAX_HEIGHT: f32 = 0.6;
 pub struct Submitted;
 
 impl EventEmitter<Submitted> for ReviewForm {}
+
+/// Escape was pressed in the form: it closes, keeping its summary.
+pub struct Dismissed;
+
+impl EventEmitter<Dismissed> for ReviewForm {}
 
 impl ReviewForm {
     pub fn new(
@@ -95,6 +104,7 @@ impl ReviewForm {
             emoji: None,
             sending: false,
             details: details::Toggled::new(),
+            confirm_approve: false,
             _subscription: subscription,
         }
     }
@@ -135,7 +145,34 @@ impl ReviewForm {
         &self.key
     }
 
+    /// The must points of the PR's note that still stand.
+    fn open_musts(&self, cx: &App) -> usize {
+        self.state
+            .read(cx)
+            .records
+            .get(&self.key)
+            .and_then(|r| r.note.as_ref())
+            .map_or(0, |n| {
+                periscope_core::point_edits::standing(&n.review_points)
+                    .filter(|r| r.severity == Severity::Must)
+                    .count()
+            })
+    }
+
+    /// Whether the form is asking to confirm an approval.
+    pub fn confirming_approve(&self) -> bool {
+        self.confirm_approve
+    }
+
+    /// Sends the review as `event`. Approving a PR whose note still has must
+    /// points first asks to confirm; asking to approve again confirms.
     pub fn submit(&mut self, event: ReviewEvent, cx: &mut Context<Self>) {
+        if event == ReviewEvent::Approve && !self.confirm_approve && self.open_musts(cx) > 0 {
+            self.confirm_approve = true;
+            cx.notify();
+            return;
+        }
+        self.confirm_approve = false;
         let body = self.body.read(cx).value().to_string();
         let key = self.key.clone();
         self.sending = true;
@@ -147,6 +184,7 @@ impl ReviewForm {
 impl Render for ReviewForm {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
+        let musts = self.open_musts(cx);
         let state = self.state.read(cx);
         let drafts = state.drafts.get(&self.key).map_or(0, Vec::len);
         let outdated = state.outdated_drafts(&self.key);
@@ -249,8 +287,17 @@ impl Render for ReviewForm {
         let on_key: emoji::OnKey = {
             let form = cx.entity().downgrade();
             Rc::new(move |key, window, cx| {
-                form.update(cx, |this, cx| this.emoji_key(key, window, cx))
-                    .unwrap_or(false)
+                form.update(cx, |this, cx| {
+                    // Escape closes the emoji choices first, then the form.
+                    this.emoji_key(key, window, cx) || {
+                        let close = key == emoji::Key::Close;
+                        if close {
+                            cx.emit(Dismissed);
+                        }
+                        close
+                    }
+                })
+                .unwrap_or(false)
             })
         };
         let on_pick: emoji::OnPick = {
@@ -323,29 +370,71 @@ impl Render for ReviewForm {
             el.child(div().flex_none().child(choices))
         })
         .children(status.map(|(text, color)| div().flex_none().text_color(c(color)).child(text)))
-        .child(
-            h_flex()
-                .debug_selector(|| "review-actions".into())
-                .flex_none()
-                .gap_2()
-                .child(event_button(
-                    "review-comment",
-                    t!("review.comment").to_string(),
-                    ReviewEvent::Comment,
-                ))
-                .child(
-                    event_button(
-                        "review-approve",
-                        t!("review.approve").to_string(),
-                        ReviewEvent::Approve,
+        .when(self.confirm_approve, |el| {
+            el.child(
+                h_flex()
+                    .debug_selector(|| "review-confirm-approve".into())
+                    .flex_none()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_color(c(p.severity[0].0))
+                            .child(crate::counted("review.confirm_approve", musts)),
                     )
-                    .primary(),
-                )
-                .child(event_button(
-                    "review-request-changes",
-                    t!("review.request_changes").to_string(),
-                    ReviewEvent::RequestChanges,
-                )),
-        )
+                    .child(
+                        Button::new("review-approve-anyway")
+                            .small()
+                            .success()
+                            .outline()
+                            .label(t!("review.approve_anyway").to_string())
+                            .disabled(disabled)
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.submit(ReviewEvent::Approve, cx)),
+                            ),
+                    )
+                    .child(
+                        Button::new("review-approve-cancel")
+                            .small()
+                            .ghost()
+                            .label(t!("review.cancel_approve").to_string())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.confirm_approve = false;
+                                cx.notify();
+                            })),
+                    ),
+            )
+        })
+        .when(!self.confirm_approve, |el| {
+            el.child(
+                h_flex()
+                    .debug_selector(|| "review-actions".into())
+                    .flex_none()
+                    .gap_2()
+                    .child(event_button(
+                        "review-comment",
+                        t!("review.comment").to_string(),
+                        ReviewEvent::Comment,
+                    ))
+                    .child(
+                        event_button(
+                            "review-approve",
+                            t!("review.approve").to_string(),
+                            ReviewEvent::Approve,
+                        )
+                        .success()
+                        .outline(),
+                    )
+                    .child(
+                        event_button(
+                            "review-request-changes",
+                            t!("review.request_changes").to_string(),
+                            ReviewEvent::RequestChanges,
+                        )
+                        .danger()
+                        .outline(),
+                    ),
+            )
+        })
     }
 }

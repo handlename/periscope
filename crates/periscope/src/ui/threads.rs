@@ -8,6 +8,7 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
+use gpui_component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{Icon, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::diff::{DiffLine, LineKind};
@@ -186,7 +187,11 @@ impl ThreadsView {
                             .primary()
                             .xsmall()
                             .label(t!("threads.send").to_string())
-                            .tooltip(t!("threads.send_tip").to_string())
+                            .tooltip_with_action(
+                                t!("threads.send_tip").to_string(),
+                                &super::send_action(),
+                                Some("Input"),
+                            )
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.send_reply(window, cx)),
                             ),
@@ -289,7 +294,10 @@ fn said_view(
                 .child(
                     div()
                         .text_color(c(p.muted))
-                        .child(crate::ui::pr_list::github_time(created_at)),
+                        .child(crate::ui::pr_list::time_ago(
+                            SharedString::from(format!("time-{body_id}")),
+                            created_at,
+                        )),
                 )
                 .children(tag)
                 .child(div().flex_1())
@@ -496,20 +504,36 @@ fn reaction_row(
                 .on_click(toggle(g.reaction)),
         )
     });
+    // One button opens the kinds of reaction, as GitHub's smiley does,
+    // instead of a button per kind under every comment.
+    let (menu_key, menu_state) = (key.clone(), state.clone());
+    let picker = Button::new(SharedString::from(format!("react-{id}")))
+        .ghost()
+        .xsmall()
+        .icon(Icon::new(IconName::FaceGrinning))
+        .tooltip(t!("threads.add_reaction").to_string())
+        .dropdown_menu(move |menu, _, _| {
+            Reaction::ALL.into_iter().fold(menu, |menu, reaction| {
+                let (icon, name) = reaction_icon(reaction);
+                menu.item(
+                    PopupMenuItem::new(t!(format!("reaction.{name}")).to_string())
+                        .icon(Icon::new(icon))
+                        .on_click({
+                            let (key, state) = (menu_key.clone(), menu_state.clone());
+                            move |_, _, cx| {
+                                state.update(cx, |s, cx| {
+                                    s.toggle_reaction(key.clone(), target, reaction, cx)
+                                });
+                            }
+                        }),
+                )
+            })
+        });
     h_flex()
         .gap_1()
         .flex_wrap()
         .children(chips)
-        .child(div().w(px(6.)))
-        .children(Reaction::ALL.into_iter().map(|reaction| {
-            let (icon, name) = reaction_icon(reaction);
-            Button::new(SharedString::from(format!("react-{id}-{name}")))
-                .ghost()
-                .xsmall()
-                .icon(Icon::new(icon))
-                .tooltip(t!("threads.react", reaction = t!(format!("reaction.{name}"))).to_string())
-                .on_click(toggle(reaction))
-        }))
+        .child(picker)
         .into_any_element()
 }
 
@@ -569,7 +593,7 @@ pub fn inline_thread(
             p,
         ))
         .child(thread.root.author.clone())
-        .child(t!("threads.comments", n = count).to_string())
+        .child(crate::counted("threads.comments", count))
         .when(thread.root.line.is_none(), |el| {
             el.child(format!(
                 "({})",
@@ -703,7 +727,7 @@ impl Render for ThreadsView {
             items.push(
                 div()
                     .text_color(c(p.muted))
-                    .child(t!("threads.none").to_string())
+                    .child(t!("threads.no_review_threads").to_string())
                     .into_any_element(),
             );
         }
@@ -789,7 +813,7 @@ impl Render for ThreadsView {
             items.push(
                 div()
                     .text_color(c(p.muted))
-                    .child(t!("threads.none").to_string())
+                    .child(t!("threads.no_conversation").to_string())
                     .into_any_element(),
             );
         }

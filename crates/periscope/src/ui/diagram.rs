@@ -20,6 +20,10 @@ const NODE_H: f32 = 52.;
 const NODE_MAX_W: f32 = 260.;
 
 /// The size a node is given, which its text may make it outgrow.
+/// The room kept above the topmost and below the bottommost node when the
+/// frame is fitted to the drawing.
+const FIT_MARGIN: f32 = 32.;
+
 fn node_size(n: &Node) -> (f32, f32) {
     (n.w.unwrap_or(NODE_W), n.h.unwrap_or(NODE_H))
 }
@@ -237,8 +241,30 @@ pub fn render(
             .child(el)
     });
 
-    div()
+    // The scene's height often leaves empty bands above and below what is
+    // drawn: the frame keeps only the drawn rows, plus a margin for nodes
+    // whose text makes them taller than their set size.
+    let (mut top, mut bottom) = (f32::MAX, f32::MIN);
+    for n in &scene.nodes {
+        let (_, h) = node_size(n);
+        top = top.min(n.y - h / 2.);
+        bottom = bottom.max(n.y + h / 2.);
+    }
+    for e in &edges {
+        top = top.min(e.control.1);
+        bottom = bottom.max(e.control.1);
+    }
+    let (crop_top, crop_bottom) = if top <= bottom {
+        (
+            (top - FIT_MARGIN).max(0.),
+            (bottom + FIT_MARGIN).min(scene.h),
+        )
+    } else {
+        (0., scene.h)
+    };
+    let drawing = div()
         .relative()
+        .top(px(-crop_top))
         .w(px(scene.w))
         .h(px(scene.h))
         .child(
@@ -289,7 +315,12 @@ pub fn render(
             .size_full(),
         )
         .children(labels)
-        .children(nodes)
+        .children(nodes);
+    div()
+        .w(px(scene.w))
+        .h(px(crop_bottom - crop_top))
+        .overflow_hidden()
+        .child(drawing)
 }
 
 #[cfg(test)]

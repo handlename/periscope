@@ -37,6 +37,21 @@ use rust_i18n::t;
 
 use crate::app_state::{AppState, PrBody};
 
+/// The action a text field sends its text with: the input's secondary Enter
+/// (⌘Enter on macOS, Ctrl-Enter elsewhere), so hints can show the key the
+/// keymap binds to it instead of naming one.
+pub fn send_action() -> gpui_component::input::Enter {
+    gpui_component::input::Enter {
+        secondary: true,
+        shift: false,
+    }
+}
+
+/// The key bound to [`send_action`] in text fields.
+pub fn send_key(window: &gpui::Window) -> Option<gpui_component::kbd::Kbd> {
+    gpui_component::kbd::Kbd::binding_for_action(&send_action(), Some("Input"), window)
+}
+
 /// Opens a link clicked in Markdown: a code location in the diff, a commit
 /// in the Commits tab, anything else in the browser.
 pub fn open_link(url: &str, window: &mut gpui::Window, cx: &mut gpui::App) {

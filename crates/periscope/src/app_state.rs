@@ -1438,7 +1438,7 @@ fn answer_with_comments(o: &AskOutcome) -> String {
     if !o.comments.is_empty() {
         out.push_str(&format!(
             "\n\n---\n\n**{}**\n\n",
-            t!("agent_comments.added", n = o.comments.len())
+            crate::counted("agent_comments.added", o.comments.len())
         ));
         for c in &o.comments {
             out.push_str(&format!(
@@ -1450,7 +1450,7 @@ fn answer_with_comments(o: &AskOutcome) -> String {
     if !o.unplaced.is_empty() {
         out.push_str(&format!(
             "\n\n**{}**\n\n",
-            t!("agent_comments.unplaced", n = o.unplaced.len())
+            crate::counted("agent_comments.unplaced", o.unplaced.len())
         ));
         for (c, why) in &o.unplaced {
             let why = match why {
@@ -1505,7 +1505,7 @@ pub(crate) fn point_changes(applied: &[Applied], error: Option<&str>) -> String 
     if !changed.is_empty() {
         out.push_str(&format!(
             "\n\n---\n\n**{}**\n\n",
-            t!("point_edits.changed", n = changed.len())
+            crate::counted("point_edits.changed", changed.len())
         ));
         for (ix, before, after, reason) in changed {
             let mut what = Vec::new();
@@ -1551,7 +1551,7 @@ pub(crate) fn point_changes(applied: &[Applied], error: Option<&str>) -> String 
     if !skipped.is_empty() {
         out.push_str(&format!(
             "\n\n**{}**\n\n",
-            t!("point_edits.skipped", n = skipped.len())
+            crate::counted("point_edits.skipped", skipped.len())
         ));
         for (point, why) in skipped {
             let why = match why {

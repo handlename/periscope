@@ -23,6 +23,13 @@ pub mod ui;
 
 rust_i18n::i18n!("locales", fallback = "en");
 
+/// The message `key` for a count `n`: `key.one` when `n` is 1 and
+/// `key.other` otherwise, so English says "1 file" and "2 files".
+pub fn counted(key: &str, n: usize) -> String {
+    let form = if n == 1 { "one" } else { "other" };
+    rust_i18n::t!(format!("{key}.{form}"), n = n).to_string()
+}
+
 #[cfg(test)]
 mod tests {
     /// Every key the sources pass to `t!` is in each locale file, so the UI never
@@ -51,6 +58,18 @@ mod tests {
                     for locale in ["en", "ja"] {
                         if crate::_rust_i18n_try_translate(locale, key).is_none() {
                             missing.push(format!("{locale}: {key}"));
+                        }
+                    }
+                }
+                for (i, _) in text.match_indices("counted(\"") {
+                    let rest = &text[i + 9..];
+                    let key = &rest[..rest.find('"').unwrap()];
+                    for locale in ["en", "ja"] {
+                        for form in ["one", "other"] {
+                            let key = format!("{key}.{form}");
+                            if crate::_rust_i18n_try_translate(locale, &key).is_none() {
+                                missing.push(format!("{locale}: {key}"));
+                            }
                         }
                     }
                 }
