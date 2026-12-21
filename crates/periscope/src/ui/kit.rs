@@ -81,6 +81,17 @@ pub fn count_tag(p: &Palette, severity: Severity, n: usize) -> Div {
         .child(format!("{initial}{n}"))
 }
 
+/// How many items a tab holds, after its label, as Zed's git panel tabs show
+/// their changes: `(n)` in `XS`, `muted`, so the label keeps the weight.
+/// Callers leave it out while the count is unknown or zero.
+pub fn tab_count(p: &Palette, n: usize) -> Div {
+    div()
+        .flex_none()
+        .text_size(text::XS)
+        .text_color(c(p.muted))
+        .child(format!("({n})"))
+}
+
 /// The heading above a group of content inside a pane: `XS`, semibold,
 /// uppercase, mono, `muted`. The caller sets the space around it (usually
 /// `.mt_4().mb_2()`).

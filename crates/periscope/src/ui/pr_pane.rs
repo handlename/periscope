@@ -2352,6 +2352,17 @@ impl Findable for PrPane {
     }
 }
 
+/// A PR tab whose label is followed by how many items it holds
+/// (`kit::tab_count`), when that is known and not zero.
+fn counted_tab(label: String, count: Option<usize>, name: &str, p: &Palette) -> Tab {
+    let selector = format!("pr-tab-count-{name}");
+    Tab::new()
+        .label(label)
+        .when_some(count.filter(|n| *n > 0), |tab, n| {
+            tab.suffix(kit::tab_count(p, n).debug_selector(move || selector))
+        })
+}
+
 fn side_of_match(m: &DiffMatch) -> DiffSide {
     if m.old {
         DiffSide::Original
@@ -2385,6 +2396,17 @@ impl Render for PrPane {
         let url = key.html_url();
         let meta = meta_line(state, &pr, p);
         let facts = facts(state, &key, p);
+        // Each count shows once its list has loaded, and not at zero.
+        let comment_count = state.threads.get(&key).and_then(ThreadsBody::count);
+        let (commit_count, artifact_count) = match &body {
+            Some(PrBody::Loaded {
+                commits, artifacts, ..
+            }) => (
+                commits.as_ref().ok().map(Vec::len),
+                artifacts.as_ref().ok().map(Vec::len),
+            ),
+            _ => (None, None),
+        };
         let form_open = self.open_form(cx).is_some();
         // The form of another PR is not drawn: if the keyboard was in its
         // summary, it goes back to the panes, where the actions still reach.
@@ -2406,9 +2428,24 @@ impl Render for PrPane {
             })
             .child(Tab::new().label(t!("pr.description").to_string()))
             .child(Tab::new().label(t!("pr.diff").to_string()))
-            .child(Tab::new().label(t!("pr.comments").to_string()))
-            .child(Tab::new().label(t!("pr.commits").to_string()))
-            .child(Tab::new().label(t!("artifacts.tab").to_string()))
+            .child(counted_tab(
+                t!("pr.comments").to_string(),
+                comment_count,
+                "comments",
+                p,
+            ))
+            .child(counted_tab(
+                t!("pr.commits").to_string(),
+                commit_count,
+                "commits",
+                p,
+            ))
+            .child(counted_tab(
+                t!("artifacts.tab").to_string(),
+                artifact_count,
+                "artifacts",
+                p,
+            ))
             .on_click(cx.listener(|this, ix: &usize, _, cx| {
                 let tab = match ix {
                     0 => PrTab::Description,
@@ -2521,56 +2558,63 @@ impl Render for PrPane {
             .when_some(self.checks_view(&key, cx), |el, checks| el.child(checks))
             .when_some(self.stack_line(&key, cx), |el, line| el.child(line))
             .child(
-                h_flex().justify_between().child(tabs).child(
-                    h_flex()
-                        .gap_2()
-                        // A Markdown preview has no file list to toggle.
-                        .when(
-                            self.tab == PrTab::Diff && self.shown_preview(&key).is_none(),
-                            |el| {
-                                el.child(
-                                    Button::new("toggle-files")
-                                        .ghost()
-                                        .xsmall()
-                                        .label(if self.show_files {
-                                            t!("pr.hide_files").to_string()
-                                        } else {
-                                            t!("pr.show_files").to_string()
-                                        })
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.show_files = !this.show_files;
-                                            cx.notify();
-                                        })),
-                                )
-                            },
-                        )
-                        .child(
-                            div().debug_selector(|| "open-review".into()).child(
-                                Button::new("open-review")
-                                    .outline()
-                                    .xsmall()
-                                    .label(t!("review.open", n = drafts).to_string())
-                                    .icon(if form_open {
-                                        IconName::ChevronUp
-                                    } else {
-                                        IconName::ChevronDown
-                                    })
-                                    // On: the accent outline and fill, as Zed tints a
-                                    // toggled button.
-                                    .when(form_open, |b| b.primary())
-                                    .selected(form_open)
-                                    .toggled(form_open)
-                                    .tooltip_with_action(
-                                        t!("review.toggle_tip").to_string(),
-                                        &crate::ui::root::ToggleReviewForm,
-                                        None,
+                // The tabs give way to the actions in a narrow pane: they
+                // scroll under them rather than run under the buttons.
+                h_flex()
+                    .justify_between()
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().child(tabs))
+                    .child(
+                        h_flex()
+                            .flex_none()
+                            .gap_2()
+                            // A Markdown preview has no file list to toggle.
+                            .when(
+                                self.tab == PrTab::Diff && self.shown_preview(&key).is_none(),
+                                |el| {
+                                    el.child(
+                                        Button::new("toggle-files")
+                                            .ghost()
+                                            .xsmall()
+                                            .label(if self.show_files {
+                                                t!("pr.hide_files").to_string()
+                                            } else {
+                                                t!("pr.show_files").to_string()
+                                            })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.show_files = !this.show_files;
+                                                cx.notify();
+                                            })),
                                     )
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.toggle_review_form(window, cx)
-                                    })),
+                                },
+                            )
+                            .child(
+                                div().debug_selector(|| "open-review".into()).child(
+                                    Button::new("open-review")
+                                        .outline()
+                                        .xsmall()
+                                        .label(t!("review.open", n = drafts).to_string())
+                                        .icon(if form_open {
+                                            IconName::ChevronUp
+                                        } else {
+                                            IconName::ChevronDown
+                                        })
+                                        // On: the accent outline and fill, as Zed tints a
+                                        // toggled button.
+                                        .when(form_open, |b| b.primary())
+                                        .selected(form_open)
+                                        .toggled(form_open)
+                                        .tooltip_with_action(
+                                            t!("review.toggle_tip").to_string(),
+                                            &crate::ui::root::ToggleReviewForm,
+                                            None,
+                                        )
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.toggle_review_form(window, cx)
+                                        })),
+                                ),
                             ),
-                        ),
-                ),
+                    ),
             );
         let content = match body {
             _ if self.tab == PrTab::Comments => self.threads.clone().into_any_element(),

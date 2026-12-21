@@ -5405,3 +5405,44 @@ fn removing_a_draft_removes_its_replies(cx: &mut TestAppContext) {
         assert!(s.unsent(&key(1), &UnsentTarget::DraftReply(id)).is_none());
     });
 }
+
+#[gpui::test]
+fn pr_tabs_show_how_many_items_they_hold(cx: &mut TestAppContext) {
+    let mut s = state();
+    let comment = |id: u64| crate::github::IssueComment {
+        id,
+        author: "octocat".into(),
+        body: "Looks good".into(),
+        created_at: "2026-12-01T00:00:00Z".into(),
+    };
+    s.threads.insert(
+        key(1),
+        ThreadsBody::Loaded {
+            review: vec![],
+            resolved: Default::default(),
+            issue: vec![comment(1), comment(2), comment(3)],
+            reviews: vec![],
+            reactions: HashMap::new(),
+        },
+    );
+    if let Some(PrBody::Loaded { artifacts, .. }) = s.bodies.get_mut(&key(1)) {
+        *artifacts = Ok(vec![]);
+    }
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, "pr-tab-count-comments".into()).is_some());
+    assert!(bounds(cx, "pr-tab-count-commits".into()).is_some());
+    // No count at zero.
+    assert!(bounds(cx, "pr-tab-count-artifacts".into()).is_none());
+    // Nor while the comments load.
+    cx.update(|_, cx| {
+        state.update(cx, |s, cx| {
+            s.threads.insert(key(1), ThreadsBody::Loading);
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    assert!(bounds(cx, "pr-tab-count-comments".into()).is_none());
+}
