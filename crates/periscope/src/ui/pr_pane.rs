@@ -120,8 +120,12 @@ pub struct DraftEditor {
     pub preview: bool,
     /// The emoji offered for the `:name` being typed.
     pub emoji: Option<Completion>,
-    /// The draft being edited, which the comment replaces when saved.
+    /// The draft or draft reply being edited, which the comment replaces
+    /// when saved.
     pub editing: Option<u64>,
+    /// The draft the comment is a reply to. The editor is then shown in
+    /// that draft's box, and `range` is the draft's.
+    pub reply_to: Option<u64>,
     /// Whether the comment is on the whole file of `range`'s path, shown
     /// under its header, rather than on the lines.
     pub on_file: bool,
@@ -134,6 +138,8 @@ impl DraftEditor {
     pub fn target(&self) -> UnsentTarget {
         if let Some(id) = self.editing {
             UnsentTarget::Draft(id)
+        } else if let Some(id) = self.reply_to {
+            UnsentTarget::DraftReply(id)
         } else if self.on_file {
             UnsentTarget::File(self.range.path().to_string())
         } else {
@@ -149,12 +155,13 @@ impl DraftEditor {
     /// they stay selected until it is saved or cancelled, as on GitHub.
     pub fn decoration(&self, cx: &App) -> Option<DiffDecoration> {
         let range = &self.range;
-        (!self.on_file && (range.start() != range.end() || range.side() != range.end_side())).then(
-            || {
-                DiffDecoration::new(range.clone())
-                    .with_background(c(palette(cx).accent).opacity(alpha::SELECTED))
-            },
-        )
+        (self.reply_to.is_none()
+            && !self.on_file
+            && (range.start() != range.end() || range.side() != range.end_side()))
+        .then(|| {
+            DiffDecoration::new(range.clone())
+                .with_background(c(palette(cx).accent).opacity(alpha::SELECTED))
+        })
     }
 }
 
@@ -215,6 +222,17 @@ fn range_of_target(target: &UnsentTarget) -> Option<DiffLineRange> {
         ),
         _ => None,
     }
+}
+
+/// The range the editor of a draft with `comment` is opened on.
+fn range_of_draft(comment: &DraftComment) -> DiffLineRange {
+    if comment.on_file {
+        return file_range(&comment.path);
+    }
+    range_of(comment).unwrap_or_else(|| {
+        let at = position_of(comment);
+        DiffLineRange::new(at.path().clone(), at.side(), at.line(), at.line())
+    })
 }
 
 /// The lines a multi-line draft covers, to mark in the diff.
@@ -739,22 +757,51 @@ impl PrPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.start_editor(range, false, None, window, cx);
+        self.start_editor(range, false, None, None, window, cx);
     }
 
     /// Starts a draft on the whole file at `path`, shown under its header.
     pub fn open_file_editor(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.start_editor(&file_range(path), true, None, window, cx);
+        self.start_editor(&file_range(path), true, None, None, window, cx);
+    }
+
+    /// Starts a reply to draft `id` of the selected PR, in the draft's box.
+    pub fn reply_to_draft(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(draft) = self.selected_draft(id, cx) else {
+            return;
+        };
+        let comment = draft.comment.clone();
+        self.start_editor(
+            &range_of_draft(&comment),
+            comment.on_file,
+            None,
+            Some(id),
+            window,
+            cx,
+        );
+    }
+
+    /// Draft `id` of the selected PR.
+    fn selected_draft(&self, id: u64, cx: &App) -> Option<Draft> {
+        let state = self.state.read(cx);
+        state
+            .selected
+            .as_ref()
+            .and_then(|k| state.drafts.get(k))
+            .and_then(|ds| ds.iter().find(|d| d.id == id))
+            .cloned()
     }
 
     /// Opens the editor on `range` (or its file), or on draft `editing`
-    /// with its comment `.0`. What was written there and closed unsent
-    /// comes back in it; an editor already open closes and keeps its text.
+    /// with its comment `.1`, as a reply to draft `reply_to` when given.
+    /// What was written there and closed unsent comes back in it; an editor
+    /// already open closes and keeps its text.
     fn start_editor(
         &mut self,
         range: &DiffLineRange,
         on_file: bool,
         editing: Option<(u64, String)>,
+        reply_to: Option<u64>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -766,7 +813,9 @@ impl PrPane {
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(3, super::GROWN_ROWS)
-                .placeholder(if on_file {
+                .placeholder(if reply_to.is_some() {
+                    t!("threads.reply_placeholder").to_string()
+                } else if on_file {
                     t!("draft.file_placeholder").to_string()
                 } else {
                     t!("draft.placeholder").to_string()
@@ -794,6 +843,7 @@ impl PrPane {
             preview: false,
             emoji: None,
             editing,
+            reply_to,
             on_file,
             _subscription: subscription,
         };
@@ -871,30 +921,28 @@ impl PrPane {
     }
 
     /// Opens draft `id` of the selected PR in the editor, its comment
-    /// written in; saving replaces the draft.
+    /// written in; saving replaces the draft. `id` may also be a draft
+    /// reply, which is edited in its draft's box.
     pub fn edit_draft(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.state.read(cx);
-        let Some(draft) = state
-            .selected
-            .as_ref()
-            .and_then(|k| state.drafts.get(k))
-            .and_then(|ds| ds.iter().find(|d| d.id == id))
-        else {
+        let Some(drafts) = state.selected.as_ref().and_then(|k| state.drafts.get(k)) else {
             return;
         };
-        let comment = draft.comment.clone();
-        let range = if comment.on_file {
-            file_range(&comment.path)
+        let (comment, reply_to, body) = if let Some(d) = drafts.iter().find(|d| d.id == id) {
+            (d.comment.clone(), None, d.comment.body.clone())
+        } else if let Some((d, r)) = drafts
+            .iter()
+            .find_map(|d| Some((d, d.replies.iter().find(|r| r.id == id)?)))
+        {
+            (d.comment.clone(), Some(d.id), r.body.clone())
         } else {
-            range_of(&comment).unwrap_or_else(|| {
-                let at = position_of(&comment);
-                DiffLineRange::new(at.path().clone(), at.side(), at.line(), at.line())
-            })
+            return;
         };
         self.start_editor(
-            &range,
+            &range_of_draft(&comment),
             comment.on_file,
-            Some((id, comment.body)),
+            Some((id, body)),
+            reply_to,
             window,
             cx,
         );
@@ -915,6 +963,7 @@ impl PrPane {
             }
             UnsentTarget::File(path) => self.open_file_editor(path, window, cx),
             UnsentTarget::Draft(id) => self.edit_draft(*id, window, cx),
+            UnsentTarget::DraftReply(id) => self.reply_to_draft(*id, window, cx),
             UnsentTarget::Review => self.open_review_form(window, cx),
             // A reply goes on in its thread's own box.
             UnsentTarget::Reply(_) => {}
@@ -932,20 +981,43 @@ impl PrPane {
     }
 
     /// Adds the comment being written to the pending review, or puts it in
-    /// the draft being edited.
+    /// the draft (or draft reply) being edited.
     pub fn save_draft(&mut self, cx: &mut Context<Self>) {
-        let editing = self.editor.as_ref().and_then(|e| e.editing);
+        let (editing, reply_to) = match &self.editor {
+            Some(e) => (e.editing, e.reply_to),
+            None => return,
+        };
         if let Some((key, comment, head)) = self.take_comment(cx) {
-            self.state.update(cx, |s, cx| match editing {
-                Some(id) => s.update_draft(&key, id, comment, cx),
-                None => s.add_draft(key, comment, head, cx),
+            self.state.update(cx, |s, cx| match (reply_to, editing) {
+                (Some(_), Some(id)) => s.update_draft_reply(&key, id, comment.body, cx),
+                (Some(draft), None) => s.add_draft_reply(&key, draft, comment.body, cx),
+                (None, Some(id)) => s.update_draft(&key, id, comment, cx),
+                (None, None) => s.add_draft(key, comment, head, cx),
             });
         }
+    }
+
+    /// Whether the comment being written can be posted on its own: a reply
+    /// to a draft, or a draft with replies, waits for the review.
+    pub fn can_post(&self, cx: &App) -> bool {
+        let Some(editor) = &self.editor else {
+            return false;
+        };
+        if editor.reply_to.is_some() {
+            return false;
+        }
+        editor
+            .editing
+            .and_then(|id| self.selected_draft(id, cx))
+            .is_none_or(|d| d.replies.is_empty())
     }
 
     /// Posts the comment being written now, on its own; a draft being
     /// edited goes with it.
     pub fn post_comment(&mut self, cx: &mut Context<Self>) {
+        if !self.can_post(cx) {
+            return;
+        }
         let editing = self.editor.as_ref().and_then(|e| e.editing);
         if let Some((key, comment, head)) = self.take_comment(cx) {
             self.state.update(cx, |s, cx| {
@@ -1352,9 +1424,11 @@ impl PrPane {
             .as_ref()
             .filter(|e| &e.key == key)
             .and_then(|e| e.editing);
+        // A draft being edited gives way to the editor, unless it has
+        // replies: then the editor takes its place in its box.
         let drafts: Vec<Draft> = drafts
             .into_iter()
-            .filter(|d| Some(d.id) != editing)
+            .filter(|d| Some(d.id) != editing || !d.replies.is_empty())
             .collect();
         let mut annotations: Vec<DiffAnnotation> = drafts
             .iter()
@@ -1395,7 +1469,13 @@ impl PrPane {
         }
         let folds = self.thread_folds.clone();
         let editor = self.editor.as_ref().filter(|e| &e.key == key);
-        if let Some(e) = editor {
+        // A reply, or a draft with replies, is written in the draft's box.
+        let nested_in = editor.and_then(|e| {
+            e.reply_to.or(e
+                .editing
+                .filter(|id| drafts.iter().any(|d| d.id == *id && !d.replies.is_empty())))
+        });
+        if let Some(e) = editor.filter(|_| nested_in.is_none()) {
             annotations.push(if e.on_file {
                 DiffAnnotation::file(EDITOR_ID, e.range.path().clone())
             } else {
@@ -1452,7 +1532,9 @@ impl PrPane {
             } else {
                 Vec::new()
             };
-            (e.input.clone(), e.preview, e.emoji.clone(), original)
+            let postable = self.can_post(cx);
+            let editor = (e.input.clone(), e.preview, e.emoji.clone(), original);
+            (editor, postable, e.editing)
         });
         let pane = cx.entity();
         let replies = self.threads.clone();
@@ -1657,16 +1739,25 @@ impl PrPane {
                 if let Some((_, target, text)) = unsent.iter().find(|(id, ..)| id == name) {
                     return unsent_view(name, target, text, &pane, p);
                 }
+                let editor_view = |nested: bool, cx: &App| {
+                    let ((input, preview, completion, original), postable, ..) = editor.as_ref()?;
+                    let preview = preview.then(|| {
+                        comment_preview(input, original, &details, &on_toggle, &key, p, cx)
+                    });
+                    Some(draft_editor(
+                        input,
+                        preview,
+                        completion.as_ref(),
+                        &pane,
+                        EditorFrame {
+                            nested,
+                            postable: *postable,
+                        },
+                        p,
+                    ))
+                };
                 if name.as_ref() == EDITOR_ID {
-                    return match &editor {
-                        Some((input, preview, completion, original)) => {
-                            let preview = preview.then(|| {
-                                comment_preview(input, original, &details, &on_toggle, &key, p, cx)
-                            });
-                            draft_editor(input, preview, completion.as_ref(), &pane, p)
-                        }
-                        None => div().into_any_element(),
-                    };
+                    return editor_view(false, cx).unwrap_or_else(|| div().into_any_element());
                 }
                 match drafts
                     .iter()
@@ -1674,6 +1765,10 @@ impl PrPane {
                 {
                     Some(d) => draft_view(
                         d,
+                        editor
+                            .as_ref()
+                            .filter(|_| nested_in == Some(d.id))
+                            .and_then(|(_, _, editing)| Some((*editing, editor_view(true, cx)?))),
                         &key,
                         &state,
                         &pane,
@@ -1849,11 +1944,20 @@ fn annotation_box(p: &Palette) -> gpui::Div {
         .text_size(text::MD)
 }
 
+/// Where the draft editor is drawn and what it offers.
+struct EditorFrame {
+    /// Whether it sits in a draft's box, as a reply, rather than in its own.
+    nested: bool,
+    /// Whether it offers to post the comment on its own.
+    postable: bool,
+}
+
 fn draft_editor(
     input: &Entity<TextareaState>,
     preview: Option<AnyElement>,
     completion: Option<&Completion>,
     pane: &Entity<PrPane>,
+    frame: EditorFrame,
     p: &Palette,
 ) -> AnyElement {
     let save = pane.clone();
@@ -1881,8 +1985,13 @@ fn draft_editor(
         let pane = pane.clone();
         Rc::new(move |key, window, cx| pane.update(cx, |this, cx| this.emoji_key(key, window, cx)))
     };
-    emoji::capture_keys(
+    let frame_box = if frame.nested {
+        v_flex().gap_1()
+    } else {
         annotation_box(p)
+    };
+    emoji::capture_keys(
+        frame_box
             .id(EDITOR_ID)
             .key_context("DraftEditor")
             .debug_selector(|| EDITOR_ID.into()),
@@ -1933,20 +2042,22 @@ fn draft_editor(
                         save.update(cx, |this, cx| this.save_draft(cx));
                     }),
             )
-            .child(
-                Button::new("draft-post")
-                    .outline()
-                    .xsmall()
-                    .label(t!("draft.post").to_string())
-                    .tooltip_with_action(
-                        t!("draft.post_tip").to_string(),
-                        &crate::ui::root::AddSingleComment,
-                        Some("DraftEditor"),
-                    )
-                    .on_click(move |_, _, cx: &mut App| {
-                        post.update(cx, |this, cx| this.post_comment(cx));
-                    }),
-            )
+            .when(frame.postable, |el| {
+                el.child(
+                    Button::new("draft-post")
+                        .outline()
+                        .xsmall()
+                        .label(t!("draft.post").to_string())
+                        .tooltip_with_action(
+                            t!("draft.post_tip").to_string(),
+                            &crate::ui::root::AddSingleComment,
+                            Some("DraftEditor"),
+                        )
+                        .on_click(move |_, _, cx: &mut App| {
+                            post.update(cx, |this, cx| this.post_comment(cx));
+                        }),
+                )
+            })
             .child(
                 Button::new("draft-cancel")
                     .ghost()
@@ -2032,9 +2143,13 @@ pub(crate) fn lines_of_new_file(
     }
 }
 
-/// A draft comment, its body rendered as GitHub will show it.
+/// A draft comment and the draft replies under it, their bodies rendered
+/// as GitHub will show them. `editor` is the editor open in it, with the
+/// draft or reply it edits (none for a new reply).
+#[allow(clippy::too_many_arguments)]
 fn draft_view(
     d: &Draft,
+    editor: Option<(Option<u64>, AnyElement)>,
     key: &PrKey,
     state: &Entity<AppState>,
     pane: &Entity<PrPane>,
@@ -2054,67 +2169,160 @@ fn draft_view(
     } else {
         Vec::new()
     };
-    let body = threads::body_view(
-        &format!("draft-body-{id}"),
-        &d.comment.body,
-        &original,
-        folding,
-        &|id, text| {
-            super::find::view(super::find::Pane::Pr, SharedString::from(id), text)
-                .image_source(crate::images::source)
-                .selectable(true)
-        },
-        p,
-    );
-    let key = key.clone();
-    let state = state.clone();
-    let pane = pane.clone();
+    let body = |selector: String, text: &str| {
+        threads::body_view(
+            &selector,
+            text,
+            &original,
+            folding,
+            &|id, text| {
+                super::find::view(super::find::Pane::Pr, SharedString::from(id), text)
+                    .image_source(crate::images::source)
+                    .selectable(true)
+            },
+            p,
+        )
+    };
+    let label = match d.comment.start_line {
+        _ if d.comment.on_file => t!("draft.label_file").to_string(),
+        Some(start) => t!("draft.label_lines", start = start, end = d.comment.line).to_string(),
+        None => t!("draft.label").to_string(),
+    };
+    let (editing, mut editor) = match editor {
+        Some((editing, el)) => (editing, Some(el)),
+        None => (None, None),
+    };
     let selector = format!("draft-{id}");
-    annotation_box(p)
+    let card = annotation_box(p)
         .id(SharedString::from(selector.clone()))
-        .debug_selector(move || selector)
-        .child(
-            h_flex()
-                .justify_between()
+        .debug_selector(move || selector);
+    let mut card = if editing == Some(id) {
+        card.children(editor.take())
+    } else {
+        card.child(draft_header(id, label, key, state, pane, p, cx))
+            .child(
+                div()
+                    .text_color(c(p.fg))
+                    .child(body(format!("draft-body-{id}"), &d.comment.body)),
+            )
+    };
+    for r in &d.replies {
+        let rid = r.id;
+        let reply = v_flex()
+            .id(SharedString::from(format!("draft-reply-{rid}")))
+            .debug_selector(move || format!("draft-reply-{rid}"))
+            .gap_1()
+            .mt_1()
+            .pt_2()
+            .border_t_1()
+            .border_color(c(p.line));
+        card = card.child(if editing == Some(rid) {
+            reply.children(editor.take())
+        } else {
+            reply
+                .child(draft_header(
+                    rid,
+                    t!("draft.label_reply").to_string(),
+                    key,
+                    state,
+                    pane,
+                    p,
+                    cx,
+                ))
                 .child(
                     div()
-                        .text_size(text::XS)
-                        .text_color(c(p.severity[1].0))
-                        .child(match d.comment.start_line {
-                            _ if d.comment.on_file => t!("draft.label_file").to_string(),
-                            Some(start) => {
-                                t!("draft.label_lines", start = start, end = d.comment.line)
-                                    .to_string()
-                            }
-                            None => t!("draft.label").to_string(),
-                        })
-                        // An edit closed unsaved comes back with Edit.
-                        .when(
-                            state
-                                .read(cx)
-                                .unsent(&key, &UnsentTarget::Draft(id))
-                                .is_some(),
-                            |el| el.child(format!(" · {}", t!("draft.unsaved_edit"))),
+                        .text_color(c(p.fg))
+                        .child(body(format!("draft-body-{rid}"), &r.body)),
+                )
+        });
+    }
+    // A new reply is written at the foot of the box, where its button is.
+    let foot = v_flex()
+        .gap_1()
+        .mt_1()
+        .pt_2()
+        .border_t_1()
+        .border_color(c(p.line));
+    card = card.child(match editor {
+        Some(el) => foot.child(el).into_any_element(),
+        _ => {
+            let unsent = state
+                .read(cx)
+                .unsent(key, &UnsentTarget::DraftReply(id))
+                .is_some();
+            let pane = pane.clone();
+            h_flex()
+                .child(
+                    div()
+                        .debug_selector(move || format!("draft-reply-to-{id}"))
+                        .child(
+                            Button::new(SharedString::from(format!("draft-reply-to-{id}")))
+                                .ghost()
+                                .xsmall()
+                                .label(if unsent {
+                                    t!("threads.reply_unsent").to_string()
+                                } else {
+                                    t!("threads.reply").to_string()
+                                })
+                                .tooltip(t!("draft.reply_tip").to_string())
+                                .on_click(move |_, window, cx: &mut App| {
+                                    pane.update(cx, |this, cx| this.reply_to_draft(id, window, cx));
+                                }),
+                        ),
+                )
+                .into_any_element()
+        }
+    });
+    card.into_any_element()
+}
+
+/// The label of draft (or draft reply) `id`, with its Edit and Remove
+/// buttons.
+fn draft_header(
+    id: u64,
+    label: String,
+    key: &PrKey,
+    state: &Entity<AppState>,
+    pane: &Entity<PrPane>,
+    p: &'static Palette,
+    cx: &App,
+) -> impl IntoElement {
+    let (key, state, pane) = (key.clone(), state.clone(), pane.clone());
+    h_flex()
+        .justify_between()
+        .child(
+            div()
+                .text_size(text::XS)
+                .text_color(c(p.severity[1].0))
+                .child(label)
+                // An edit closed unsaved comes back with Edit.
+                .when(
+                    state
+                        .read(cx)
+                        .unsent(&key, &UnsentTarget::Draft(id))
+                        .is_some(),
+                    |el| el.child(format!(" · {}", t!("draft.unsaved_edit"))),
+                ),
+        )
+        .child(
+            h_flex()
+                .gap_1()
+                .child(
+                    div()
+                        .debug_selector(move || format!("draft-edit-{id}"))
+                        .child(
+                            Button::new(SharedString::from(format!("draft-edit-{id}")))
+                                .ghost()
+                                .xsmall()
+                                .label(t!("draft.edit").to_string())
+                                .on_click(move |_, window, cx: &mut App| {
+                                    pane.update(cx, |this, cx| this.edit_draft(id, window, cx));
+                                }),
                         ),
                 )
                 .child(
-                    h_flex()
-                        .gap_1()
-                        .child(
-                            div()
-                                .debug_selector(move || format!("draft-edit-{id}"))
-                                .child(
-                                    Button::new(SharedString::from(format!("draft-edit-{id}")))
-                                        .ghost()
-                                        .xsmall()
-                                        .label(t!("draft.edit").to_string())
-                                        .on_click(move |_, window, cx: &mut App| {
-                                            pane.update(cx, |this, cx| {
-                                                this.edit_draft(id, window, cx)
-                                            });
-                                        }),
-                                ),
-                        )
+                    div()
+                        .debug_selector(move || format!("draft-remove-{id}"))
                         .child(
                             Button::new(SharedString::from(format!("draft-remove-{id}")))
                                 .ghost()
@@ -2126,8 +2334,6 @@ fn draft_view(
                         ),
                 ),
         )
-        .child(div().text_color(c(p.fg)).child(body))
-        .into_any_element()
 }
 
 impl Findable for PrPane {

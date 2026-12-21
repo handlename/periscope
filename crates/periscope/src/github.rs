@@ -122,6 +122,23 @@ impl DraftComment {
     }
 }
 
+/// A draft comment with the draft replies under it: a review thread that a
+/// review submission opens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DraftThread {
+    pub comment: DraftComment,
+    pub replies: Vec<String>,
+}
+
+impl From<DraftComment> for DraftThread {
+    fn from(comment: DraftComment) -> Self {
+        Self {
+            comment,
+            replies: Vec::new(),
+        }
+    }
+}
+
 /// What a pull request artifact holds, as GitHub types it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArtifactKind {
@@ -875,22 +892,25 @@ reactors(first: 10) { totalCount nodes { ... on Actor { login } } } }";
     }
 
     /// Sends the drafts and the event as one review on `commit_id`. The
-    /// review endpoint takes only line comments, so with comments on files
-    /// the review is opened pending, those are added to it as file threads,
-    /// and then it is submitted. Returns the login of the review's author
-    /// when GitHub's answer names it.
+    /// review endpoint takes only line comments without replies, so with
+    /// comments on files or replies the review is opened pending, those
+    /// threads are added to it with their replies, and then it is
+    /// submitted. Returns the login of the review's author when GitHub's
+    /// answer names it.
     pub fn create_review(
         &self,
         key: &PrKey,
         commit_id: &str,
         event: ReviewEvent,
         body: &str,
-        comments: &[DraftComment],
+        threads: &[DraftThread],
     ) -> Result<Option<String>, GitHubError> {
         let path = format!("pulls/{}/reviews", key.number);
-        let (on_files, on_lines): (Vec<_>, Vec<_>) = comments.iter().partition(|c| c.on_file);
-        let lines: Vec<Value> = on_lines.iter().map(|c| c.payload()).collect();
-        if on_files.is_empty() {
+        let (added, plain): (Vec<_>, Vec<_>) = threads
+            .iter()
+            .partition(|t| t.comment.on_file || !t.replies.is_empty());
+        let lines: Vec<Value> = plain.iter().map(|t| t.comment.payload()).collect();
+        if added.is_empty() {
             let payload = json!({
                 "commit_id": commit_id,
                 "event": event,
@@ -911,10 +931,13 @@ reactors(first: 10) { totalCount nodes { ... on Actor { login } } } }";
                 "a pending review without an id: {pending}"
             )));
         };
-        let added = on_files
-            .iter()
-            .try_for_each(|c| self.add_file_thread(node_id, &c.path, &c.body));
-        if let Err(e) = added {
+        let result = added.iter().try_for_each(|t| {
+            let thread = self.add_thread(node_id, &t.comment)?;
+            t.replies
+                .iter()
+                .try_for_each(|reply| self.add_thread_reply(node_id, &thread, reply))
+        });
+        if let Err(e) = result {
             // Leave no pending review behind for the next try.
             let _ = self.delete(&self.repo_url(key, &format!("{path}/{id}")));
             return Err(e);
@@ -926,16 +949,56 @@ reactors(first: 10) { totalCount nodes { ... on Actor { login } } } }";
         .map(|r| review_author(&r))
     }
 
-    /// Adds a comment on the file at `path` to the pending review `review`
-    /// (a node id).
-    fn add_file_thread(&self, review: &str, path: &str, body: &str) -> Result<(), GitHubError> {
-        const GQL: &str = "mutation($review: ID!, $path: String!, $body: String!) {
+    /// Adds `comment` to the pending review `review` (a node id) as a new
+    /// thread, and returns the thread's node id.
+    fn add_thread(&self, review: &str, comment: &DraftComment) -> Result<String, GitHubError> {
+        const GQL: &str = "mutation($review: ID!, $path: String!, $body: String!, $line: Int,
+  $side: DiffSide, $startLine: Int, $startSide: DiffSide,
+  $subjectType: PullRequestReviewThreadSubjectType) {
   addPullRequestReviewThread(input: {
-    pullRequestReviewId: $review, path: $path, body: $body, subjectType: FILE
+    pullRequestReviewId: $review, path: $path, body: $body, line: $line, side: $side,
+    startLine: $startLine, startSide: $startSide, subjectType: $subjectType
   }) { thread { id } }
 }";
-        self.graphql(GQL, json!({ "review": review, "path": path, "body": body }))
-            .map(drop)
+        let variables = if comment.on_file {
+            json!({
+                "review": review,
+                "path": comment.path,
+                "body": comment.body,
+                "subjectType": "FILE",
+            })
+        } else {
+            json!({
+                "review": review,
+                "path": comment.path,
+                "body": comment.body,
+                "line": comment.line,
+                "side": comment.side,
+                "startLine": comment.start_line,
+                "startSide": comment.start_side.unwrap_or(comment.side),
+                "subjectType": "LINE",
+            })
+        };
+        let data = self.graphql(GQL, variables)?;
+        data["addPullRequestReviewThread"]["thread"]["id"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| GitHubError::Decode(format!("a review thread without an id: {data}")))
+    }
+
+    /// Adds `body` as a reply in `thread` (a node id) to the pending review
+    /// `review` (a node id).
+    fn add_thread_reply(&self, review: &str, thread: &str, body: &str) -> Result<(), GitHubError> {
+        const GQL: &str = "mutation($review: ID!, $thread: ID!, $body: String!) {
+  addPullRequestReviewThreadReply(input: {
+    pullRequestReviewId: $review, pullRequestReviewThreadId: $thread, body: $body
+  }) { comment { id } }
+}";
+        self.graphql(
+            GQL,
+            json!({ "review": review, "thread": thread, "body": body }),
+        )
+        .map(drop)
     }
 
     /// The text of the file a permalink points at, at its revision, from
@@ -1865,7 +1928,10 @@ mod tests {
                 "abc",
                 ReviewEvent::RequestChanges,
                 "See comments",
-                &drafts,
+                &drafts
+                    .into_iter()
+                    .map(DraftThread::from)
+                    .collect::<Vec<_>>(),
             )
             .unwrap();
         m.assert();
@@ -1913,10 +1979,81 @@ mod tests {
             DraftComment::on_file("b.rs".into(), "Split this file".into()),
         ];
         GitHubClient::new(server.url(), "t")
-            .create_review(&key(), "abc", ReviewEvent::Comment, "Notes", &drafts)
+            .create_review(
+                &key(),
+                "abc",
+                ReviewEvent::Comment,
+                "Notes",
+                &drafts
+                    .into_iter()
+                    .map(DraftThread::from)
+                    .collect::<Vec<_>>(),
+            )
             .unwrap();
         pending.assert();
         thread.assert();
+        submit.assert();
+    }
+
+    #[test]
+    fn create_review_with_draft_replies() {
+        let mut server = Server::new();
+        let pending = server
+            .mock("POST", "/repos/acme/app/pulls/7/reviews")
+            .match_body(Matcher::Json(json!({ "commit_id": "abc", "comments": [] })))
+            .with_status(200)
+            .with_body(r#"{ "id": 12, "node_id": "PRR_12", "state": "PENDING" }"#)
+            .create();
+        let thread = server
+            .mock("POST", "/graphql")
+            .match_body(Matcher::PartialJson(json!({
+                "variables": { "review": "PRR_12", "path": "a.rs", "body": "Why?",
+                               "line": 9, "side": "RIGHT", "startLine": 2,
+                               "startSide": "LEFT", "subjectType": "LINE" }
+            })))
+            .with_status(200)
+            .with_body(
+                r#"{ "data": { "addPullRequestReviewThread": { "thread": { "id": "T1" } } } }"#,
+            )
+            .create();
+        let replies: Vec<_> = ["First", "Second"]
+            .into_iter()
+            .map(|body| {
+                server
+                    .mock("POST", "/graphql")
+                    .match_body(Matcher::PartialJson(json!({
+                        "variables": { "review": "PRR_12", "thread": "T1", "body": body }
+                    })))
+                    .with_status(200)
+                    .with_body(
+                        r#"{ "data": { "addPullRequestReviewThreadReply": { "comment": { "id": "C" } } } }"#,
+                    )
+                    .create()
+            })
+            .collect();
+        let submit = server
+            .mock("POST", "/repos/acme/app/pulls/7/reviews/12/events")
+            .match_body(Matcher::Json(json!({ "event": "COMMENT", "body": "" })))
+            .with_status(200)
+            .with_body("{}")
+            .create();
+        let threads = [DraftThread {
+            comment: DraftComment::on_lines(
+                "a.rs".into(),
+                (Side::Left, 2),
+                (Side::Right, 9),
+                "Why?".into(),
+            ),
+            replies: vec!["First".into(), "Second".into()],
+        }];
+        GitHubClient::new(server.url(), "t")
+            .create_review(&key(), "abc", ReviewEvent::Comment, "", &threads)
+            .unwrap();
+        pending.assert();
+        thread.assert();
+        for reply in replies {
+            reply.assert();
+        }
         submit.assert();
     }
 
@@ -1942,7 +2079,7 @@ mod tests {
             .mock("POST", "/repos/acme/app/pulls/7/reviews/12/events")
             .expect(0)
             .create();
-        let drafts = [DraftComment::on_file("b.rs".into(), "Hm".into())];
+        let drafts = [DraftComment::on_file("b.rs".into(), "Hm".into()).into()];
         let err = GitHubClient::new(server.url(), "t")
             .create_review(&key(), "abc", ReviewEvent::Comment, "", &drafts)
             .unwrap_err();

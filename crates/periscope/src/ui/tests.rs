@@ -5210,3 +5210,162 @@ fn a_reply_closed_unsent_comes_back(cx: &mut TestAppContext) {
     let text = cx.update(|_, cx| threads.read(cx).input.read(cx).value().to_string());
     assert_eq!(text, "Will fix");
 }
+
+#[gpui::test]
+fn a_draft_takes_draft_replies_sent_in_its_thread(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let _detail = pr_detail_mock(&mut server);
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    write_draft(&root, cx, 1, "Why new?");
+    let id = cx.update(|_, cx| state.read(cx).drafts[&key(1)][0].id);
+    let replies = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| state.read(cx).drafts[&key(1)][0].replies.clone())
+    };
+    let write = |cx: &mut VisualTestContext, text: &str| {
+        let input = cx.update(|_, cx| pane.read(cx).editor.as_ref().unwrap().input.clone());
+        cx.update(|window, cx| input.update(cx, |s, cx| s.set_value(text, window, cx)));
+    };
+
+    let reply = bounds(cx, format!("draft-reply-to-{id}")).expect("reply button");
+    cx.simulate_click(reply.center(), Modifiers::default());
+    cx.run_until_parked();
+    // The reply is written in the draft's box, which stays.
+    let editor = bounds(cx, "draft-editor".into()).expect("editor");
+    let draft = bounds(cx, format!("draft-{id}")).expect("draft stays");
+    assert!(draft.top() < editor.top() && editor.bottom() <= draft.bottom());
+    assert!(
+        cx.update(|_, cx| !pane.read(cx).can_post(cx)),
+        "a reply waits for the review"
+    );
+    write(cx, "Or is it reused?");
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.save_draft(cx)));
+    cx.run_until_parked();
+    let r = replies(cx);
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].body, "Or is it reused?");
+    assert!(bounds(cx, format!("draft-reply-{}", r[0].id)).is_some());
+    assert!(bounds(cx, "draft-editor".into()).is_none());
+
+    // A reply closed unsent comes back on the reply button.
+    cx.update(|window, cx| pane.update(cx, |p, cx| p.reply_to_draft(id, window, cx)));
+    write(cx, "Second");
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.close_editor(cx)));
+    cx.run_until_parked();
+    cx.update(|window, cx| pane.update(cx, |p, cx| p.reply_to_draft(id, window, cx)));
+    let input = cx.update(|_, cx| pane.read(cx).editor.as_ref().unwrap().input.clone());
+    assert_eq!(cx.update(|_, cx| input.read(cx).value()), "Second");
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.save_draft(cx)));
+    cx.run_until_parked();
+    assert_eq!(replies(cx).len(), 2);
+
+    // A reply is edited in place.
+    let first = replies(cx)[0].id;
+    let edit = bounds(cx, format!("draft-edit-{first}")).expect("edit reply");
+    cx.simulate_click(edit.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(bounds(cx, format!("draft-reply-{first}")).is_some());
+    assert!(bounds(cx, format!("draft-{id}")).is_some());
+    write(cx, "Is it reused?");
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.save_draft(cx)));
+    cx.run_until_parked();
+    assert_eq!(replies(cx)[0].body, "Is it reused?");
+
+    // A draft with replies cannot go out on its own, and stays shown while
+    // it is edited.
+    cx.update(|window, cx| pane.update(cx, |p, cx| p.edit_draft(id, window, cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, format!("draft-{id}")).is_some());
+    assert!(cx.update(|_, cx| !pane.read(cx).can_post(cx)));
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.post_comment(cx)));
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.discard_editor(cx)));
+    cx.run_until_parked();
+    assert_eq!(cx.update(|_, cx| state.read(cx).drafts[&key(1)].len()), 1);
+
+    // Removing a reply leaves the draft.
+    let second = replies(cx)[1].id;
+    cx.update(|_, cx| state.update(cx, |s, cx| s.remove_draft(&key(1), second, cx)));
+    cx.run_until_parked();
+    assert_eq!(replies(cx).len(), 1);
+    assert!(bounds(cx, format!("draft-reply-{second}")).is_none());
+
+    // The review form lists the reply under its comment.
+    cx.update(|window, cx| pane.update(cx, |p, cx| p.open_review_form(window, cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, format!("form-draft-reply-{first}")).is_some());
+
+    // Sent, the draft opens a thread in a pending review and the reply goes
+    // in it before the review is submitted.
+    let pending = server
+        .mock("POST", "/repos/acme/app/pulls/1/reviews")
+        .match_body(mockito::Matcher::Json(serde_json::json!({
+            "commit_id": format!("{:040}", 1),
+            "comments": []
+        })))
+        .with_body(r#"{ "id": 5, "node_id": "PRR_5", "state": "PENDING" }"#)
+        .create();
+    let thread = server
+        .mock("POST", "/graphql")
+        .match_body(mockito::Matcher::PartialJson(serde_json::json!({
+            "variables": { "review": "PRR_5", "path": "src/lib.rs", "body": "Why new?", "line": 1 }
+        })))
+        .with_body(r#"{ "data": { "addPullRequestReviewThread": { "thread": { "id": "T" } } } }"#)
+        .create();
+    let reply = server
+        .mock("POST", "/graphql")
+        .match_body(mockito::Matcher::PartialJson(serde_json::json!({
+            "variables": { "review": "PRR_5", "thread": "T", "body": "Is it reused?" }
+        })))
+        .with_body(
+            r#"{ "data": { "addPullRequestReviewThreadReply": { "comment": { "id": "C" } } } }"#,
+        )
+        .create();
+    let submit = server
+        .mock("POST", "/repos/acme/app/pulls/1/reviews/5/events")
+        .with_body(r#"{ "id": 5, "user": { "login": "me" }, "state": "COMMENTED" }"#)
+        .create();
+    let _threads = thread_mocks(&mut server);
+    let form = cx.update(|_, cx| pane.read(cx).review_form.clone().unwrap());
+    cx.update(|_, cx| form.update(cx, |f, cx| f.submit(ReviewEvent::Comment, cx)));
+    cx.run_until_parked();
+    pending.assert();
+    thread.assert();
+    reply.assert();
+    submit.assert();
+    assert!(cx.update(|_, cx| state.read(cx).drafts[&key(1)].is_empty()));
+}
+
+#[gpui::test]
+fn removing_a_draft_removes_its_replies(cx: &mut TestAppContext) {
+    let (root, cx) = setup_with(cx, state());
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    write_draft(&root, cx, 1, "Why new?");
+    let id = cx.update(|_, cx| state.read(cx).drafts[&key(1)][0].id);
+    cx.update(|_, cx| {
+        state.update(cx, |s, cx| {
+            s.add_draft_reply(&key(1), id, "Kept?".into(), cx)
+        })
+    });
+    // A reply left unsent goes with the draft too.
+    cx.update(|window, cx| pane.update(cx, |p, cx| p.reply_to_draft(id, window, cx)));
+    let input = cx.update(|_, cx| pane.read(cx).editor.as_ref().unwrap().input.clone());
+    cx.update(|window, cx| input.update(cx, |s, cx| s.set_value("Unsent", window, cx)));
+    cx.update(|_, cx| pane.update(cx, |p, cx| p.close_editor(cx)));
+    cx.run_until_parked();
+    let remove = bounds(cx, format!("draft-remove-{id}")).expect("remove");
+    cx.simulate_click(remove.center(), Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let s = state.read(cx);
+        assert!(s.drafts[&key(1)].is_empty());
+        assert!(s.unsent(&key(1), &UnsentTarget::DraftReply(id)).is_none());
+    });
+}

@@ -312,6 +312,8 @@ draft:
   unsaved_edit: "Unsaved edit"
   label: Draft
   remove: Remove
+  label_reply: "Draft · reply"
+  reply_tip: Write a reply that goes in this comment's thread with the review
 question:
   title: Questions
   placeholder: Ask about this PR
