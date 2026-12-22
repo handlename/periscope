@@ -1,4 +1,4 @@
-//! The command palette (cmd-k): every command with its shortcut, or, after
+//! The command palette (⇧⌘P): every command with its shortcut, or, after
 //! `#`, the PRs in the list.
 
 use std::rc::Rc;
@@ -8,7 +8,6 @@ use gpui::{
     IntoElement, ParentElement, Render, Styled, Window, div, px,
 };
 use gpui_component::command::{Command, CommandItem, CommandState};
-use gpui_component::kbd::Kbd;
 use gpui_component::{ActiveTheme, h_flex};
 use rust_i18n::t;
 
@@ -16,6 +15,7 @@ use crate::app_state::AppState;
 use crate::keymap::command_id;
 use crate::theme::{c, palette};
 use crate::theme::{radius, text};
+use crate::ui::kit;
 use crate::ui::root::*;
 
 /// How well `query` matches `text` as a subsequence, ignoring case and the
@@ -240,7 +240,7 @@ impl Render for CommandPalette {
                         let muted = c(p.muted);
                         let row_label = label.clone();
                         Some(CommandItem::new().label(label).action(action).child(
-                            move |window, _| {
+                            move |window, cx| {
                                 h_flex()
                                     .w_full()
                                     .gap_2()
@@ -255,11 +255,7 @@ impl Render for CommandPalette {
                                             .text_color(muted)
                                             .child(id),
                                     )
-                                    .children(Kbd::binding_for_action(
-                                        row_action.as_ref(),
-                                        None,
-                                        window,
-                                    ))
+                                    .children(kit::action_keys(row_action.as_ref(), window, cx))
                             },
                         ))
                     }))

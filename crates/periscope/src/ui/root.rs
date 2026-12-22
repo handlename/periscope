@@ -51,6 +51,13 @@ pub struct ViewDiagram {
     pub source: String,
 }
 
+/// Submits the review from the menu. It stands apart from the commands with
+/// keys because macOS runs a menu item's key wherever the keyboard is, and
+/// theirs must act in the review form alone.
+#[derive(Clone, PartialEq, gpui::Action)]
+#[action(namespace = periscope, no_json)]
+pub struct SubmitReviewFromMenu(pub ReviewEvent);
+
 actions!(
     periscope,
     [
@@ -185,9 +192,18 @@ pub fn set_menus(cx: &mut gpui::App) {
         Menu::new(t!("menu.pr").to_string()).items([
             item("menu.review", Box::new(Rereview)),
             item("menu.open_review", Box::new(ToggleReviewForm)),
-            item("menu.review_comment", Box::new(SubmitReviewComment)),
-            item("menu.review_approve", Box::new(ApproveReview)),
-            item("menu.review_request_changes", Box::new(RequestChanges)),
+            item(
+                "menu.review_comment",
+                Box::new(SubmitReviewFromMenu(ReviewEvent::Comment)),
+            ),
+            item(
+                "menu.review_approve",
+                Box::new(SubmitReviewFromMenu(ReviewEvent::Approve)),
+            ),
+            item(
+                "menu.review_request_changes",
+                Box::new(SubmitReviewFromMenu(ReviewEvent::RequestChanges)),
+            ),
             MenuItem::separator(),
             item("menu.open_editor", Box::new(OpenInEditor)),
             item("menu.open_github", Box::new(OpenOnGitHub)),
@@ -274,8 +290,6 @@ struct PanesFocus(FocusHandle);
 
 impl gpui::Global for PanesFocus {}
 
-/// Gives the focus back to the panes, as when an input that had it is
-/// closed: with no focus, actions reach no view.
 /// The key bound to `action` where the panes have the keyboard, so a hint
 /// shows it whichever field has focus now.
 pub fn panes_binding(action: &dyn gpui::Action, window: &Window, cx: &gpui::App) -> Option<Kbd> {
@@ -285,6 +299,20 @@ pub fn panes_binding(action: &dyn gpui::Action, window: &Window, cx: &gpui::App)
     }
 }
 
+/// Like [`panes_binding`], with every stroke of the binding.
+pub fn panes_key_binding(
+    action: &dyn gpui::Action,
+    window: &Window,
+    cx: &gpui::App,
+) -> Option<gpui::KeyBinding> {
+    match cx.try_global::<PanesFocus>() {
+        Some(PanesFocus(focus)) => window.highest_precedence_binding_for_action_in(action, focus),
+        None => window.highest_precedence_binding_for_action(action),
+    }
+}
+
+/// Gives the focus back to the panes, as when an input that had it is
+/// closed: with no focus, actions reach no view.
 pub fn focus_panes(window: &mut Window, cx: &mut gpui::App) {
     if let Some(PanesFocus(focus)) = cx.try_global::<PanesFocus>() {
         window.focus(&focus.clone(), cx);
@@ -1539,8 +1567,16 @@ impl Render for RootView {
                     p.submit_review(ReviewEvent::RequestChanges, window, cx)
                 })
             }))
-            .on_action(cx.listener(|this, _: &DiscardDraft, _, cx| {
-                this.pr_pane.update(cx, |p, cx| p.discard_editor(cx))
+            .on_action(cx.listener(
+                |this, SubmitReviewFromMenu(event): &SubmitReviewFromMenu, window, cx| {
+                    let event = *event;
+                    this.pr_pane
+                        .update(cx, |p, cx| p.submit_review(event, window, cx))
+                },
+            ))
+            .on_action(cx.listener(|this, _: &DiscardDraft, window, cx| {
+                this.pr_pane.update(cx, |p, cx| p.discard_editor(cx));
+                focus_panes(window, cx);
             }))
             .on_action(
                 cx.listener(|this, _: &ToggleHideWhitespace, _, cx| {

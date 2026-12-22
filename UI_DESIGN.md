@@ -122,7 +122,7 @@ Wide displays keep the panes as columns. Laptops get the same panes without sque
 
 ### Title bar and status bar
 
-- Title bar: "periscope" and the selected PR's key and title on the left; a command field centered in the bar (an outline button a quarter of the window wide, from 200px up to 360px, so a narrow window keeps room for the title; a search icon, "Run a command, or # to find a PR…" and the ⌘K key) that opens the command palette; the settings button on the right
+- Title bar: "periscope" and the selected PR's key and title on the left; a command field centered in the bar (an outline button a quarter of the window wide, from 200px up to 360px, so a narrow window keeps room for the title; a search icon, "Run a command, or # to find a PR…" and the ⇧⌘P key) that opens the command palette; the settings button on the right
 - Status bar (28px, `bg`, mono `text::XS`, `muted`): the PR list and PR pane toggles, refresh and poll time, and usage on the left; key hints (`kit::key_hint`: next PR, review, diff, editor, taken from the active keymap so user rebinding shows) and the zoom and agent conversations toggles on the right, so each pane's toggle is on its side. Key hints are hidden in Settings
 
 ### Toasts
@@ -169,7 +169,7 @@ Wide displays keep the panes as columns. Laptops get the same panes without sque
 - Hovering a line shows a "+" button to add a draft comment. Draft comments have a dashed border in the should color. While a comment on several lines is being written, its lines keep the selection fill (`accent` at `alpha::SELECTED`) until it is saved or cancelled, as on GitHub; saved drafts of several lines mark their lines with the should soft color
 - A comment input closed unsent (Close, not Discard) keeps its text. A line or file comment shows as a one-line row under its line or file header in the annotation box with a hairline `line` dashed border instead of the should color: "Unsent comment" (`XS`, `muted`), its first line (`muted`, truncated), and ghost **Continue** / **Discard** buttons
 - Threads appear below their line. The review submission form opens from a button to the right of the tabs, with the keyboard in its summary (as Zed's commit modal); Escape closes it (keeping the summary) and gives the keyboard back to the panes
-- The form's actions are Comment (outline), Approve (`ok` outline, gpui-component `success`) and Request changes (must outline, `danger`). None is primary, so nothing pushes toward approving. Approving while the note still has standing must points first shows, in place of the actions, the count in the must color with **Approve anyway** and **Cancel**; the approve command pressed again confirms
+- The form's actions are Comment (outline), Approve (`ok` outline, gpui-component `success`) and Request changes (must outline, `danger`). None is primary, so nothing pushes toward approving. Approving while the note still has standing must points first shows, in place of the actions, the count in the must color with **Approve anyway** and **Cancel**; the approve command run again confirms. Their keys (⌘Y, ⌥⌘Z), which act only in the form, always ask this way first, since a sent review cannot be taken back: ⌘Enter confirms, as a key hint beside the buttons says, and Escape goes back
 - Comments and commits show their time as the PR list writes ages ("3h ago", a date past 30 days), with the full local time in a tooltip (`pr_list::time_ago`)
 - Under a comment: its reactions as outline chips with counts (the viewer's own outlined in `accent`), then one ghost `FaceGrinning` button whose menu lists the reaction kinds, as GitHub's smiley
 
@@ -304,7 +304,8 @@ Sizes that are layout, not style (pane widths, the 72px severity column, the dia
 | `error_line(p, message)` | A one-line failure in the must color |
 | `scrim()` | The backdrop color behind a modal overlay |
 | `modal(p)` | A panel floating over the window on the scrim (Settings, the diagram viewer): `bg`, `line` border, `LG` radius, large shadow; the caller sets its size |
-| `write_preview(prefix, previewing, on_toggle)` | The **Write** / **Preview** switch above a comment input (the draft editor, the review summary): two ghost buttons, the shown one selected, the shortcut in their tooltip |
+| `action_keys(action, window, cx)` | The keys bound to a command, one `Kbd` per stroke, where a sequence such as ⌘K W may show (the command palette, the PR list's grouping menu) |
+| `write_preview(prefix, context, previewing, on_toggle)` | The **Write** / **Preview** switch above a comment input (the draft editor, the review summary): two ghost buttons, the shown one selected, the shortcut in their tooltip |
 | `hint(p, message)` | An empty state or footer note |
 | `toast(p)` | A short message floating at the bottom of the window (see Toasts below): `surface` card, `line` border, `LG` radius, large shadow, `MD` text |
 | `edited_tag(p, id, open)` | "edited" (`Pencil`, `XS`, `muted`, hoverable) after the location of a review point changed since the review; a click opens its edit history, and `open` keeps it in `fg` while the history shows |

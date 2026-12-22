@@ -23,7 +23,7 @@ An entry replaces the default with the same keystroke and context; `null` remove
 
 | Command ID | Command | Default | Context |
 |---|---|---|---|
-| `periscope.view.showCommands` | Command palette | `cmd-k` |  |
+| `periscope.view.showCommands` | Command palette | `shift-cmd-p` |  |
 | `periscope.settings.open` | Open Settings | `cmd-,` |  |
 | `periscope.settings.close` | Close Settings | `escape` | `Settings` |
 | `periscope.settings.close` | Close Settings | `cmd-,` | `Settings` |
@@ -38,34 +38,36 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.note.openPointInEditor` | Open the focused review point's file at its first line in the editor from Settings | `e` | `Panes && !Input && !Settings && !DiagramViewer` |
 | `periscope.list.selectPrevious` | Previous PR, from any pane (a text field keeps the key for the start of its text) | `cmd-up` |  |
 | `periscope.list.selectNext` | Next PR, from any pane (a text field keeps the key for the end of its text) | `cmd-down` |  |
-| `periscope.list.groupByTopic` | Group the PR list by topic |  |  |
-| `periscope.list.groupByRepository` | Group the PR list by repository |  |  |
-| `periscope.list.groupByCreatedOldest` | Group the PR list by creation date, oldest first |  |  |
-| `periscope.list.groupByCreatedNewest` | Group the PR list by creation date, newest first |  |  |
+| `periscope.list.groupByTopic` | Group the PR list by topic | `cmd-k 1` |  |
+| `periscope.list.groupByRepository` | Group the PR list by repository | `cmd-k 2` |  |
+| `periscope.list.groupByCreatedOldest` | Group the PR list by creation date, oldest first | `cmd-k 3` |  |
+| `periscope.list.groupByCreatedNewest` | Group the PR list by creation date, newest first | `cmd-k 4` |  |
 | `periscope.list.refresh` | Refresh the PR list | `shift-cmd-r` |  |
 | `periscope.pr.refresh` | Fetch the open PR again | `alt-cmd-r` |  |
 | `periscope.review.start` | Review the selected PR | `cmd-r` |  |
-| `periscope.review.toggleForm` | Show or hide the review form of the selected PR | `escape` (hides it) | `ReviewPreview` |
-| `periscope.review.comment` | Submit the review as a comment, with the summary in the review form |  |  |
-| `periscope.review.approve` | Approve the PR, with the summary in the review form |  |  |
-| `periscope.review.requestChanges` | Request changes, with the summary in the review form |  |  |
+| `periscope.review.toggleForm` | Show or hide the review form of the selected PR | `ctrl-shift-g`, `escape` (hides it) | (`escape`: `ReviewPreview`) |
+| `periscope.review.comment` | Submit the review as a comment, with the summary in the review form | `cmd-enter` | `ReviewForm` |
+| `periscope.review.approve` | Approve the PR, with the summary in the review form | `cmd-y` (asks first) | `ReviewForm` |
+| `periscope.review.requestChanges` | Request changes, with the summary in the review form | `alt-cmd-z` (asks first) | `ReviewForm` |
 | `periscope.pr.openInEditor` | Open the worktree in the editor | `cmd-o` |  |
 | `periscope.pane.find` | Find in the pane last clicked | `cmd-f` |  |
-| `periscope.draft.togglePreview` | Switch the draft comment, or the review summary, between writing and preview | `shift-cmd-p` |  |
+| `periscope.draft.togglePreview` | Switch the draft comment, or the review summary, between writing and preview | `shift-cmd-v` | `DraftEditor`, `ReviewForm` |
 | `periscope.draft.addReviewComment` | Add the comment being written to the review | `cmd-enter` | `DraftEditor` |
 | `periscope.draft.addSingleComment` | Post the comment being written now, on its own | `shift-cmd-enter` | `DraftEditor` |
-| `periscope.draft.discard` | Close the comment being written, dropping its text |  |  |
+| `periscope.draft.discard` | Close the comment being written, dropping its text | `shift-cmd-backspace` | `DraftEditor` |
 | `periscope.conversation.addSelection` | Quote the selection in the pane last clicked into the question to the agent | `cmd->` |  |
 | `periscope.conversation.focusInput` | Move the keyboard to the question to the agent, opening the agent conversations pane | `cmd-?` |  |
 | `periscope.conversation.quoteReviewPoint` | Quote the focused (or last clicked) review point in the note, or the first shown, into the question to the agent | `?` | `Panes && !Input && !Settings && !DiagramViewer` |
 | `periscope.pane.findNext` | Next match | `cmd-g` |  |
 | `periscope.pane.findPrevious` | Previous match | `shift-cmd-g` |  |
-| `periscope.diff.openLineInEditor` | Open the diff line under the pointer, or else the one last clicked, in the editor |  |  |
-| `periscope.diff.previewMarkdown` | Preview the Markdown file of the diff line under the pointer, or else of the one last clicked, or else the diff's first Markdown file; in a preview, go back to the diff | `shift-cmd-v` |  |
-| `periscope.pr.openOnGitHub` | Open the PR on GitHub |  |  |
+| `periscope.diff.openLineInEditor` | Open the diff line under the pointer, or else the one last clicked, in the editor | `alt-enter` | `Panes && !Input && !Settings && !DiagramViewer` |
+| `periscope.diff.previewMarkdown` | Preview the Markdown file of the diff line under the pointer, or else of the one last clicked, or else the diff's first Markdown file; in a preview, go back to the diff | `shift-cmd-v` | `Panes` |
+| `periscope.pr.openOnGitHub` | Open the PR on GitHub | `shift-cmd-o` |  |
 | `periscope.pr.showDescription` | Description tab | `ctrl-1` |  |
 | `periscope.pr.showDiff` | Diff tab | `ctrl-2` |  |
 | `periscope.pr.showComments` | Comments tab | `ctrl-3` |  |
+| `periscope.pr.showCommits` | Commits tab | `ctrl-4` |  |
+| `periscope.pr.showArtifacts` | Artifacts tab | `ctrl-5` |  |
 | `periscope.note.previousStep` | Previous diagram step | `left` | `Panes` |
 | `periscope.note.nextStep` | Next diagram step | `right` | `Panes` |
 | `periscope.diagram.zoomIn` | Zoom in on the enlarged diagram | `cmd-=`, `cmd-+` | `DiagramViewer` |
@@ -77,9 +79,9 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.view.toggleAgentPane` | Show or hide the agent conversations pane (in a narrow window, its drawer) | `alt-cmd-b` |  |
 | `periscope.view.toggleListPane` | Show or hide the PR list (in a narrow window, its drawer) | `cmd-b` |  |
 | `periscope.view.toggleZoom` | Zoom the pane the keyboard is in to fill the window, or put it back | `shift-escape` |  |
-| `periscope.view.toggleFileTree` | Show or hide the file list |  |  |
-| `periscope.view.toggleChecks` | Show or hide the CI checks under the PR's title |  |  |
-| `periscope.view.toggleHideWhitespace` | Show or hide whitespace changes in the diff |  |  |
+| `periscope.view.toggleFileTree` | Show or hide the file list | `shift-cmd-e` |  |
+| `periscope.view.toggleChecks` | Show or hide the CI checks under the PR's title | `shift-cmd-m` |  |
+| `periscope.view.toggleHideWhitespace` | Show or hide whitespace changes in the diff | `cmd-k w` |  |
 | `periscope.app.hide` | Hide periscope | `cmd-h` |  |
 | `periscope.app.hideOthers` | Hide the other apps | `alt-cmd-h` |  |
 | `periscope.app.showAll` | Show all apps |  |  |
@@ -123,4 +125,6 @@ The action names used before command IDs still work in keymap.json but are depre
 
 ## Contexts
 
-`Panes` is the main window outside text fields; `Settings` is the settings panel, which floats above the panes; `DraftEditor` is the comment being written on a diff line; `ReviewPreview` is the previewed summary of the review form. A binding without a context works everywhere.
+`Panes` is the main window outside text fields; `Settings` is the settings panel, which floats above the panes; `DraftEditor` is the comment being written on a diff line; `ReviewForm` is the review form, and `ReviewPreview` its previewed summary. A binding without a context works everywhere, and wins over one on a context around the keyboard's place.
+
+`cmd-k` is the first stroke of several defaults. Bound alone, it still works, but only after a short wait for the second stroke; remove the defaults that start with it to do away with the wait.

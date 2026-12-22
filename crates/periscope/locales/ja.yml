@@ -309,6 +309,7 @@ draft:
   close: 閉じる
   close_tip: 書いた内容を残し、このコメントをまた開いたときに続きから書けるようにします
   discard: 破棄
+  discard_tip: 書いた内容を破棄する
   unsent: 未送信のコメント
   resume: 続きを書く
   unsaved_edit: "未保存の編集あり"
@@ -337,6 +338,9 @@ review:
   confirm_approve:
     one: "MUST の指摘が %{n} 件残っています。それでも承認しますか?"
     other: "MUST の指摘が %{n} 件残っています。それでも承認しますか?"
+  confirm_approve_plain: "この PR を承認しますか?"
+  confirm_request_changes: "この PR に変更を依頼しますか?"
+  confirm_hint: 確定
   sending: 送信中…
   failed: 送信に失敗しました。下書きは残っています
 threads:
