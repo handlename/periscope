@@ -160,7 +160,7 @@ The ± button at the top right of the comment editor (⌘G, as on GitHub) insert
 
 Closing a comment input without sending keeps what you wrote. **Close** in the comment editor (or opening the editor on another line) leaves the comment under its line as an unsent comment, with **Continue** and **Discard**; opening the editor on that line again brings the text back. **Discard** in the editor drops it. An edit of a draft closed unsaved leaves the draft as it was, marked "Unsaved edit", and its edit button brings the edit back. A reply closed with **Close** comes back when you reply to the same comment again (its button reads **Continue reply**), and the review summary comes back when the review form of that PR opens again. Unsent text lives in memory only, like drafts.
 
- The review form lists the drafts rendered the same way, each with a remove button. **Preview** above its summary (or ⇧⌘P) shows the summary rendered as well, before you send it; **Write** goes back to editing. Drafts stay in periscope until the review is submitted. Once a review is sent, the review form closes, a toast at the bottom of the window says so (with **Show comments**, which opens the PR's Comments tab), and the review threads are reloaded to show its comments. The toast goes away after 10 seconds, or stays while the pointer is on it. **Submit review** in the PR pane is a toggle: it opens the review form with the cursor in its summary and, pressed again (or Escape), closes it. Approving while the note still has must points asks first: the form shows how many stand, with **Approve anyway** and **Cancel**. Comment, Approve and Request changes (and showing or hiding the form, discarding the comment being written) are also commands in the command palette, with no default keys; a command that submits opens the form first, so a failure shows there.
+ The review form lists the drafts rendered the same way, each with a remove button. **Preview** above its summary (or ⇧⌘V) shows the summary rendered as well, before you send it; **Write** goes back to editing. Drafts stay in periscope until the review is submitted. Once a review is sent, the review form closes, a toast at the bottom of the window says so (with **Show comments**, which opens the PR's Comments tab), and the review threads are reloaded to show its comments. The toast goes away after 10 seconds, or stays while the pointer is on it. **Submit review** in the PR pane is a toggle: it opens the review form with the cursor in its summary and, pressed again (or Escape), closes it. Approving while the note still has must points asks first: the form shows how many stand, with **Approve anyway** and **Cancel**. In the form, ⌘Enter sends the review as a comment, and ⌘Y (approve) and ⌥⌘Z (request changes) ask first: ⌘Enter confirms, Escape goes back. These keys do nothing outside the form. Comment, Approve and Request changes are also commands in the command palette and the PR menu; a command that submits opens the form first, so a failure shows there.
 
 In the Comments tab, the conversation lists the submitted reviews among the comments, in the order they were written, each with its verdict (Approved, Changes requested, Commented, Dismissed) and summary; a review that only carries line comments is left to the review threads. In the Comments tab, a review thread shows the code it is on above its comments: only the lines the comment is on, from the hunk GitHub keeps with it, so an outdated comment shows the code it was written on. A ` ```suggestion ` block in a review comment, a reply to one or a comment preview is shown as GitHub shows a suggested change: the lines the comment is on taken out and the suggestion put in, with their line numbers.
 
@@ -198,7 +198,7 @@ A diagram wider than its pane is shrunk to fit, keeping its proportions. Click i
 
 | Keys | Action |
 |---|---|
-| ⌘K | Command palette |
+| ⇧⌘P | Command palette |
 | ⌘, | Open Settings; in Settings, close it |
 | Esc | Close settings (clicking outside them does too) |
 | ⌘1 / ⌘2 / ⌘3 / ⌘4 | Move the keyboard to the PR list / PR pane / note / agent conversations, left to right. The pane's name at its top is underlined; a click in a pane moves it there too |
@@ -211,6 +211,7 @@ A diagram wider than its pane is shrunk to fit, keeping its proportions. Click i
 | ⌘= / ⌘- / ⌘0 / ⇧⌘0 | In an enlarged diagram: zoom in / zoom out / actual size / fit; Esc closes it |
 | ⌘R | Review the selected PR (first or again) |
 | ⌘O | Open the selected PR's worktree in the editor |
+| ⇧⌘O | Open the selected PR on GitHub |
 | ⇧⌘R | Refresh the PR list now |
 | ⌥⌘R | Fetch the open PR again: description, files, comments, reactions and stack (also the ↻ button by its number) |
 | ⌃1 / ⌃2 / ⌃3 / ⌃4 / ⌃5 | Description / Diff / Comments / Commits / Artifacts tab |
@@ -220,12 +221,20 @@ A diagram wider than its pane is shrunk to fit, keeping its proportions. Click i
 | ⌘B | Show or hide the PR list (in a narrow window, its drawer) |
 | ⇧Esc | Zoom the pane the keyboard is in to fill the window, or put it back |
 | ⌘? | Move the keyboard to the question to the agent, opening the agent conversations pane if it is hidden |
+| ⇧⌘E | Show or hide the file list of the diff |
+| ⇧⌘M | Show or hide the CI checks |
+| ⌘K W | Show or hide whitespace changes in the diff |
+| ⌘K 1 / ⌘K 2 / ⌘K 3 / ⌘K 4 | Group the PR list by topic / repository / creation date, oldest first / newest first |
+| ⌥Enter | Outside text fields: open the diff line under the pointer (or last clicked) in the editor |
+| ⌃⇧G | Show or hide the review form |
 | ⌘> | Quote the text or diff lines selected in the pane last clicked into the question to the agent. Code selected in the diff is quoted with the lines it was dragged across |
 | ⌃P / ⌃N | In a text field: move the cursor up / down a line (keymap.json can rebind them in the `Input` context) |
-| ⇧⌘P | Switch the draft comment, or the review summary, between writing and preview |
+| ⇧⌘V | In a draft comment or the review summary: switch between writing and preview |
 | ⌘G | In a comment on the diff or a reply to a review thread: insert a suggestion block with the lines it is on |
-| ⇧⌘V | Preview the Markdown file of the diff line under the pointer (or last clicked, or else the diff's first Markdown file); again, back to the diff |
+| ⇧⌘V | Elsewhere: preview the Markdown file of the diff line under the pointer (or last clicked, or else the diff's first Markdown file); again, back to the diff |
 | ⌘Enter / ⇧⌘Enter | In a draft comment: add it to the review / post it now as a single comment |
+| ⇧⌘⌫ | In a draft comment: discard it |
+| ⌘Enter / ⌘Y / ⌥⌘Z | In the review form: comment / approve / request changes. Approving and requesting changes ask first; ⌘Enter confirms |
 | `:` | In a draft comment or the review summary: offer emoji by GitHub shortcode as you type (`:rocket` → 🚀); ↑ / ↓ choose, Enter or Tab inserts, Esc closes |
 | ⌘Enter | Ask the question you typed |
 | ⌘Enter | In a reply: send it now |
@@ -235,7 +244,7 @@ A diagram wider than its pane is shrunk to fit, keeping its proportions. Click i
 
 ### Command palette
 
-⌘K opens the command palette. It lists every command with its command ID and current shortcut; type to narrow it down by title or ID (letters only have to appear in order, so `opgh` finds "Open on GitHub" and `pr.diff` finds `periscope.pr.showDiff`), then press Enter. Start with `#` to find a PR in the list by number, title or repository instead.
+⇧⌘P opens the command palette. It lists every command with its command ID and current shortcut; type to narrow it down by title or ID (letters only have to appear in order, so `opgh` finds "Open on GitHub" and `pr.diff` finds `periscope.pr.showDiff`), then press Enter. Start with `#` to find a PR in the list by number, title or repository instead.
 
 ### Changing the shortcuts
 
