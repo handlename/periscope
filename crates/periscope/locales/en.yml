@@ -171,7 +171,7 @@ pr:
   commits: Commits
   commits_load_failed: "Loading the commits failed: %{reason}"
   no_commits: No commits.
-  back_to_commits: All commits
+  back_to_commits: Back to commits
   copy_sha: Copy SHA
   sha_copied: Copied
   commit_loading: Loading the commit…
@@ -193,7 +193,7 @@ artifacts:
   tab: Artifacts
   none: No artifacts have been published to this PR.
   load_failed: "Loading the artifacts failed: %{reason}"
-  back: All artifacts
+  back: Back to artifacts
   markdown: Markdown
   html: HTML
   older_commit: older commit
@@ -284,7 +284,7 @@ settings:
   no_github_remote: "%{path} has no git remote on github.com."
   repos: Repositories and clone paths
   add_repo: Add repository…
-  remove_repo: Remove
+  remove_repo: Remove repository
   language: Language
   tools: Tools
   tools_found: Programs periscope runs
@@ -293,7 +293,7 @@ settings:
 draft:
   label_file: "Draft · file"
   file_placeholder: Write a comment on this file
-  edit: Edit
+  edit: Edit draft
   post: Add single comment
   save_tip: Keep it for the review you submit
   post_tip: Post it now, on its own
@@ -313,7 +313,7 @@ draft:
   resume: Continue
   unsaved_edit: "Unsaved edit"
   label: Draft
-  remove: Remove
+  remove: Remove draft
   label_reply: "Draft · reply"
   reply_tip: Write a reply that goes in this comment's thread with the review
 question:
@@ -468,8 +468,8 @@ reaction:
   rocket: Rocket
   eyes: Eyes
 mermaid:
-  show_source: Source
-  show_diagram: Diagram
+  show_source: Show source
+  show_diagram: Show diagram
   enlarge: Enlarge
   failed: "Could not draw the diagram: %{reason}"
   svg_failed: "Could not draw the image: %{reason}"

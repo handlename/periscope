@@ -7,7 +7,6 @@ use gpui::{
     StatefulInteractiveElement, Styled, Window, div,
 };
 use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::link::Link;
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{Sizable, h_flex, v_flex};
 use rust_i18n::t;
@@ -59,7 +58,6 @@ pub fn view(
                     .ghost()
                     .xsmall()
                     .icon(IconName::ChevronLeft)
-                    .label(t!("diff.back_to_diff").to_string())
                     .tooltip_with_action(
                         t!("diff.back_to_diff").to_string(),
                         &crate::ui::root::PreviewMarkdown,
@@ -79,13 +77,15 @@ pub fn view(
                 .font_family(mono)
                 .child(t!("diff.preview_title", path = file.path).to_string()),
         )
-        .child(
-            div().text_size(text::SM).child(
-                Link::new("preview-open-github")
-                    .href(html_url(file))
-                    .child(t!("diff.preview_open_github").to_string()),
-            ),
-        );
+        .child({
+            let url = html_url(file);
+            kit::icon_button(
+                "preview-open-github",
+                IconName::ExternalLink,
+                t!("diff.preview_open_github").to_string(),
+            )
+            .on_click(move |_, _, cx| cx.open_url(&url))
+        });
     let root = v_flex()
         .id("markdown-preview")
         .debug_selector(|| "markdown-preview".into())

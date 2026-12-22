@@ -157,7 +157,7 @@ fn node_box(
                 Button::new(SharedString::from(id))
                     .ghost()
                     .xsmall()
-                    .icon(Icon::new(IconName::ArrowUpRight))
+                    .icon(Icon::new(IconName::CodeXml))
                     .tooltip(t!("note.key_editor").to_string())
                     .on_click(move |_, window, cx| edit(window, cx)),
             )

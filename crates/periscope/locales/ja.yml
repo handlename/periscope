@@ -171,7 +171,7 @@ pr:
   commits: コミット
   commits_load_failed: "コミットを読み込めませんでした: %{reason}"
   no_commits: コミットはありません。
-  back_to_commits: コミット一覧
+  back_to_commits: コミット一覧に戻る
   copy_sha: SHA をコピー
   sha_copied: コピーしました
   commit_loading: コミットを読み込み中…
@@ -193,7 +193,7 @@ artifacts:
   tab: アーティファクト
   none: この PR に公開されたアーティファクトはありません。
   load_failed: "アーティファクトを読み込めませんでした: %{reason}"
-  back: アーティファクト一覧
+  back: アーティファクト一覧に戻る
   markdown: Markdown
   html: HTML
   older_commit: 古いコミット
@@ -284,7 +284,7 @@ settings:
   no_github_remote: "%{path} には github.com の git remote がありません。"
   repos: リポジトリとクローン先
   add_repo: リポジトリを追加…
-  remove_repo: 削除
+  remove_repo: リポジトリを削除
   language: 言語
   tools: ツール
   tools_found: periscope が実行するプログラム
@@ -293,7 +293,7 @@ settings:
 draft:
   label_file: "下書き · ファイル"
   file_placeholder: このファイルへのコメントを書く
-  edit: 編集
+  edit: 下書きを編集
   post: 単発コメントとして送信
   save_tip: 送信するレビューに含めます
   post_tip: すぐに単独で送信します
@@ -313,7 +313,7 @@ draft:
   resume: 続きを書く
   unsaved_edit: "未保存の編集あり"
   label: 下書き
-  remove: 削除
+  remove: 下書きを削除
   label_reply: "下書き · 返信"
   reply_tip: このコメントのスレッドに入る返信を書き、レビューと一緒に送信します
 question:
@@ -468,8 +468,8 @@ reaction:
   rocket: ロケット
   eyes: 注目
 mermaid:
-  show_source: ソース
-  show_diagram: 図
+  show_source: ソースを表示
+  show_diagram: 図を表示
   enlarge: 拡大表示
   failed: "図を描けませんでした: %{reason}"
   svg_failed: "画像を描けませんでした: %{reason}"
