@@ -304,6 +304,7 @@ Sizes that are layout, not style (pane widths, the 72px severity column, the dia
 | `error_line(p, message)` | A one-line failure in the must color |
 | `scrim()` | The backdrop color behind a modal overlay |
 | `modal(p)` | A panel floating over the window on the scrim (Settings, the diagram viewer): `bg`, `line` border, `LG` radius, large shadow; the caller sets its size |
+| `write_preview(prefix, previewing, on_toggle)` | The **Write** / **Preview** switch above a comment input (the draft editor, the review summary): two ghost buttons, the shown one selected, the shortcut in their tooltip |
 | `hint(p, message)` | An empty state or footer note |
 | `toast(p)` | A short message floating at the bottom of the window (see Toasts below): `surface` card, `line` border, `LG` radius, large shadow, `MD` text |
 | `edited_tag(p, id, open)` | "edited" (`Pencil`, `XS`, `muted`, hoverable) after the location of a review point changed since the review; a click opens its edit history, and `open` keeps it in `fg` while the history shows |
