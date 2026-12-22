@@ -291,6 +291,7 @@ settings:
   not_found: not found
   saved: Settings saved.
 draft:
+  suggest_tip: Suggest a change to these lines
   label_file: "Draft · file"
   file_placeholder: Write a comment on this file
   edit: Edit
@@ -416,6 +417,7 @@ cmd:
   add_review_comment: "Draft: Add to the review"
   add_single_comment: "Draft: Post as a single comment"
   draft_preview: "Comment: Switch between writing and preview"
+  insert_suggestion: "Draft: Suggest a change"
   add_selection: "Conversation: Quote the selection in the question"
   find: "Pane: Find"
   find_next: "Pane: Find next"

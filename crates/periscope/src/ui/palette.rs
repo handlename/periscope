@@ -105,6 +105,10 @@ pub fn commands() -> Vec<(String, Box<dyn Action>)> {
         (t!("cmd.find").into(), Box::new(FindInPane)),
         (t!("cmd.draft_preview").into(), Box::new(ToggleDraftPreview)),
         (
+            t!("cmd.insert_suggestion").into(),
+            Box::new(InsertSuggestion),
+        ),
+        (
             t!("cmd.add_review_comment").into(),
             Box::new(AddReviewComment),
         ),
