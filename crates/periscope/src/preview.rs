@@ -45,6 +45,9 @@ pub fn state(dark: bool, locale: Option<&str>) -> AppState {
         Some("en") => Locale::En,
         _ => Locale::Ja,
     };
+    // The fixture answers below render translated text (the review point
+    // changes), so the fixture's language must be set before they are built.
+    rust_i18n::set_locale(settings.locale.code());
     settings.repos = ["example/api", "example/web"]
         .into_iter()
         .map(|repo| RepoSetting {
