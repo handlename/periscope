@@ -323,3 +323,43 @@ pub fn toast(p: &Palette) -> Div {
         .text_size(text::MD)
         .text_color(c(p.fg))
 }
+
+/// Switches a comment input between writing and its rendered text, above the
+/// input, as on GitHub: two ghost buttons, the shown one selected, with the
+/// shortcut in their tooltip. Element ids start with `prefix`
+/// (`draft-write`, `draft-preview`); `on_toggle` runs when the other one is
+/// clicked.
+pub fn write_preview(
+    prefix: &str,
+    previewing: bool,
+    on_toggle: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
+) -> Div {
+    use gpui_component::Selectable;
+    use gpui_component::button::{Button, ButtonVariants};
+    use rust_i18n::t;
+    let on_toggle = std::rc::Rc::new(on_toggle);
+    let mode = |name: &str, label: String, selected: bool| {
+        let on_toggle = on_toggle.clone();
+        let id = format!("{prefix}-{name}");
+        let button = Button::new(gpui::SharedString::from(id.clone()))
+            .ghost()
+            .xsmall()
+            .label(label)
+            .selected(selected)
+            .tooltip_with_action(
+                t!("draft.toggle_preview_tip").to_string(),
+                &crate::ui::root::ToggleDraftPreview,
+                None,
+            )
+            .on_click(move |_, window, cx| {
+                if !selected {
+                    on_toggle(window, cx);
+                }
+            });
+        div().debug_selector(move || id).child(button)
+    };
+    h_flex()
+        .gap_1()
+        .child(mode("write", t!("draft.write").to_string(), !previewing))
+        .child(mode("preview", t!("draft.preview").to_string(), previewing))
+}

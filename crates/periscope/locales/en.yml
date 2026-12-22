@@ -301,6 +301,7 @@ draft:
   write: Write
   preview: Preview
   nothing_to_preview: Nothing to preview
+  toggle_preview_tip: Switch between writing and preview
   label_lines: "Draft · lines %{start}–%{end}"
   placeholder: Write a comment on this line
   save: Add review comment
@@ -410,7 +411,7 @@ cmd:
   group_by_created_newest: "PR list: Group by creation date, newest first"
   add_review_comment: "Draft: Add to the review"
   add_single_comment: "Draft: Post as a single comment"
-  draft_preview: "Draft: Switch between writing and preview"
+  draft_preview: "Comment: Switch between writing and preview"
   add_selection: "Conversation: Quote the selection in the question"
   find: "Pane: Find"
   find_next: "Pane: Find next"

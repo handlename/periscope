@@ -232,6 +232,13 @@ pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
     (Some("Panes"), "left", "periscope.note.previousStep"),
     (Some("Panes"), "right", "periscope.note.nextStep"),
     (Some("Settings"), "escape", "periscope.settings.close"),
+    // In the summary's input the form handles Escape itself, after the emoji
+    // choices; its preview has no input.
+    (
+        Some("ReviewPreview"),
+        "escape",
+        "periscope.review.toggleForm",
+    ),
     // The key that opens Settings closes it again.
     (Some("Settings"), "cmd-,", "periscope.settings.close"),
     // Zed's image viewer keys.
