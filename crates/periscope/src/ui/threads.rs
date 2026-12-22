@@ -11,7 +11,7 @@ use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{Icon, Selectable, Sizable, h_flex, v_flex};
-use periscope_core::diff::{DiffLine, LineKind};
+use periscope_core::diff::{DiffLine, LineKind, Side};
 use periscope_core::mermaid::{self, Part};
 use periscope_core::pr::PrKey;
 use periscope_core::suggestion;
@@ -28,6 +28,8 @@ use crate::theme::{Palette, c, palette};
 use crate::theme::{alpha, radius, text};
 use crate::ui::details;
 use crate::ui::kit::{self, Tone};
+use crate::ui::root::InsertSuggestion;
+use crate::ui::suggest;
 
 /// The icon and the name of a reaction, in GitHub's order.
 pub fn reaction_icon(reaction: Reaction) -> (IconName, &'static str) {
@@ -112,7 +114,7 @@ impl ThreadsView {
                 .update(cx, |s, _| s.take_unsent(key, &unsent_target(&target)))
         });
         self.input.update(cx, |s, cx| {
-            s.set_value(text.unwrap_or_default(), window, cx);
+            super::fill(s, text.unwrap_or_default(), window, cx);
             s.focus(window, cx);
         });
         self.replying = Some(target);
@@ -150,8 +152,23 @@ impl ThreadsView {
         cx.notify();
     }
 
-    /// The reply button of `target`, or the box to write the reply in.
-    pub fn reply_box(&self, target: ReplyTarget, cx: &mut Context<Self>) -> AnyElement {
+    /// `reply_box` of a review thread.
+    pub fn thread_reply_box(&self, thread: &CommentThread, cx: &mut Context<Self>) -> AnyElement {
+        self.reply_box(
+            ReplyTarget::Thread(thread.root.id),
+            suggested_code(&thread.root),
+            cx,
+        )
+    }
+
+    /// The reply button of `target`, or the box to write the reply in, which
+    /// offers to suggest a change to `code` when given.
+    fn reply_box(
+        &self,
+        target: ReplyTarget,
+        code: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         if self.replying.as_ref() != Some(&target) {
             let state = self.state.read(cx);
             let unsent = state
@@ -174,9 +191,19 @@ impl ThreadsView {
                 )
                 .into_any_element();
         }
+        let suggest = code.map(|code| {
+            let input = self.input.clone();
+            move |window: &mut Window, cx: &mut gpui::App| {
+                suggest::insert(&input, &code, window, cx)
+            }
+        });
         v_flex()
             .id("reply-box")
             .debug_selector(|| "reply-box".into())
+            .when_some(suggest.clone(), |el, suggest| {
+                el.key_context("ReplyBox")
+                    .on_action(move |_: &InsertSuggestion, window, cx| suggest(window, cx))
+            })
             .gap_1()
             .child(Textarea::new(&self.input))
             .child(
@@ -203,10 +230,26 @@ impl ThreadsView {
                             .label(t!("draft.close").to_string())
                             .tooltip(t!("draft.close_tip").to_string())
                             .on_click(cx.listener(|this, _, _, cx| this.close_reply(cx))),
-                    ),
+                    )
+                    .when_some(suggest, |el, suggest| {
+                        el.child(div().flex_1()).child(suggest::button(
+                            "reply-suggest",
+                            &self.input,
+                            suggest,
+                        ))
+                    }),
             )
             .into_any_element()
     }
+}
+
+/// The code a suggestion in a reply to `root` starts from. None where GitHub
+/// takes no suggestion: on a whole file, deleted lines or an outdated line.
+fn suggested_code(root: &periscope_core::thread::ReviewComment) -> Option<String> {
+    if root.on_file || root.line.is_none() || root.side == Some(Side::Left) {
+        return None;
+    }
+    suggestion::code(&root.code(), root.line_count.max(1) as usize)
 }
 
 /// What a reply to `target` is kept under when its box closes unsent.
@@ -804,7 +847,7 @@ impl Render for ThreadsView {
                     p,
                 ));
             }
-            card = card.child(self.reply_box(ReplyTarget::Thread(root_id), cx));
+            card = card.child(self.thread_reply_box(thread, cx));
             items.push(card.into_any_element());
         }
         items.push(section(t!("threads.conversation").to_string(), p).into_any_element());
@@ -851,7 +894,7 @@ impl Render for ThreadsView {
                                 &folding,
                                 p,
                             ))
-                            .child(self.reply_box(ReplyTarget::Issue(comment.clone()), cx))
+                            .child(self.reply_box(ReplyTarget::Issue(comment.clone()), None, cx))
                             .into_any_element(),
                     );
                 }

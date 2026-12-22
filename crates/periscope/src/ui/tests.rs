@@ -2836,6 +2836,106 @@ fn a_draft_comment_can_be_previewed(cx: &mut TestAppContext) {
     assert!(text.starts_with("**bold**"));
 }
 
+#[gpui::test]
+fn a_suggestion_of_the_commented_lines_is_inserted(cx: &mut TestAppContext) {
+    let mut s = state();
+    if let Some(PrBody::Loaded { files, .. }) = s.bodies.get_mut(&key(1)) {
+        files[0].patch = Some("@@ -1,2 +1,3 @@\n-old\n+new\n+  more\n same".into());
+    }
+    let (root, cx) = setup_with(cx, s);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    let open = |cx: &mut VisualTestContext, side: DiffSide, start: usize, end: usize| {
+        cx.update(|window, cx| {
+            pane.update(cx, |p, cx| {
+                let range = DiffLineRange::new("src/lib.rs", side, start, end);
+                p.open_editor(&range, window, cx)
+            })
+        });
+        cx.run_until_parked();
+    };
+    let value = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let editor = pane.read(cx).editor.as_ref().unwrap();
+            editor.input.read(cx).value().to_string()
+        })
+    };
+
+    open(cx, DiffSide::Modified, 1, 2);
+    cx.simulate_input("How about");
+    let button = bounds(cx, "draft-suggest".into()).expect("the button");
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    // Typing goes on at the end of the code.
+    cx.simulate_input("!");
+    cx.run_until_parked();
+    assert_eq!(value(cx), "How about\n```suggestion\nnew\n  more!\n```\n");
+    // Nothing to insert into while the comment is shown rendered.
+    cx.simulate_keystrokes("shift-cmd-p");
+    cx.run_until_parked();
+    assert!(bounds(cx, "draft-suggest".into()).is_none());
+
+    open(cx, DiffSide::Modified, 3, 3);
+    cx.simulate_keystrokes("cmd-g");
+    cx.run_until_parked();
+    assert_eq!(value(cx), "```suggestion\nsame\n```\n");
+
+    // In a comment closed unsent, the block goes after what was written.
+    open(cx, DiffSide::Modified, 1, 1);
+    cx.simulate_input("Rename it");
+    open(cx, DiffSide::Modified, 3, 3);
+    open(cx, DiffSide::Modified, 1, 1);
+    cx.simulate_keystrokes("cmd-g");
+    cx.run_until_parked();
+    assert_eq!(value(cx), "Rename it\n```suggestion\nnew\n```\n");
+
+    // GitHub takes no suggestion on a deleted line or a whole file.
+    open(cx, DiffSide::Original, 1, 1);
+    assert!(bounds(cx, "draft-suggest".into()).is_none());
+    cx.simulate_keystrokes("cmd-g");
+    cx.run_until_parked();
+    assert_eq!(value(cx), "");
+    cx.update(|window, cx| pane.update(cx, |p, cx| p.open_file_editor("src/lib.rs", window, cx)));
+    cx.run_until_parked();
+    assert!(bounds(cx, "draft-suggest".into()).is_none());
+}
+
+#[gpui::test]
+fn a_reply_to_a_thread_takes_a_suggestion(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let _mocks = thread_mocks(&mut server);
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    let threads = cx.update(|_, cx| root.read(cx).pr_pane.read(cx).threads.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        threads.update(cx, |t, cx| {
+            t.start_reply(ReplyTarget::Thread(12), window, cx)
+        })
+    });
+    cx.run_until_parked();
+    let value = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| threads.read(cx).input.read(cx).value().to_string())
+    };
+    cx.simulate_keystrokes("cmd-g");
+    cx.run_until_parked();
+    assert_eq!(value(cx), "```suggestion\nnew\n```\n");
+
+    cx.update(|window, cx| {
+        let input = threads.read(cx).input.clone();
+        input.update(cx, |s, cx| s.set_value("", window, cx))
+    });
+    let button = bounds(cx, "reply-suggest".into()).expect("the button");
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(value(cx), "```suggestion\nnew\n```\n");
+}
+
 /// Opens the draft editor on line 1 of the new file with `body` typed in.
 fn type_comment(root: &Entity<RootView>, cx: &mut VisualTestContext, body: &str) {
     let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
