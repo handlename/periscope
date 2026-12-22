@@ -80,6 +80,10 @@ pub const COMMANDS: &[(&str, &str)] = &[
         "periscope::ToggleDraftPreview",
     ),
     (
+        "periscope.draft.insertSuggestion",
+        "periscope::InsertSuggestion",
+    ),
+    (
         "periscope.draft.addReviewComment",
         "periscope::AddReviewComment",
     ),
@@ -206,6 +210,13 @@ pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
     // Zed's key for moving to the agent panel.
     (None, "cmd-?", "periscope.conversation.focusInput"),
     (None, "cmd-g", "periscope.pane.findNext"),
+    // GitHub's key in its comment fields. A binding without a context counts
+    // as the innermost one, so this has to name the text field and come later.
+    (
+        Some("(DraftEditor || ReplyBox) > Input"),
+        "cmd-g",
+        "periscope.draft.insertSuggestion",
+    ),
     (None, "shift-cmd-g", "periscope.pane.findPrevious"),
     // The PR list's previous / next from any pane. A text field keeps them
     // for the start / end of its text.

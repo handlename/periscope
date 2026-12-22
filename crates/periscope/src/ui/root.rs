@@ -64,6 +64,7 @@ actions!(
         PreviewMarkdown,
         FindInPane,
         ToggleDraftPreview,
+        InsertSuggestion,
         AddReviewComment,
         AddSingleComment,
         AddSelectionToConversation,
@@ -573,7 +574,7 @@ impl RootView {
             if let Some(editor) = &p.editor {
                 editor
                     .input
-                    .update(cx, |s, cx| s.set_value(body, window, cx));
+                    .update(cx, |s, cx| crate::ui::fill(s, body, window, cx));
             }
         });
         cx.notify();
@@ -1413,6 +1414,10 @@ impl Render for RootView {
             }))
             .on_action(cx.listener(|this, _: &AddSingleComment, _, cx| {
                 this.pr_pane.update(cx, |p, cx| p.post_comment(cx))
+            }))
+            .on_action(cx.listener(|this, _: &InsertSuggestion, window, cx| {
+                this.pr_pane
+                    .update(cx, |p, cx| p.insert_suggestion(window, cx))
             }))
             .on_action(cx.listener(|this, _: &ToggleDraftPreview, window, cx| {
                 this.pr_pane

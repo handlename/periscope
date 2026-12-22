@@ -32,9 +32,78 @@ pub fn change(original: &[DiffLine], suggested: &str) -> Vec<DiffLine> {
     removed.chain(added).collect()
 }
 
+/// The code a suggestion on `lines` starts from: their text in the new file.
+/// None unless all `count` lines commented on are there, since the ones
+/// missing from it would be deleted when the suggestion is applied.
+pub fn code(lines: &[DiffLine], count: usize) -> Option<String> {
+    let code: Vec<&str> = lines
+        .iter()
+        .filter(|l| l.new_line.is_some())
+        .map(|l| l.text.as_str())
+        .collect();
+    (count > 0 && code.len() == count).then(|| code.join("\n"))
+}
+
+/// What to insert at byte `at` of the comment `text` to suggest a change to
+/// `code`: a suggestion block on lines of its own, and where in it the
+/// cursor goes, the end of the code. The fence is longer than any in `code`.
+pub fn insertion(text: &str, at: usize, code: &str) -> (String, usize) {
+    let (before, after) = text.split_at(at);
+    let ticks = code
+        .lines()
+        .map(|l| l.trim_start())
+        .map(|l| l.len() - l.trim_start_matches('`').len())
+        .max()
+        .unwrap_or(0);
+    let fence = "`".repeat(3.max(ticks + 1));
+    let start = if before.is_empty() || before.ends_with('\n') {
+        ""
+    } else {
+        "\n"
+    };
+    let end = if after.starts_with('\n') { "" } else { "\n" };
+    let head = format!("{start}{fence}suggestion\n{code}");
+    let cursor = head.len();
+    (format!("{head}\n{fence}{end}"), cursor)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_suggestion_starts_from_all_the_commented_lines() {
+        let patch = "@@ -1,3 +1,4 @@\n a\n-b\n+B\n+\n d";
+        assert_eq!(code(&lines_on(patch, 2, 3), 2).as_deref(), Some("B\n"));
+        assert_eq!(code(&lines_on(patch, 4, 5), 2), None, "line 5 is unknown");
+        assert_eq!(code(&[], 0), None);
+        let removed = &parse_patch(patch)[0].lines[1..2];
+        assert_eq!(code(removed, 1), None, "a deleted line");
+    }
+
+    #[test]
+    fn a_suggestion_block_goes_on_its_own_lines() {
+        let insert = |text: &str, at: usize, code: &str| {
+            let (block, cursor) = insertion(text, at, code);
+            format!(
+                "{}{}|{}{}",
+                &text[..at],
+                &block[..cursor],
+                &block[cursor..],
+                &text[at..]
+            )
+        };
+        assert_eq!(insert("", 0, "  a"), "```suggestion\n  a|\n```\n");
+        assert_eq!(insert("Hi", 2, "a"), "Hi\n```suggestion\na|\n```\n");
+        assert_eq!(
+            insert("Hi\n\nyou", 3, "a"),
+            "Hi\n```suggestion\na|\n```\nyou"
+        );
+        assert_eq!(
+            insert("", 0, "```rust\nx\n```"),
+            "````suggestion\n```rust\nx\n```|\n````\n"
+        );
+    }
 
     #[test]
     fn the_commented_lines_give_way_to_the_suggestion() {

@@ -11,10 +11,17 @@ pub enum Part<'a> {
 /// `text` cut at its ` ```mermaid ` blocks.
 pub fn split(text: &str) -> Vec<Part<'_>> {
     fenced(text, "mermaid")
+        .into_iter()
+        .map(|part| match part {
+            Part::Fenced(body) => Part::Fenced(body.trim_end()),
+            markdown => markdown,
+        })
+        .collect()
 }
 
 /// `text` cut at its blocks fenced as `lang`. A block that is never closed
-/// stays Markdown.
+/// stays Markdown. Bodies keep their last newline, which tells one blank line
+/// from none.
 pub fn fenced<'a>(text: &'a str, lang: &str) -> Vec<Part<'a>> {
     fenced_any(text, &[lang])
         .into_iter()
@@ -39,8 +46,8 @@ pub fn drawings(text: &str) -> Vec<Drawing<'_>> {
     fenced_any(text, &["mermaid", "svg"])
         .into_iter()
         .map(|(lang, body)| match lang {
-            Some("mermaid") => Drawing::Mermaid(body),
-            Some(_) => Drawing::Svg(body),
+            Some("mermaid") => Drawing::Mermaid(body.trim_end()),
+            Some(_) => Drawing::Svg(body.trim_end()),
             None => Drawing::Markdown(body),
         })
         .collect()
@@ -53,25 +60,27 @@ fn fenced_any<'a, 'l>(text: &'a str, langs: &[&'l str]) -> Vec<(Option<&'l str>,
     let mut rest = text;
     let mut markdown_start = 0;
     let mut offset = 0;
-    let mut open: Option<(&'l str, usize, usize)> = None;
+    // The language, the fence's length, and where the fence and the body start.
+    let mut open: Option<(&'l str, usize, usize, usize)> = None;
     while !rest.is_empty() {
         let len = rest.find('\n').map_or(rest.len(), |i| i + 1);
         let line = rest[..len].trim();
+        let info = line.trim_start_matches('`');
+        let ticks = line.len() - info.len();
         match open {
             None => {
-                if let Some(lang) = line
-                    .strip_prefix("```")
-                    .and_then(|l| langs.iter().find(|lang| l.trim() == **lang))
+                if ticks >= 3
+                    && let Some(lang) = langs.iter().find(|lang| info.trim() == **lang)
                 {
-                    open = Some((lang, offset, offset + len));
+                    open = Some((lang, ticks, offset, offset + len));
                 }
             }
-            Some((lang, fence, body)) if line == "```" => {
+            Some((lang, opened, fence, body)) if info.is_empty() && ticks >= opened => {
                 let before = text[markdown_start..fence].trim_matches('\n');
                 if !before.trim().is_empty() {
                     parts.push((None, before));
                 }
-                parts.push((Some(lang), text[body..offset].trim_end()));
+                parts.push((Some(lang), &text[body..offset]));
                 markdown_start = offset + len;
                 open = None;
             }
@@ -244,6 +253,25 @@ mod tests {
         assert!(!svg.contains("foreignObject"));
         assert!(!svg.contains("var("), "resvg reads no CSS variables");
         assert!(svg.contains("#e3e7ee"));
+    }
+
+    #[test]
+    fn a_longer_fence_holds_shorter_ones() {
+        let text = "````suggestion\n```rust\nx\n```\n````\nafter";
+        assert_eq!(
+            fenced(text, "suggestion"),
+            vec![Part::Fenced("```rust\nx\n```\n"), Part::Markdown("after")]
+        );
+        assert_eq!(
+            fenced("```suggestion\n\n```", "suggestion"),
+            vec![Part::Fenced("\n")],
+            "one blank line"
+        );
+        assert_eq!(
+            fenced("```suggestion\n```", "suggestion"),
+            vec![Part::Fenced("")],
+            "a deletion"
+        );
     }
 
     #[test]
