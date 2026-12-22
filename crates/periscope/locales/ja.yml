@@ -302,6 +302,7 @@ draft:
   write: 編集
   preview: プレビュー
   nothing_to_preview: プレビューする内容がありません
+  toggle_preview_tip: 編集とプレビューを切り替える
   label_lines: "下書き · %{start}〜%{end} 行目"
   placeholder: この行へのコメントを書く
   save: レビューコメントに追加
@@ -411,7 +412,7 @@ cmd:
   group_by_created_newest: "PR 一覧: 作成日別にまとめる (新しい順)"
   add_review_comment: "下書き: レビューに追加"
   add_single_comment: "下書き: 単発コメントとして送信"
-  draft_preview: "下書き: 編集とプレビューを切り替える"
+  draft_preview: "コメント: 編集とプレビューを切り替える"
   insert_suggestion: "下書き: 変更を提案"
   add_selection: "対話: 選択範囲を質問に引用"
   find: "ペイン: 検索"

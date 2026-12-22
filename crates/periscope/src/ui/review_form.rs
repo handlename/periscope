@@ -2,8 +2,9 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    App, AppContext, Context, Entity, EventEmitter, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, Styled, Subscription, Window, div, relative,
+    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight,
+    InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled, Subscription,
+    Window, div, relative, rems,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
@@ -19,13 +20,18 @@ use crate::app_state::{AppState, SubmitState, UnsentTarget};
 use crate::github::ReviewEvent;
 use crate::theme::text;
 use crate::theme::{c, palette};
-use crate::ui::{details, emoji, find, pr_pane, threads};
+use crate::ui::{details, emoji, find, kit, pr_pane, threads};
 
 /// The body and event of a review that carries the PR's drafts.
 pub struct ReviewForm {
     state: Entity<AppState>,
     key: PrKey,
     pub body: Entity<TextareaState>,
+    /// Whether the summary is shown rendered instead of being edited.
+    pub preview: bool,
+    /// Holds the keyboard while the summary is previewed: its input is not
+    /// drawn then.
+    preview_focus: FocusHandle,
     /// The emoji offered for the `:name` being typed in the body.
     pub emoji: Option<Completion>,
     /// Whether a review of this form is being sent, so the form closes once
@@ -43,6 +49,10 @@ pub struct ReviewForm {
 /// scroll, while the title, the summary and the buttons stay in view (like
 /// Zed's git panel, whose entries scroll above a pinned commit editor).
 const MAX_HEIGHT: f32 = 0.6;
+
+/// The most the summary's preview takes before it scrolls: the height the
+/// input grows to.
+const PREVIEW_MAX_HEIGHT: gpui::Rems = rems(super::GROWN_ROWS as f32 * 1.25);
 
 /// The review of the form was sent; the form is done and closes. A toast
 /// says it was sent.
@@ -101,6 +111,8 @@ impl ReviewForm {
             state,
             key,
             body,
+            preview: false,
+            preview_focus: cx.focus_handle(),
             emoji: None,
             sending: false,
             details: details::Toggled::new(),
@@ -143,6 +155,28 @@ impl ReviewForm {
 
     pub fn key(&self) -> &PrKey {
         &self.key
+    }
+
+    /// Whether the keyboard is in the summary or its preview.
+    pub fn has_focus(&self, window: &Window, cx: &App) -> bool {
+        self.body
+            .read(cx)
+            .focus_handle(cx)
+            .contains_focused(window, cx)
+            || self.preview_focus.contains_focused(window, cx)
+    }
+
+    /// Switches the summary between writing and the rendered text. The
+    /// keyboard stays in the form.
+    pub fn toggle_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.preview = !self.preview;
+        if self.preview {
+            self.emoji = None;
+            window.focus(&self.preview_focus, cx);
+        } else {
+            self.body.update(cx, |b, cx| b.focus(window, cx));
+        }
+        cx.notify();
     }
 
     /// The must points of the PR's note that still stand.
@@ -287,6 +321,42 @@ impl Render for ReviewForm {
                     )
             })
             .collect();
+        let preview = self.preview.then(|| {
+            kit::block(p)
+                .track_focus(&self.preview_focus)
+                .key_context("ReviewPreview")
+                .flex_shrink(1.)
+                .min_h_0()
+                .max_h(PREVIEW_MAX_HEIGHT)
+                .child(
+                    v_flex()
+                        .id("review-preview-scroll")
+                        .h_auto()
+                        .flex_shrink(1.)
+                        .min_h_0()
+                        .px_3()
+                        .py_2()
+                        .child(
+                            pr_pane::comment_preview(
+                                "review-preview-body",
+                                &self.body,
+                                &[],
+                                &folding,
+                                p,
+                                cx,
+                            )
+                            .text_color(c(p.fg)),
+                        )
+                        .overflow_y_scrollbar(),
+                )
+        });
+        let on_mode = {
+            let form = cx.entity().downgrade();
+            move |window: &mut Window, cx: &mut App| {
+                form.update(cx, |this, cx| this.toggle_preview(window, cx))
+                    .ok();
+            }
+        };
         let event_button = |id: &'static str, label: String, event: ReviewEvent| {
             Button::new(id)
                 .small()
@@ -386,7 +456,11 @@ impl Render for ReviewForm {
                     .overflow_y_scrollbar(),
             )
         })
-        .child(div().flex_none().child(Textarea::new(&self.body)))
+        .child(kit::write_preview("review", self.preview, on_mode).flex_none())
+        .map(|el| match preview {
+            Some(preview) => el.child(preview),
+            None => el.child(div().flex_none().child(Textarea::new(&self.body))),
+        })
         .when_some(choices, |el, choices| {
             el.child(div().flex_none().child(choices))
         })

@@ -45,13 +45,13 @@ An entry replaces the default with the same keystroke and context; `null` remove
 | `periscope.list.refresh` | Refresh the PR list | `shift-cmd-r` |  |
 | `periscope.pr.refresh` | Fetch the open PR again | `alt-cmd-r` |  |
 | `periscope.review.start` | Review the selected PR | `cmd-r` |  |
-| `periscope.review.toggleForm` | Show or hide the review form of the selected PR |  |  |
+| `periscope.review.toggleForm` | Show or hide the review form of the selected PR | `escape` (hides it) | `ReviewPreview` |
 | `periscope.review.comment` | Submit the review as a comment, with the summary in the review form |  |  |
 | `periscope.review.approve` | Approve the PR, with the summary in the review form |  |  |
 | `periscope.review.requestChanges` | Request changes, with the summary in the review form |  |  |
 | `periscope.pr.openInEditor` | Open the worktree in the editor | `cmd-o` |  |
 | `periscope.pane.find` | Find in the pane last clicked | `cmd-f` |  |
-| `periscope.draft.togglePreview` | Switch the draft comment between writing and preview | `shift-cmd-p` |  |
+| `periscope.draft.togglePreview` | Switch the draft comment, or the review summary, between writing and preview | `shift-cmd-p` |  |
 | `periscope.draft.insertSuggestion` | Insert a suggestion block with the lines the comment being written is on | `cmd-g` | `(DraftEditor \|\| ReplyBox) > Input` |
 | `periscope.draft.addReviewComment` | Add the comment being written to the review | `cmd-enter` | `DraftEditor` |
 | `periscope.draft.addSingleComment` | Post the comment being written now, on its own | `shift-cmd-enter` | `DraftEditor` |
@@ -124,4 +124,4 @@ The action names used before command IDs still work in keymap.json but are depre
 
 ## Contexts
 
-`Panes` is the main window outside text fields; `Settings` is the settings panel, which floats above the panes; `DraftEditor` is the comment being written on a diff line; `ReplyBox` is the reply being written to a review thread whose lines can take a suggestion. A binding without a context works everywhere.
+`Panes` is the main window outside text fields; `Settings` is the settings panel, which floats above the panes; `DraftEditor` is the comment being written on a diff line; `ReplyBox` is the reply being written to a review thread whose lines can take a suggestion; `ReviewPreview` is the previewed summary of the review form. A binding without a context works everywhere.

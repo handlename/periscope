@@ -943,8 +943,21 @@ impl PrPane {
         }
     }
 
-    /// Switches the draft editor between writing and the rendered comment.
+    /// Switches the text being written between writing and its preview: the
+    /// review summary when the keyboard is in the review form or no draft
+    /// editor is open, or else the draft comment.
     pub fn toggle_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let form = self
+            .open_form(cx)
+            .filter(|f| self.editor.is_none() || f.read(cx).has_focus(window, cx));
+        match form {
+            Some(form) => form.update(cx, |f, cx| f.toggle_preview(window, cx)),
+            None => self.toggle_editor_preview(window, cx),
+        }
+    }
+
+    /// Switches the draft editor between writing and the rendered comment.
+    fn toggle_editor_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(editor) = &mut self.editor else {
             return;
         };
@@ -1780,7 +1793,21 @@ impl PrPane {
                     let ((input, preview, completion, original), (postable, suggests), _) =
                         editor.as_ref()?;
                     let preview = preview.then(|| {
-                        comment_preview(input, original, &details, &on_toggle, &key, p, cx)
+                        comment_preview(
+                            "draft-preview-body",
+                            input,
+                            original,
+                            &threads::Folding {
+                                toggled: &details,
+                                on_toggle: &on_toggle,
+                                code: crate::theme::code_font(cx),
+                                commits: super::CommitLinks::default(),
+                                key: &key,
+                            },
+                            p,
+                            cx,
+                        )
+                        .into_any_element()
                     });
                     Some(draft_editor(
                         input,
@@ -2006,19 +2033,11 @@ fn draft_editor(
     let cancel = pane.clone();
     let discard = pane.clone();
     let previewing = preview.is_some();
-    let mode = |id: &'static str, label: String, selected: bool| {
+    let on_mode = {
         let pane = pane.clone();
-        Button::new(id)
-            .ghost()
-            .xsmall()
-            .label(label)
-            .selected(selected)
-            .on_click(move |_, window, cx: &mut App| {
-                if selected {
-                    return;
-                }
-                pane.update(cx, |this, cx| this.toggle_preview(window, cx));
-            })
+        move |window: &mut Window, cx: &mut App| {
+            pane.update(cx, |this, cx| this.toggle_editor_preview(window, cx))
+        }
     };
     // While emoji are offered, these keys choose among them instead of
     // reaching the input.
@@ -2038,30 +2057,17 @@ fn draft_editor(
             .debug_selector(|| EDITOR_ID.into()),
         on_key,
     )
-    .child(
-        h_flex()
-            .gap_1()
-            .child(mode(
-                "draft-write",
-                t!("draft.write").to_string(),
-                !previewing,
+    .child(kit::write_preview("draft", previewing, on_mode).when(
+        frame.suggests && !previewing,
+        |el| {
+            let pane = pane.clone();
+            el.child(div().flex_1()).child(suggest::button(
+                "draft-suggest",
+                input,
+                move |window, cx| pane.update(cx, |this, cx| this.insert_suggestion(window, cx)),
             ))
-            .child(mode(
-                "draft-preview",
-                t!("draft.preview").to_string(),
-                previewing,
-            ))
-            .when(frame.suggests && !previewing, |el| {
-                let pane = pane.clone();
-                el.child(div().flex_1()).child(suggest::button(
-                    "draft-suggest",
-                    input,
-                    move |window, cx| {
-                        pane.update(cx, |this, cx| this.insert_suggestion(window, cx))
-                    },
-                ))
-            }),
-    )
+        },
+    ))
     .child(match preview {
         Some(preview) => preview,
         None => Textarea::new(input).into_any_element(),
@@ -2132,16 +2138,16 @@ fn draft_editor(
     .into_any_element()
 }
 
-/// The draft comment rendered as GitHub would show it.
-fn comment_preview(
+/// The text of a comment being written, rendered as GitHub would show it.
+/// `id` names its elements.
+pub(crate) fn comment_preview(
+    id: &'static str,
     input: &Entity<TextareaState>,
     original: &[DiffLine],
-    toggled: &details::Toggled,
-    on_toggle: &details::OnToggle,
-    key: &PrKey,
+    folding: &threads::Folding,
     p: &Palette,
     cx: &App,
-) -> AnyElement {
+) -> gpui::Div {
     let text = input.read(cx).value().to_string();
     let body = if text.trim().is_empty() {
         div()
@@ -2150,16 +2156,10 @@ fn comment_preview(
             .into_any_element()
     } else {
         threads::body_view(
-            "draft-preview-body",
+            id,
             &text,
             original,
-            &threads::Folding {
-                toggled,
-                on_toggle,
-                code: crate::theme::code_font(cx),
-                commits: super::CommitLinks::default(),
-                key,
-            },
+            folding,
             &|id, text| {
                 gpui_component::text::TextView::markdown(SharedString::from(id), text)
                     .image_source(crate::images::source)
@@ -2169,11 +2169,13 @@ fn comment_preview(
         )
     };
     div()
-        .debug_selector(|| "draft-preview-body".into())
-        .min_h(px(64.))
+        .debug_selector(move || id.into())
+        .min_h(PREVIEW_MIN_HEIGHT)
         .child(body)
-        .into_any_element()
 }
+
+/// The least height a comment's preview takes.
+const PREVIEW_MIN_HEIGHT: gpui::Pixels = px(64.);
 
 /// The lines from `start` to `end` of the new file `path` in the PR's diff.
 pub(crate) fn lines_of_new_file(
@@ -2685,12 +2687,11 @@ impl Render for PrPane {
             _ => (None, None),
         };
         let form_open = self.open_form(cx).is_some();
-        // The form of another PR is not drawn: if the keyboard was in its
-        // summary, it goes back to the panes, where the actions still reach.
+        // The form of another PR is not drawn: if the keyboard was in it, it
+        // goes back to the panes, where the actions still reach.
         if !form_open
             && let Some(form) = &self.review_form
-            && gpui::Focusable::focus_handle(form.read(cx).body.read(cx), cx)
-                .contains_focused(window, cx)
+            && form.read(cx).has_focus(window, cx)
         {
             crate::ui::root::focus_panes(window, cx);
         }

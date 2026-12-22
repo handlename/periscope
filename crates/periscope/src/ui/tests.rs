@@ -790,6 +790,101 @@ fn emoji_are_completed_in_the_review_summary(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_review_summary_can_be_previewed(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let (state, pane) = cx.update(|_, cx| {
+        let r = root.read(cx);
+        (r.state.clone(), r.pr_pane.clone())
+    });
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    let editor_previews = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| pane.read(cx).editor.as_ref().unwrap().preview)
+    };
+    let form_focused = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            let form = pane.read(cx).review_form.clone().unwrap();
+            form.read(cx).has_focus(window, cx)
+        })
+    };
+    // A draft editor open beside the form keeps its own preview.
+    cx.update(|window, cx| {
+        pane.update(cx, |p, cx| {
+            let range = DiffLineRange::new("src/lib.rs", DiffSide::Modified, 1, 1);
+            p.open_editor(&range, window, cx)
+        })
+    });
+    cx.dispatch_action(ToggleReviewForm);
+    cx.run_until_parked();
+    cx.simulate_input("**Nice** work");
+    cx.run_until_parked();
+    assert!(bounds(cx, "review-preview-body".into()).is_none());
+
+    cx.simulate_keystrokes("shift-cmd-p");
+    cx.run_until_parked();
+    assert!(bounds(cx, "review-preview-body".into()).is_some());
+    assert!(form_focused(cx), "the keyboard stays in the form");
+    assert!(!editor_previews(cx));
+
+    // Back to writing, the text is kept and typing goes on.
+    cx.simulate_keystrokes("shift-cmd-p");
+    cx.run_until_parked();
+    assert!(bounds(cx, "review-preview-body".into()).is_none());
+    cx.simulate_input("!");
+    let text = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let form = pane.read(cx).review_form.clone().unwrap();
+            form.read(cx).body.read(cx).value().to_string()
+        })
+    };
+    assert_eq!(text(cx), "**Nice** work!");
+
+    // The button does the same.
+    let button = bounds(cx, "review-preview".into()).expect("preview button");
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(bounds(cx, "review-preview-body".into()).is_some());
+
+    // A long summary scrolls; the buttons stay in view.
+    cx.update(|window, cx| {
+        let form = pane.read(cx).review_form.clone().unwrap();
+        let body = form.read(cx).body.clone();
+        body.update(cx, |b, cx| {
+            b.set_value("A line.\n\n".repeat(80), window, cx)
+        });
+    });
+    cx.run_until_parked();
+    let form = bounds(cx, "review-form".into()).unwrap();
+    let actions = bounds(cx, "review-actions".into()).unwrap();
+    let preview = bounds(cx, "review-preview-body".into()).unwrap();
+    assert!(actions.bottom() <= form.bottom(), "{actions:?} in {form:?}");
+    assert!(preview.size.height > form.size.height, "{preview:?}");
+
+    // Escape closes the form from the preview too, keeping the summary.
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(bounds(cx, "review-form".into()).is_none());
+    cx.dispatch_action(ToggleReviewForm);
+    cx.run_until_parked();
+    assert!(text(cx).starts_with("A line."));
+    assert!(
+        bounds(cx, "review-preview-body".into()).is_none(),
+        "opens to write"
+    );
+
+    // With the keyboard in the draft editor, the shortcut is the draft's.
+    cx.update(|window, cx| {
+        let input = pane.read(cx).editor.as_ref().unwrap().input.clone();
+        input.update(cx, |s, cx| s.focus(window, cx));
+    });
+    cx.simulate_keystrokes("shift-cmd-p");
+    cx.run_until_parked();
+    assert!(editor_previews(cx));
+    assert!(bounds(cx, "review-preview-body".into()).is_none());
+}
+
+#[gpui::test]
 fn the_review_button_toggles_the_form_and_commands_submit(cx: &mut TestAppContext) {
     let mut server = mockito::Server::new();
     let _detail = pr_detail_mock(&mut server);
