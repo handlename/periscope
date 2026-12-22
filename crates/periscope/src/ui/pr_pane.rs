@@ -29,9 +29,7 @@ use periscope_core::prompt::{CommitInfo, FileChange};
 use periscope_core::suggestion;
 use rust_i18n::t;
 
-use crate::app_state::{
-    AppState, CommitBody, Draft, FileAt, PrBody, ReplyTarget, ThreadsBody, UnsentTarget,
-};
+use crate::app_state::{AppState, CommitBody, Draft, FileAt, PrBody, ThreadsBody, UnsentTarget};
 use crate::github::{Artifact, ArtifactKind, DraftComment, ReviewEvent};
 use crate::icons::IconName;
 use crate::theme::{Palette, c, palette};
@@ -39,7 +37,7 @@ use crate::theme::{alpha, radius, text};
 use crate::ui::find::{self, FindBar, FindOp, Findable};
 use crate::ui::review_form::{Dismissed, ReviewForm, Submitted};
 use crate::ui::threads::{self, JumpToThread, ThreadsView};
-use crate::ui::{artifacts, commits, details, diff_view, emoji, kit, markdown_preview};
+use crate::ui::{artifacts, commits, details, diff_view, emoji, kit, markdown_preview, suggest};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrTab {
@@ -861,7 +859,7 @@ impl PrPane {
             .or(body);
         input.update(cx, |s, cx| {
             if let Some(text) = text {
-                s.set_value(text, window, cx);
+                super::fill(s, text, window, cx);
             }
             s.focus(window, cx);
         });
@@ -910,6 +908,39 @@ impl PrPane {
         };
         emoji::insert(&editor.input, range, chosen, window, cx);
         self.emoji(true, cx);
+    }
+
+    /// The code a suggestion in the comment being written starts from. None
+    /// where GitHub takes no suggestion: on a whole file or deleted lines.
+    fn suggested_code(&self, cx: &App) -> Option<String> {
+        let editor = self.editor.as_ref()?;
+        let range = &editor.range;
+        if editor.on_file
+            || range.side() != DiffSide::Modified
+            || range.end_side() != DiffSide::Modified
+        {
+            return None;
+        }
+        let (start, end) = (range.start(), range.end());
+        let lines = lines_of_new_file(
+            self.state.read(cx),
+            &editor.key,
+            range.path(),
+            start as u32,
+            end as u32,
+        );
+        suggestion::code(&lines, (end + 1).saturating_sub(start))
+    }
+
+    /// Inserts a suggestion block with the lines the comment being written
+    /// is on.
+    pub fn insert_suggestion(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(code) = self.suggested_code(cx) else {
+            return;
+        };
+        if let Some(editor) = self.editor.as_ref().filter(|e| !e.preview) {
+            suggest::insert(&editor.input, &code, window, cx);
+        }
     }
 
     /// Switches the draft editor between writing and the rendered comment.
@@ -1539,9 +1570,9 @@ impl PrPane {
             } else {
                 Vec::new()
             };
-            let postable = self.can_post(cx);
+            let offers = (self.can_post(cx), self.suggested_code(cx).is_some());
             let editor = (e.input.clone(), e.preview, e.emoji.clone(), original);
-            (editor, postable, e.editing)
+            (editor, offers, e.editing)
         });
         let pane = cx.entity();
         let replies = self.threads.clone();
@@ -1715,8 +1746,7 @@ impl PrPane {
                     };
                     let is_resolved = resolved.contains(&id);
                     let pane = pane.clone();
-                    let reply =
-                        replies.update(cx, |t, cx| t.reply_box(ReplyTarget::Thread(id), cx));
+                    let reply = replies.update(cx, |t, cx| t.thread_reply_box(thread, cx));
                     return threads::inline_thread(
                         thread,
                         is_resolved,
@@ -1747,7 +1777,8 @@ impl PrPane {
                     return unsent_view(name, target, text, &pane, p);
                 }
                 let editor_view = |nested: bool, cx: &App| {
-                    let ((input, preview, completion, original), postable, ..) = editor.as_ref()?;
+                    let ((input, preview, completion, original), (postable, suggests), _) =
+                        editor.as_ref()?;
                     let preview = preview.then(|| {
                         comment_preview(input, original, &details, &on_toggle, &key, p, cx)
                     });
@@ -1759,6 +1790,7 @@ impl PrPane {
                         EditorFrame {
                             nested,
                             postable: *postable,
+                            suggests: *suggests,
                         },
                         p,
                     ))
@@ -1957,6 +1989,8 @@ struct EditorFrame {
     nested: bool,
     /// Whether it offers to post the comment on its own.
     postable: bool,
+    /// Whether it offers to insert a suggestion block.
+    suggests: bool,
 }
 
 fn draft_editor(
@@ -2016,7 +2050,17 @@ fn draft_editor(
                 "draft-preview",
                 t!("draft.preview").to_string(),
                 previewing,
-            )),
+            ))
+            .when(frame.suggests && !previewing, |el| {
+                let pane = pane.clone();
+                el.child(div().flex_1()).child(suggest::button(
+                    "draft-suggest",
+                    input,
+                    move |window, cx| {
+                        pane.update(cx, |this, cx| this.insert_suggestion(window, cx))
+                    },
+                ))
+            }),
     )
     .child(match preview {
         Some(preview) => preview,

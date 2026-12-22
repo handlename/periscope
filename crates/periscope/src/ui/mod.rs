@@ -22,17 +22,31 @@ pub mod question;
 pub mod review_form;
 pub mod root;
 pub mod settings_view;
+pub mod suggest;
 pub mod threads;
 
 /// The most lines a text field grows to as text is typed into it; past
 /// this it scrolls.
 pub const GROWN_ROWS: usize = 16;
 
+/// Puts `text` in a field with the cursor after it, where writing goes on.
+pub fn fill(
+    input: &mut TextareaState,
+    text: String,
+    window: &mut Window,
+    cx: &mut Context<TextareaState>,
+) {
+    let end = text.len();
+    input.set_value(text, window, cx);
+    input.set_selected_range(end..end, cx);
+}
+
 #[cfg(test)]
 mod tests;
 
-use gpui::{InteractiveElement, ParentElement};
+use gpui::{Context, InteractiveElement, ParentElement, Window};
 use gpui_component::clipboard::Clipboard;
+use gpui_component::input::TextareaState;
 use periscope_core::commit_links::{CommitRef, link_commits};
 use periscope_core::pr::PrKey;
 use rust_i18n::t;
