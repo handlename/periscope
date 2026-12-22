@@ -939,14 +939,15 @@ impl Render for SettingsView {
                         .child(r.path.display().to_string()),
                 )
                 .child(
-                    Button::new(SharedString::from(format!("repo-remove-{id}")))
-                        .ghost()
-                        .small()
-                        .label(t!("settings.remove_repo").to_string())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.repos.retain(|r| r.id != id);
-                            this.save(window, cx);
-                        })),
+                    kit::icon_button(
+                        SharedString::from(format!("repo-remove-{id}")),
+                        crate::icons::IconName::Trash,
+                        t!("settings.remove_repo").to_string(),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.repos.retain(|r| r.id != id);
+                        this.save(window, cx);
+                    })),
                 )
         }));
         // The chosen segment also gets an `accent` outline: the selected

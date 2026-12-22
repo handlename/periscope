@@ -15,6 +15,7 @@ use periscope_core::quote::{Source, quote};
 use rust_i18n::t;
 
 use crate::app_state::{AppState, PrBody, ReviewDisplay};
+use crate::icons::IconName;
 use crate::theme::{Palette, c, palette, severity_colors};
 use crate::theme::{alpha, radius, text};
 use crate::ui::find::{self, FindBar, FindOp, Findable};
@@ -729,7 +730,12 @@ impl NotePane {
                 Button::new("step-prev")
                     .small()
                     .outline()
-                    .label(t!("diagram.prev").to_string())
+                    .icon(IconName::ChevronLeft)
+                    .tooltip_with_action(
+                        t!("diagram.prev").to_string(),
+                        &crate::ui::root::PrevStep,
+                        None,
+                    )
                     .on_click(cx.listener(|this, _, _, cx| this.step_by(-1, cx))),
             )
             .child(dots)
@@ -738,7 +744,12 @@ impl NotePane {
                     Button::new("step-next")
                         .small()
                         .outline()
-                        .label(t!("diagram.next").to_string())
+                        .icon(IconName::ChevronRight)
+                        .tooltip_with_action(
+                            t!("diagram.next").to_string(),
+                            &crate::ui::root::NextStep,
+                            None,
+                        )
                         .on_click(cx.listener(|this, _, _, cx| this.step_by(1, cx))),
                 ),
             );

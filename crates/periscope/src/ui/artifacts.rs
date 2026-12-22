@@ -9,8 +9,7 @@ use gpui::{
     AnyElement, App, FontWeight, InteractiveElement, IntoElement, ParentElement, ScrollHandle,
     SharedString, StatefulInteractiveElement, Styled, Window, div,
 };
-use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::link::Link;
+use gpui_component::button::Button;
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{Sizable, h_flex, v_flex};
 use periscope_core::pr::PrKey;
@@ -181,12 +180,12 @@ pub fn view(
         .border_color(c(p.line))
         .child(
             div().debug_selector(|| "artifact-back".into()).child(
-                Button::new("artifact-back")
-                    .ghost()
-                    .xsmall()
-                    .icon(IconName::ChevronLeft)
-                    .label(t!("artifacts.back").to_string())
-                    .on_click(move |_, window, cx| on_back(window, cx)),
+                kit::icon_button(
+                    "artifact-back",
+                    IconName::ChevronLeft,
+                    t!("artifacts.back").to_string(),
+                )
+                .on_click(move |_, window, cx| on_back(window, cx)),
             ),
         );
     let header = v_flex()
@@ -216,10 +215,14 @@ pub fn view(
                 .child(facts(artifact, head_sha, HEADER_AVATAR, p, mono.clone()))
                 // An HTML artifact has its own button for this below.
                 .when(artifact.kind != ArtifactKind::Html, |el| {
+                    let url = github_url(key);
                     el.child(
-                        Link::new("artifact-open-github")
-                            .href(github_url(key))
-                            .child(t!("artifacts.open_github").to_string()),
+                        kit::icon_button(
+                            "artifact-open-github",
+                            IconName::ExternalLink,
+                            t!("artifacts.open_github").to_string(),
+                        )
+                        .on_click(move |_, _, cx| cx.open_url(&url)),
                     )
                 }),
         );

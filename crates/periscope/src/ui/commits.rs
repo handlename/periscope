@@ -8,12 +8,10 @@ use gpui::{
     AnyElement, App, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
     ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::clipboard::Clipboard;
 use gpui_component::diff::{Diff, DiffState};
-use gpui_component::link::Link;
 use gpui_component::scroll::ScrollableElement;
-use gpui_component::{Sizable, h_flex, v_flex};
+use gpui_component::{h_flex, v_flex};
 use periscope_core::commit_links::CommitRef;
 use periscope_core::pr::PrKey;
 use periscope_core::prompt::CommitInfo;
@@ -145,12 +143,12 @@ pub fn view(
         .border_color(c(p.line))
         .child(
             div().debug_selector(|| "commit-back".into()).child(
-                Button::new("commit-back")
-                    .ghost()
-                    .xsmall()
-                    .icon(IconName::ChevronLeft)
-                    .label(t!("pr.back_to_commits").to_string())
-                    .on_click(move |_, window, cx| on_back(window, cx)),
+                kit::icon_button(
+                    "commit-back",
+                    IconName::ChevronLeft,
+                    t!("pr.back_to_commits").to_string(),
+                )
+                .on_click(move |_, window, cx| on_back(window, cx)),
             ),
         )
         .when(!in_pr, |el| {
@@ -230,11 +228,15 @@ pub fn view(
                             ),
                         ),
                 )
-                .child(
-                    Link::new("commit-open-github")
-                        .href(commit.html_url())
-                        .child(t!("pr.commit_open_github").to_string()),
-                ),
+                .child({
+                    let url = commit.html_url();
+                    kit::icon_button(
+                        "commit-open-github",
+                        IconName::ExternalLink,
+                        t!("pr.commit_open_github").to_string(),
+                    )
+                    .on_click(move |_, _, cx| cx.open_url(&url))
+                }),
         )
         .when(!message.is_empty(), |el| {
             el.child(

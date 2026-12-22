@@ -4,10 +4,11 @@
 //! a `debug_selector` or a click handler. Reach for these before styling a
 //! `div` by hand: a heading, badge, panel, or error line that looks the same
 //! everywhere is the point of the design system. Actions stay gpui-component
-//! `Button`s.
+//! `Button`s; [`icon_button`] sets one up.
 
 use gpui::{Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Styled, div};
 use gpui_component::Sizable;
+use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::{h_flex, v_flex};
 use periscope_core::note::Severity;
 
@@ -206,6 +207,17 @@ pub fn meta_row(p: &Palette) -> Div {
         .gap_2()
         .text_size(text::SM)
         .text_color(c(p.muted))
+}
+
+/// A quiet action shown as an icon alone: a ghost `xsmall` button with its
+/// name in the tooltip. UI_DESIGN.md section 6 says which actions may drop
+/// their label.
+pub fn icon_button(
+    id: impl Into<gpui::ElementId>,
+    icon: crate::icons::IconName,
+    name: impl Into<gpui::SharedString>,
+) -> Button {
+    Button::new(id).ghost().xsmall().icon(icon).tooltip(name)
 }
 
 /// A one-line failure message in the must color, `SM` text.
