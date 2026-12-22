@@ -350,13 +350,14 @@ impl Render for ReviewForm {
                     )
                     .child(div().flex_1().min_w_0().text_color(c(p.fg)).child(body))
                     .child(
-                        Button::new(SharedString::from(format!("form-remove-draft-{id}")))
-                            .ghost()
-                            .xsmall()
-                            .label(t!("draft.remove").to_string())
-                            .on_click(move |_, _, cx| {
-                                app.update(cx, |s, cx| s.remove_draft(&key, id, cx));
-                            }),
+                        crate::ui::kit::icon_button(
+                            SharedString::from(format!("form-remove-draft-{id}")),
+                            crate::icons::IconName::Trash,
+                            t!("draft.remove").to_string(),
+                        )
+                        .on_click(move |_, _, cx| {
+                            app.update(cx, |s, cx| s.remove_draft(&key, id, cx));
+                        }),
                     )
             })
             .collect();

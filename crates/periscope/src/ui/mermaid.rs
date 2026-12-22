@@ -176,25 +176,26 @@ fn diagram(
                 move || format!("mermaid-toggle-{id}")
             })
             .child(
-                Button::new(gpui::SharedString::from(format!("mermaid-toggle-{id}")))
-                    .ghost()
-                    .xsmall()
-                    .label(
-                        if source_shown {
-                            t!("mermaid.show_diagram")
-                        } else {
-                            t!("mermaid.show_source")
-                        }
-                        .to_string(),
+                {
+                    let (icon, name) = if source_shown {
+                        (IconName::Image, t!("mermaid.show_diagram"))
+                    } else {
+                        (IconName::Code, t!("mermaid.show_source"))
+                    };
+                    super::kit::icon_button(
+                        gpui::SharedString::from(format!("mermaid-toggle-{id}")),
+                        icon,
+                        name.to_string(),
                     )
-                    .on_click(move |_, window, _| {
-                        SOURCE_SHOWN.with_borrow_mut(|s| {
-                            if !s.remove(&id) {
-                                s.insert(id.clone());
-                            }
-                        });
-                        window.refresh();
-                    }),
+                }
+                .on_click(move |_, window, _| {
+                    SOURCE_SHOWN.with_borrow_mut(|s| {
+                        if !s.remove(&id) {
+                            s.insert(id.clone());
+                        }
+                    });
+                    window.refresh();
+                }),
             )
     };
     let open = {

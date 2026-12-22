@@ -1728,18 +1728,18 @@ impl PrPane {
                     .opacity(0.)
                     .group_hover("diff-line", |s| s.opacity(1.))
                     .child(
-                        Button::new(marker.id().clone())
-                            .ghost()
-                            .xsmall()
-                            .icon(Icon::new(IconName::ExternalLink))
-                            .tooltip(marker.label().clone())
-                            .on_click(move |_, _, cx| {
-                                pane.update(cx, |this, cx| {
-                                    this.line = Some((key.clone(), at.clone()));
-                                    this.hovered = None;
-                                    this.open_line(cx);
-                                })
-                            }),
+                        kit::icon_button(
+                            marker.id().clone(),
+                            IconName::CodeXml,
+                            marker.label().clone(),
+                        )
+                        .on_click(move |_, _, cx| {
+                            pane.update(cx, |this, cx| {
+                                this.line = Some((key.clone(), at.clone()));
+                                this.hovered = None;
+                                this.open_line(cx);
+                            })
+                        }),
                     )
                     .into_any_element()
             })
@@ -2378,26 +2378,30 @@ fn draft_header(
                     div()
                         .debug_selector(move || format!("draft-edit-{id}"))
                         .child(
-                            Button::new(SharedString::from(format!("draft-edit-{id}")))
-                                .ghost()
-                                .xsmall()
-                                .label(t!("draft.edit").to_string())
-                                .on_click(move |_, window, cx: &mut App| {
+                            kit::icon_button(
+                                SharedString::from(format!("draft-edit-{id}")),
+                                IconName::Pencil,
+                                t!("draft.edit").to_string(),
+                            )
+                            .on_click(
+                                move |_, window, cx: &mut App| {
                                     pane.update(cx, |this, cx| this.edit_draft(id, window, cx));
-                                }),
+                                },
+                            ),
                         ),
                 )
                 .child(
                     div()
                         .debug_selector(move || format!("draft-remove-{id}"))
                         .child(
-                            Button::new(SharedString::from(format!("draft-remove-{id}")))
-                                .ghost()
-                                .xsmall()
-                                .label(t!("draft.remove").to_string())
-                                .on_click(move |_, _, cx: &mut App| {
-                                    state.update(cx, |s, cx| s.remove_draft(&key, id, cx));
-                                }),
+                            kit::icon_button(
+                                SharedString::from(format!("draft-remove-{id}")),
+                                IconName::Trash,
+                                t!("draft.remove").to_string(),
+                            )
+                            .on_click(move |_, _, cx: &mut App| {
+                                state.update(cx, |s, cx| s.remove_draft(&key, id, cx));
+                            }),
                         ),
                 ),
         )
@@ -2756,15 +2760,23 @@ impl Render for PrPane {
                             }),
                     )
                     .child(
-                        Link::new("open-github")
-                            .href(url)
-                            .child(t!("pr.open_github").to_string()),
+                        kit::icon_button(
+                            "open-github",
+                            IconName::ExternalLink,
+                            t!("pr.open_github").to_string(),
+                        )
+                        .on_click(move |_, _, cx| cx.open_url(&url)),
                     )
                     .child(
                         Button::new("open-editor")
                             .ghost()
                             .xsmall()
-                            .label(t!("pr.open_editor").to_string())
+                            .icon(IconName::CodeXml)
+                            .tooltip_with_action(
+                                t!("pr.open_editor").to_string(),
+                                &crate::ui::root::OpenInEditor,
+                                None,
+                            )
                             .on_click({
                                 let state = self.state.clone();
                                 let key = key.clone();
@@ -2808,13 +2820,22 @@ impl Render for PrPane {
                                     Button::new("toggle-files")
                                         .ghost()
                                         .xsmall()
-                                        .label(if self.show_files {
-                                            t!("pr.hide_files").to_string()
-                                        } else {
-                                            t!("pr.show_files").to_string()
-                                        })
+                                        // `accent` while shown: the selected fill alone is
+                                        // the header's own color in some themes.
+                                        .icon(
+                                            Icon::new(IconName::ListTree)
+                                                .when(self.show_files, |icon| {
+                                                    icon.text_color(c(p.accent))
+                                                }),
+                                        )
+                                        .selected(self.show_files)
+                                        .toggled(self.show_files)
                                         .tooltip_with_action(
-                                            t!("menu.toggle_files").to_string(),
+                                            if self.show_files {
+                                                t!("pr.hide_files").to_string()
+                                            } else {
+                                                t!("pr.show_files").to_string()
+                                            },
                                             &crate::ui::root::ToggleFileTree,
                                             None,
                                         )

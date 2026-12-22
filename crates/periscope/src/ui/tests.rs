@@ -2163,6 +2163,13 @@ fn every_icon_the_ui_draws_is_served() {
         IconName::Eye,
         IconName::EyeOff,
         IconName::X,
+        IconName::ChevronLeft,
+        IconName::ChevronRight,
+        IconName::Code,
+        IconName::CodeXml,
+        IconName::ExternalLink,
+        IconName::Image,
+        IconName::ListTree,
     ];
     for icon in reactions.into_iter().chain(marks) {
         let path = icon.path();
