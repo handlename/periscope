@@ -110,7 +110,7 @@
         },
         "location": {
           "type": "string",
-          "description": "path:line"
+          "description": "path:line, with the full path from the repository root."
         },
         "code": {
           "$ref": "#/definitions/CodeExcerpt"
@@ -359,7 +359,7 @@
         },
         "location": {
           "type": "string",
-          "description": "path:line of the definition."
+          "description": "path:line of the definition, with the full path from the repository root."
         },
         "change": {
           "type": "string",
