@@ -96,7 +96,7 @@ The names for the parts of the main window. Each number in the figure matches a 
 
 ![The main window of periscope, with the parts numbered](doc/images/screen-anatomy.png)
 
-The figure was taken from a debug build with `PERISCOPE_PREVIEW=light` and one-off tooling, and is not generated from the repository, so a part that moves keeps its old place in the figure until it is redrawn. Parts that do not appear in it have no place: the list filter (2) was removed, and the clone path prompt (11) and the stack (20) appear only for some PRs. Parts that appear only in some states are not in it either: the call tree in the note pane, the draft editor in the diff, the review form, and the Settings view.
+The figure was taken on macOS from a debug build with `PERISCOPE_PREVIEW=light`, `PERISCOPE_PREVIEW_LOCALE=en`, `PERISCOPE_PREVIEW_TAB=diff` and `PERISCOPE_PREVIEW_WINDOW=1800x1000`, numbered with one-off tooling, and is not generated from the repository, so a part that moves keeps its old place in the figure until it is redrawn. Parts that do not appear in it have no place: the list filter (2) was removed, and the clone path prompt (11) and the stack (20) appear only for some PRs. The diagram in the note pane has no number. Parts that appear only in some states are not in it either: the call tree in the note pane, the draft editor in the diff, the review form, and the Settings view.
 
 | # | Term | Identifier | UI label (en) | UI label (ja) | Definition |
 |---|---|---|---|---|---|
