@@ -5796,3 +5796,173 @@ fn pr_tabs_that_do_not_fit_move_to_a_menu(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|_, cx| pane.read(cx).tab), PrTab::Artifacts);
     assert!(bounds(cx, "pr-tab-count-artifacts".into()).is_some());
 }
+
+/// Where to press in the diff's row of `line` on `side`: its line number, its
+/// "+" button, and its code.
+struct DiffRow {
+    number: gpui::Point<Pixels>,
+    add: gpui::Point<Pixels>,
+    code: gpui::Point<Pixels>,
+}
+
+fn diff_row(cx: &mut VisualTestContext, side: DiffSide, line: usize) -> DiffRow {
+    // The button that opens a line in the editor sits in a lane between the
+    // line numbers and the code; the "+" button comes right after the lane.
+    let lane = bounds(cx, format!("diff-open-line-{side:?}-{line}-src/lib.rs"))
+        .unwrap_or_else(|| panic!("no row for {side:?} {line}"));
+    let y = lane.center().y;
+    DiffRow {
+        number: point(lane.left() - px(12.), y),
+        add: point(lane.center().x + px(28.), y),
+        code: point(lane.right() + px(60.), y),
+    }
+}
+
+/// The PR pane showing the diff of a file with a replaced line.
+fn setup_diff_rows(cx: &mut TestAppContext) -> (Entity<PrPane>, &mut VisualTestContext) {
+    let mut s = state();
+    if let Some(PrBody::Loaded { files, .. }) = s.bodies.get_mut(&key(1)) {
+        files[0].patch = Some("@@ -1,4 +1,5 @@\n a\n-old\n+new\n+more\n b\n c".into());
+    }
+    let (root, cx) = setup_with(cx, s);
+    let (state, pane) = cx.update(|_, cx| {
+        let r = root.read(cx);
+        (r.state.clone(), r.pr_pane.clone())
+    });
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    (pane, cx)
+}
+
+/// Moves to `at` and presses there, with a frame drawn before the release, as
+/// between a person's press and release.
+fn press(cx: &mut VisualTestContext, at: gpui::Point<Pixels>, modifiers: Modifiers) {
+    cx.simulate_mouse_move(at, None, modifiers);
+    cx.run_until_parked();
+    cx.simulate_mouse_down(at, gpui::MouseButton::Left, modifiers);
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+fn drag(cx: &mut VisualTestContext, from: gpui::Point<Pixels>, to: gpui::Point<Pixels>) {
+    press(cx, from, Modifiers::default());
+    cx.simulate_mouse_move(to, gpui::MouseButton::Left, Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_mouse_up(to, gpui::MouseButton::Left, Modifiers::default());
+    cx.run_until_parked();
+}
+
+fn click(cx: &mut VisualTestContext, at: gpui::Point<Pixels>, modifiers: Modifiers) {
+    press(cx, at, modifiers);
+    cx.simulate_mouse_up(at, gpui::MouseButton::Left, modifiers);
+    cx.run_until_parked();
+}
+
+/// The lines the open editor comments on.
+fn commented_lines(pane: &Entity<PrPane>, cx: &mut VisualTestContext) -> DiffLineRange {
+    cx.update(|_, cx| {
+        let editor = pane.read(cx).editor.as_ref().expect("an editor is open");
+        editor.range.clone()
+    })
+}
+
+#[gpui::test]
+fn line_numbers_dragged_across_get_a_range_comment(cx: &mut TestAppContext) {
+    let (pane, cx) = setup_diff_rows(cx);
+    let from = diff_row(cx, DiffSide::Modified, 2);
+    let to = diff_row(cx, DiffSide::Modified, 4);
+    drag(cx, from.number, to.number);
+    click(cx, to.add, Modifiers::default());
+    assert_eq!(
+        commented_lines(&pane, cx),
+        DiffLineRange::new("src/lib.rs", DiffSide::Modified, 2, 4)
+    );
+}
+
+/// The test platform lays out no text, so no code can be selected in it: this
+/// covers the lines taken from the drag alone.
+#[test]
+fn a_text_selection_is_on_the_lines_it_was_dragged_across() {
+    let patch = "@@ -1,4 +1,5 @@\n a\n-old\n+new\n+more\n b\n c";
+    let at = |side, line| DiffLinePosition::new("src/lib.rs", side, line);
+    let lines = |from: &DiffLinePosition, to: &DiffLinePosition, text: &str| {
+        crate::ui::pr_pane::dragged_lines(Some(patch), from, to, text)
+            .map(|r| (r.side(), r.start(), r.end()))
+    };
+    let (old, new) = (DiffSide::Original, DiffSide::Modified);
+    assert_eq!(
+        lines(&at(new, 2), &at(new, 4), "new\nmore\nb"),
+        Some((new, 2, 4))
+    );
+    assert_eq!(
+        lines(&at(new, 4), &at(new, 2), "new\nmore\nb"),
+        Some((new, 2, 4)),
+        "upwards"
+    );
+    assert_eq!(
+        lines(&at(new, 2), &at(new, 4), "new\nmore\n"),
+        Some((new, 2, 3)),
+        "nothing is selected on the last line"
+    );
+    assert_eq!(
+        lines(&at(old, 2), &at(new, 3), "old"),
+        Some((old, 2, 2)),
+        "a selection stays on the side it started on"
+    );
+}
+
+#[gpui::test]
+fn shift_clicks_get_a_range_comment(cx: &mut TestAppContext) {
+    let (pane, cx) = setup_diff_rows(cx);
+    let from = diff_row(cx, DiffSide::Modified, 4);
+    let to = diff_row(cx, DiffSide::Modified, 2);
+    click(cx, from.number, Modifiers::default());
+    click(cx, to.number, Modifiers::shift());
+    click(cx, to.add, Modifiers::default());
+    assert_eq!(
+        commented_lines(&pane, cx),
+        DiffLineRange::new("src/lib.rs", DiffSide::Modified, 2, 4)
+    );
+}
+
+#[gpui::test]
+fn a_shift_click_on_code_extends_the_drag_from_where_it_started(cx: &mut TestAppContext) {
+    let (pane, cx) = setup_diff_rows(cx);
+    let from = diff_row(cx, DiffSide::Modified, 2);
+    let to = diff_row(cx, DiffSide::Modified, 4);
+    click(cx, from.code, Modifiers::default());
+    click(cx, to.code, Modifiers::shift());
+    let dragged = cx.update(|_, cx| pane.read(cx).dragged.clone());
+    let at = |line| DiffLinePosition::new("src/lib.rs", DiffSide::Modified, line);
+    assert_eq!(dragged, Some((key(1), at(2), Some(at(4)))));
+}
+
+#[gpui::test]
+fn line_numbers_dragged_across_the_sides_get_a_range_comment(cx: &mut TestAppContext) {
+    let (pane, cx) = setup_diff_rows(cx);
+    let removed = diff_row(cx, DiffSide::Original, 2);
+    let to = diff_row(cx, DiffSide::Modified, 3);
+    // The old line number is in the first of the two columns.
+    let from = point(removed.number.x - px(30.), removed.number.y);
+    drag(cx, from, to.number);
+    click(cx, to.add, Modifiers::default());
+    assert_eq!(
+        commented_lines(&pane, cx),
+        DiffLineRange::new("src/lib.rs", DiffSide::Original, 2, 3)
+            .with_end_side(DiffSide::Modified)
+    );
+}
+
+#[gpui::test]
+fn the_add_button_outside_the_selection_comments_on_its_line(cx: &mut TestAppContext) {
+    let (pane, cx) = setup_diff_rows(cx);
+    let from = diff_row(cx, DiffSide::Modified, 2);
+    let to = diff_row(cx, DiffSide::Modified, 3);
+    let other = diff_row(cx, DiffSide::Modified, 5);
+    drag(cx, from.number, to.number);
+    click(cx, other.add, Modifiers::default());
+    let line = DiffLineRange::new("src/lib.rs", DiffSide::Modified, 5, 5);
+    assert_eq!(commented_lines(&pane, cx), line);
+}
