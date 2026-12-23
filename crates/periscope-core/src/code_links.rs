@@ -5,6 +5,15 @@ use crate::note::{PointTarget, parse_location};
 /// The URL scheme of links [`link_locations`] makes.
 pub const SCHEME: &str = "periscope-diff:";
 
+/// Added after every question, so the agent writes code locations the way
+/// [`link_locations`] finds them.
+pub const ANSWER_INSTRUCTIONS: &str = "## Code locations\n\n\
+periscope links the code locations in your answer to the PR's diff, but only when the path is complete:\n\n\
+- Write each location as inline code holding the file's full path from the repository root and a line number of the new file, such as `src/config/load.rs:42`, or `src/config/load.rs:42-50` for several lines.\n\
+- Write the full path every time. Never shorten it to the file name (`load.rs:42`), even when you have already named the file or its directory.\n\
+- When you point to a file as a whole, give the line where its relevant part starts.\n\
+- Put one location in each inline code, and do not make it a link yourself.\n";
+
 /// `markdown` with each code location of a file `in_diff` shows (`path:12`,
 /// `path:10-20`, `path:L10-L20`, `path#L7`, bare or as inline code) made a
 /// link to [`SCHEME`] and the location. Fenced code blocks and existing
@@ -109,6 +118,20 @@ mod tests {
             parse_link("periscope-diff:src/lib.rs:3-5").map(|t| (t.start, t.end)),
             Some((3, 5))
         );
+    }
+
+    #[test]
+    fn the_instructed_forms_become_links() {
+        let linked = link_locations(ANSWER_INSTRUCTIONS, |p| p == "src/config/load.rs");
+        for (code, lines) in [
+            ("src/config/load.rs:42", "42-42"),
+            ("src/config/load.rs:42-50", "42-50"),
+        ] {
+            assert!(linked.contains(&format!(
+                "[`{code}`](periscope-diff:src/config/load.rs:{lines})"
+            )));
+        }
+        assert!(linked.contains("(`load.rs:42`)"), "a bare name is no link");
     }
 
     #[test]
