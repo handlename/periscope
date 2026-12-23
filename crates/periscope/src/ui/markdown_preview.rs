@@ -81,7 +81,7 @@ pub fn view(
             let url = html_url(file);
             kit::icon_button(
                 "preview-open-github",
-                IconName::ExternalLink,
+                IconName::Github,
                 t!("diff.preview_open_github").to_string(),
             )
             .on_click(move |_, _, cx| cx.open_url(&url))

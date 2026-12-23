@@ -219,7 +219,7 @@ pub fn view(
                     el.child(
                         kit::icon_button(
                             "artifact-open-github",
-                            IconName::ExternalLink,
+                            IconName::Github,
                             t!("artifacts.open_github").to_string(),
                         )
                         .on_click(move |_, _, cx| cx.open_url(&url)),
@@ -238,7 +238,7 @@ pub fn view(
                 Button::new("artifact-html-open")
                     .outline()
                     .small()
-                    .icon(IconName::ExternalLink)
+                    .icon(IconName::Github)
                     .label(t!("artifacts.open_github").to_string())
                     .on_click(move |_, _, cx| cx.open_url(&url))
             })

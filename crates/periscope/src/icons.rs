@@ -17,7 +17,6 @@ gpui_kit_assets::icon_assets!(
         Code,
         CodeXml,
         Diff,
-        ExternalLink,
         Expand,
         EyeOff,
         FaceGrinning,

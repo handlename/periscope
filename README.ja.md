@@ -315,7 +315,7 @@ claude mcp add --transport http periscope-dev http://127.0.0.1:47800/mcp
 
 ## 謝辞
 
-アイコンは [Lucide](https://lucide.dev)（ISC License）のもので、gpui-kit-assets に同梱されています。絵文字のショートコードは GitHub のもので、[emojis](https://crates.io/crates/emojis) クレート（MIT または Apache-2.0。Unicode のデータは Unicode License v3）から取得しています。同梱のカラーテーマは One（Atom）、Ayu、Gruvbox（Zed が同梱するテーマ経由）、Solarized、Catppuccin の色を使っており、いずれも MIT License です。[THEME_LICENSES.md](THEME_LICENSES.md) を参照してください。Mermaid の図は [Pele](https://pele.run) 1.13.0（MIT License）で描画しています。Pele はライセンスとともに `crates/periscope-core/vendor/pele` に同梱され、[rquickjs](https://crates.io/crates/rquickjs) クレート（MIT License）を通じて [QuickJS](https://bellard.org/quickjs/)（MIT License）上で動きます。
+アイコンは [Lucide](https://lucide.dev)（ISC License）のもので、gpui-kit-assets に同梱されています。GitHub を開くボタンのロゴも同じく gpui-kit-assets に同梱されているもので、GitHub, Inc. の商標です。絵文字のショートコードは GitHub のもので、[emojis](https://crates.io/crates/emojis) クレート（MIT または Apache-2.0。Unicode のデータは Unicode License v3）から取得しています。同梱のカラーテーマは One（Atom）、Ayu、Gruvbox（Zed が同梱するテーマ経由）、Solarized、Catppuccin の色を使っており、いずれも MIT License です。[THEME_LICENSES.md](THEME_LICENSES.md) を参照してください。Mermaid の図は [Pele](https://pele.run) 1.13.0（MIT License）で描画しています。Pele はライセンスとともに `crates/periscope-core/vendor/pele` に同梱され、[rquickjs](https://crates.io/crates/rquickjs) クレート（MIT License）を通じて [QuickJS](https://bellard.org/quickjs/)（MIT License）上で動きます。
 
 ## ライセンス
 
