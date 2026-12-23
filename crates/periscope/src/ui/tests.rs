@@ -2167,7 +2167,7 @@ fn every_icon_the_ui_draws_is_served() {
         IconName::ChevronRight,
         IconName::Code,
         IconName::CodeXml,
-        IconName::ExternalLink,
+        IconName::Github,
         IconName::Image,
         IconName::ListTree,
     ];

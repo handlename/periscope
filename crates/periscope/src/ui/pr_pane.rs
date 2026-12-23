@@ -1251,7 +1251,7 @@ impl PrPane {
                             Button::new(SharedString::from(id))
                                 .ghost()
                                 .xsmall()
-                                .icon(Icon::new(IconName::ExternalLink))
+                                .icon(Icon::new(IconName::Github))
                                 .tooltip(t!("pr.open_github").to_string())
                                 .on_click(move |_, _, cx| {
                                     cx.stop_propagation();
@@ -2839,7 +2839,7 @@ impl Render for PrPane {
                     .child(
                         kit::icon_button(
                             "open-github",
-                            IconName::ExternalLink,
+                            IconName::Github,
                             t!("pr.open_github").to_string(),
                         )
                         .on_click(move |_, _, cx| cx.open_url(&url)),

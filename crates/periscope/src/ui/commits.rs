@@ -232,7 +232,7 @@ pub fn view(
                     let url = commit.html_url();
                     kit::icon_button(
                         "commit-open-github",
-                        IconName::ExternalLink,
+                        IconName::Github,
                         t!("pr.commit_open_github").to_string(),
                     )
                     .on_click(move |_, _, cx| cx.open_url(&url))

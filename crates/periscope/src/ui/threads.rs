@@ -385,7 +385,7 @@ fn link_actions(body_id: &str, url: String) -> AnyElement {
                     Button::new(SharedString::from(open_id))
                         .ghost()
                         .xsmall()
-                        .icon(Icon::new(IconName::ExternalLink))
+                        .icon(Icon::new(IconName::Github))
                         .tooltip(t!("threads.open_link").to_string())
                         .on_click(move |_, _, cx| {
                             cx.stop_propagation();

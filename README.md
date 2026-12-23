@@ -313,7 +313,7 @@ Releases are made with [tagpr](https://github.com/Songmu/tagpr): merging the rel
 
 ## Acknowledgements
 
-The icons are from [Lucide](https://lucide.dev) (ISC License), bundled by gpui-kit-assets. The emoji shortcodes are GitHub's, from the [emojis](https://crates.io/crates/emojis) crate (MIT or Apache-2.0; its Unicode data under the Unicode License v3). The bundled color themes take their colors from One (Atom), Ayu, Gruvbox (via Zed's bundled themes), Solarized and Catppuccin, all under the MIT License; see [THEME_LICENSES.md](THEME_LICENSES.md). Mermaid diagrams are drawn by [Pele](https://pele.run) 1.13.0 (MIT License), bundled in `crates/periscope-core/vendor/pele` with its license, running in [QuickJS](https://bellard.org/quickjs/) (MIT License) through the [rquickjs](https://crates.io/crates/rquickjs) crate (MIT License).
+The icons are from [Lucide](https://lucide.dev) (ISC License), bundled by gpui-kit-assets. The GitHub mark on the buttons that open GitHub, also bundled there, is a trademark of GitHub, Inc. The emoji shortcodes are GitHub's, from the [emojis](https://crates.io/crates/emojis) crate (MIT or Apache-2.0; its Unicode data under the Unicode License v3). The bundled color themes take their colors from One (Atom), Ayu, Gruvbox (via Zed's bundled themes), Solarized and Catppuccin, all under the MIT License; see [THEME_LICENSES.md](THEME_LICENSES.md). Mermaid diagrams are drawn by [Pele](https://pele.run) 1.13.0 (MIT License), bundled in `crates/periscope-core/vendor/pele` with its license, running in [QuickJS](https://bellard.org/quickjs/) (MIT License) through the [rquickjs](https://crates.io/crates/rquickjs) crate (MIT License).
 
 ## License
 
