@@ -51,9 +51,9 @@ pub enum PrTab {
 pub struct PrPane {
     state: Entity<AppState>,
     pub tab: PrTab,
-    show_files: bool,
+    pub(crate) show_files: bool,
     /// Whether the CI checks are listed under their bar.
-    show_checks: bool,
+    pub(crate) show_checks: bool,
     /// The stacks opened under the PR's header, by their bottom PR.
     open_stacks: HashSet<PrKey>,
     /// Folders folded shut in the diff's file tree.
@@ -127,6 +127,9 @@ pub struct DraftEditor {
     pub input: Entity<TextareaState>,
     /// Whether the comment is shown rendered instead of being edited.
     pub preview: bool,
+    /// Holds the keyboard while the comment is previewed, so the editor's
+    /// keys still reach it: its input is not drawn then.
+    preview_focus: gpui::FocusHandle,
     /// The emoji offered for the `:name` being typed.
     pub emoji: Option<Completion>,
     /// The draft or draft reply being edited, which the comment replaces
@@ -920,6 +923,7 @@ impl PrPane {
             position,
             input: input.clone(),
             preview: false,
+            preview_focus: cx.focus_handle(),
             emoji: None,
             editing,
             reply_to,
@@ -1037,8 +1041,7 @@ impl PrPane {
         };
         editor.preview = !editor.preview;
         if editor.preview {
-            // The input is no longer drawn.
-            crate::ui::root::focus_panes(window, cx);
+            window.focus(&editor.preview_focus, cx);
         } else {
             editor.input.update(cx, |s, cx| s.focus(window, cx));
         }
@@ -1658,7 +1661,8 @@ impl PrPane {
                 Vec::new()
             };
             let offers = (self.can_post(cx), self.suggested_code(cx).is_some());
-            let editor = (e.input.clone(), e.preview, e.emoji.clone(), original);
+            let preview = e.preview.then(|| e.preview_focus.clone());
+            let editor = (e.input.clone(), preview, e.emoji.clone(), original);
             (editor, offers, e.editing)
         });
         let pane = cx.entity();
@@ -1749,7 +1753,7 @@ impl PrPane {
                                     .tooltip_with_action(
                                         t!("diff.preview_markdown").to_string(),
                                         &crate::ui::root::PreviewMarkdown,
-                                        None,
+                                        Some("Panes"),
                                     )
                                     .on_click(move |_, _, cx| {
                                         pane.update(cx, |this, cx| this.open_preview(&path, cx));
@@ -1866,7 +1870,7 @@ impl PrPane {
                 let editor_view = |nested: bool, cx: &App| {
                     let ((input, preview, completion, original), (postable, suggests), _) =
                         editor.as_ref()?;
-                    let preview = preview.then(|| {
+                    let preview = preview.as_ref().map(|focus| {
                         comment_preview(
                             "draft-preview-body",
                             input,
@@ -1881,6 +1885,7 @@ impl PrPane {
                             p,
                             cx,
                         )
+                        .track_focus(focus)
                         .into_any_element()
                     });
                     Some(draft_editor(
@@ -2134,17 +2139,21 @@ fn draft_editor(
             .debug_selector(|| EDITOR_ID.into()),
         on_key,
     )
-    .child(kit::write_preview("draft", previewing, on_mode).when(
-        frame.suggests && !previewing,
-        |el| {
-            let pane = pane.clone();
-            el.child(div().flex_1()).child(suggest::button(
-                "draft-suggest",
-                input,
-                move |window, cx| pane.update(cx, |this, cx| this.insert_suggestion(window, cx)),
-            ))
-        },
-    ))
+    .child(
+        kit::write_preview("draft", "DraftEditor", previewing, on_mode).when(
+            frame.suggests && !previewing,
+            |el| {
+                let pane = pane.clone();
+                el.child(div().flex_1()).child(suggest::button(
+                    "draft-suggest",
+                    input,
+                    move |window, cx| {
+                        pane.update(cx, |this, cx| this.insert_suggestion(window, cx))
+                    },
+                ))
+            },
+        ),
+    )
     .child(match preview {
         Some(preview) => preview,
         None => Textarea::new(input).into_any_element(),
@@ -2207,6 +2216,11 @@ fn draft_editor(
                     .ghost()
                     .xsmall()
                     .label(t!("draft.discard").to_string())
+                    .tooltip_with_action(
+                        t!("draft.discard_tip").to_string(),
+                        &crate::ui::root::DiscardDraft,
+                        Some("DraftEditor"),
+                    )
                     .on_click(move |_, _, cx: &mut App| {
                         discard.update(cx, |this, cx| this.discard_editor(cx));
                     }),

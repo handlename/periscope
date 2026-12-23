@@ -821,14 +821,14 @@ fn the_review_summary_can_be_previewed(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(bounds(cx, "review-preview-body".into()).is_none());
 
-    cx.simulate_keystrokes("shift-cmd-p");
+    cx.simulate_keystrokes("shift-cmd-v");
     cx.run_until_parked();
     assert!(bounds(cx, "review-preview-body".into()).is_some());
     assert!(form_focused(cx), "the keyboard stays in the form");
     assert!(!editor_previews(cx));
 
     // Back to writing, the text is kept and typing goes on.
-    cx.simulate_keystrokes("shift-cmd-p");
+    cx.simulate_keystrokes("shift-cmd-v");
     cx.run_until_parked();
     assert!(bounds(cx, "review-preview-body".into()).is_none());
     cx.simulate_input("!");
@@ -878,7 +878,7 @@ fn the_review_summary_can_be_previewed(cx: &mut TestAppContext) {
         let input = pane.read(cx).editor.as_ref().unwrap().input.clone();
         input.update(cx, |s, cx| s.focus(window, cx));
     });
-    cx.simulate_keystrokes("shift-cmd-p");
+    cx.simulate_keystrokes("shift-cmd-v");
     cx.run_until_parked();
     assert!(editor_previews(cx));
     assert!(bounds(cx, "review-preview-body".into()).is_none());
@@ -924,9 +924,9 @@ fn the_review_button_toggles_the_form_and_commands_submit(cx: &mut TestAppContex
     cx.dispatch_action(ApproveReview);
     cx.run_until_parked();
     // The note still has a must point, so approving asks once more.
-    assert!(bounds(cx, "review-confirm-approve".into()).is_some());
+    assert!(bounds(cx, "review-confirm".into()).is_some());
     assert!(bounds(cx, "review-actions".into()).is_none());
-    cx.dispatch_action(ApproveReview);
+    cx.simulate_keystrokes("cmd-enter");
     cx.run_until_parked();
     approve.assert();
     assert_eq!(
@@ -938,6 +938,130 @@ fn the_review_button_toggles_the_form_and_commands_submit(cx: &mut TestAppContex
         "sent, it closes"
     );
     assert!(bounds(cx, "toast".into()).is_some());
+}
+
+/// Selects PR 1 and opens its review form with "LGTM" written in it.
+fn open_review_form(root: &Entity<RootView>, cx: &mut VisualTestContext) {
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("ctrl-shift-g");
+    cx.run_until_parked();
+    cx.simulate_input("LGTM");
+}
+
+#[gpui::test]
+fn keys_in_the_review_form_ask_before_a_verdict(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let _detail = pr_detail_mock(&mut server);
+    let request = server
+        .mock("POST", "/repos/acme/app/pulls/1/reviews")
+        .match_body(mockito::Matcher::PartialJson(
+            serde_json::json!({ "event": "REQUEST_CHANGES", "body": "LGTM" }),
+        ))
+        .with_body("{}")
+        .expect(1)
+        .create();
+    let _threads = thread_mocks(&mut server);
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    // Outside the form the keys send nothing and open nothing.
+    cx.simulate_keystrokes("cmd-y alt-cmd-z cmd-enter");
+    cx.run_until_parked();
+    assert!(bounds(cx, "review-form".into()).is_none());
+
+    open_review_form(&root, cx);
+    // Pressing the key again, or holding it, does not confirm.
+    cx.simulate_keystrokes("cmd-y cmd-y");
+    cx.run_until_parked();
+    assert!(bounds(cx, "review-confirm".into()).is_some());
+    // Escape goes back to the form, from the preview too, and only then
+    // closes it.
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(bounds(cx, "review-confirm".into()).is_none());
+    assert!(bounds(cx, "review-form".into()).is_some());
+    cx.simulate_keystrokes("shift-cmd-v alt-cmd-z");
+    cx.run_until_parked();
+    assert!(bounds(cx, "review-confirm".into()).is_some());
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(bounds(cx, "review-confirm".into()).is_none());
+    assert!(bounds(cx, "review-form".into()).is_some());
+
+    cx.simulate_keystrokes("alt-cmd-z cmd-enter");
+    cx.run_until_parked();
+    request.assert();
+    assert!(bounds(cx, "review-form".into()).is_none());
+}
+
+#[gpui::test]
+fn cmd_enter_in_the_review_form_sends_a_comment(cx: &mut TestAppContext) {
+    let mut server = mockito::Server::new();
+    let _detail = pr_detail_mock(&mut server);
+    let comment = server
+        .mock("POST", "/repos/acme/app/pulls/1/reviews")
+        .match_body(mockito::Matcher::PartialJson(
+            serde_json::json!({ "event": "COMMENT", "body": "LGTM" }),
+        ))
+        .with_body("{}")
+        .expect(1)
+        .create();
+    let _threads = thread_mocks(&mut server);
+    let (root, cx) = setup_with(cx, state_with_github(server.url()));
+    open_review_form(&root, cx);
+    cx.simulate_keystrokes("cmd-enter");
+    cx.run_until_parked();
+    comment.assert();
+}
+
+#[gpui::test]
+fn sequences_and_view_keys_run_their_commands(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let grouping = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| root.read(cx).state.read(cx).settings.pr_grouping)
+    };
+    cx.simulate_keystrokes("cmd-k 2");
+    cx.run_until_parked();
+    assert_eq!(grouping(cx), PrGrouping::Repository);
+    cx.simulate_keystrokes("cmd-k 1");
+    cx.run_until_parked();
+    assert_eq!(grouping(cx), PrGrouping::Topic);
+    let shown = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let p = root.read(cx).pr_pane.read(cx);
+            (p.show_files, p.show_checks)
+        })
+    };
+    let (files, checks) = shown(cx);
+    cx.simulate_keystrokes("shift-cmd-e shift-cmd-m");
+    cx.run_until_parked();
+    assert_eq!(shown(cx), (!files, !checks));
+}
+
+#[gpui::test]
+fn a_draft_is_discarded_with_its_key(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.dispatch_action(ShowDiff);
+    cx.run_until_parked();
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    cx.update(|window, cx| {
+        pane.update(cx, |p, cx| {
+            let range = DiffLineRange::new("src/lib.rs", DiffSide::Modified, 1, 1);
+            p.open_editor(&range, window, cx)
+        })
+    });
+    cx.run_until_parked();
+    cx.simulate_input("never mind");
+    // From the preview too, where the editor keeps the keyboard.
+    cx.simulate_keystrokes("shift-cmd-v shift-cmd-backspace");
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| pane.read(cx).editor.is_none()));
+    // The keyboard is back in the panes.
+    cx.simulate_keystrokes("shift-cmd-p");
+    cx.run_until_parked();
+    assert!(bounds(cx, "command-palette".into()).is_some());
 }
 
 #[gpui::test]
@@ -2552,7 +2676,7 @@ fn the_lines_a_draft_is_written_on_stay_selected(cx: &mut TestAppContext) {
 #[gpui::test]
 fn palette_runs_commands_and_finds_prs(cx: &mut TestAppContext) {
     let (root, cx) = setup(cx);
-    cx.simulate_keystrokes("cmd-k");
+    cx.simulate_keystrokes("shift-cmd-p");
     cx.run_until_parked();
     assert!(bounds(cx, "command-palette".into()).is_some());
 
@@ -2563,7 +2687,7 @@ fn palette_runs_commands_and_finds_prs(cx: &mut TestAppContext) {
     assert_eq!(tab, PrTab::Diff);
     assert!(bounds(cx, "command-palette".into()).is_none());
 
-    cx.simulate_keystrokes("cmd-k");
+    cx.simulate_keystrokes("shift-cmd-p");
     cx.run_until_parked();
     cx.simulate_input("periscope.pr.showComments");
     cx.simulate_keystrokes("enter");
@@ -2571,7 +2695,7 @@ fn palette_runs_commands_and_finds_prs(cx: &mut TestAppContext) {
     let tab = cx.update(|_, cx| root.read(cx).pr_pane.read(cx).tab);
     assert_eq!(tab, PrTab::Comments);
 
-    cx.simulate_keystrokes("cmd-k");
+    cx.simulate_keystrokes("shift-cmd-p");
     cx.run_until_parked();
     cx.simulate_input(&format!("#{}", key(2).number));
     cx.simulate_keystrokes("enter");
@@ -2580,7 +2704,7 @@ fn palette_runs_commands_and_finds_prs(cx: &mut TestAppContext) {
     assert_eq!(selected, Some(key(2)));
     assert!(bounds(cx, "command-palette".into()).is_none());
 
-    cx.simulate_keystrokes("cmd-k");
+    cx.simulate_keystrokes("shift-cmd-p");
     cx.run_until_parked();
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
@@ -2816,7 +2940,7 @@ fn a_draft_comment_can_be_previewed(cx: &mut TestAppContext) {
     assert!(bounds(cx, "draft-preview-body".into()).is_none());
     let writing = bounds(cx, "draft-editor".into()).unwrap();
 
-    cx.simulate_keystrokes("shift-cmd-p");
+    cx.simulate_keystrokes("shift-cmd-v");
     cx.run_until_parked();
     assert!(bounds(cx, "draft-preview-body".into()).is_some());
     let change = bounds(cx, "suggestion-draft-preview-body-1".into()).expect("the suggestion");
@@ -2827,7 +2951,7 @@ fn a_draft_comment_can_be_previewed(cx: &mut TestAppContext) {
     assert_ne!(bounds(cx, "draft-editor".into()).unwrap(), writing);
 
     // Back to writing; the text is kept.
-    cx.simulate_keystrokes("shift-cmd-p");
+    cx.simulate_keystrokes("shift-cmd-v");
     cx.run_until_parked();
     assert!(bounds(cx, "draft-preview-body".into()).is_none());
     let text = cx.update(|_, cx| {
@@ -2881,7 +3005,7 @@ fn a_suggestion_of_the_commented_lines_is_inserted(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(value(cx), "How about\n```suggestion\nnew\n  more!\n```\n");
     // Nothing to insert into while the comment is shown rendered.
-    cx.simulate_keystrokes("shift-cmd-p");
+    cx.simulate_keystrokes("shift-cmd-v");
     cx.run_until_parked();
     assert!(bounds(cx, "draft-suggest".into()).is_none());
 
@@ -4504,7 +4628,7 @@ fn the_shortcuts_page_lists_every_command(cx: &mut TestAppContext) {
     assert!(bounds(cx, "keys-table".into()).is_some());
     assert!(bounds(cx, "keys-row-periscope.review.start@@cmd-r".into()).is_some());
     assert!(
-        bounds(cx, "keys-row-periscope.pr.openOnGitHub".into()).is_some(),
+        bounds(cx, "keys-row-periscope.app.openHelp".into()).is_some(),
         "a command with no keys still has a row"
     );
     assert!(bounds(cx, "keys-row-periscope.pane.selectNext@Panes@down".into()).is_some());

@@ -248,6 +248,29 @@ pub fn key_hint(p: &Palette, kbd: gpui_component::kbd::Kbd, label: impl Into<Str
         .child(label.into())
 }
 
+/// The keys that run `action` where the panes have the keyboard, one `Kbd`
+/// per stroke: `Kbd` alone shows only the first stroke of a sequence such as
+/// ⌘K W.
+pub fn action_keys(
+    action: &dyn gpui::Action,
+    window: &gpui::Window,
+    cx: &gpui::App,
+) -> Option<Div> {
+    let binding = crate::ui::root::panes_key_binding(action, window, cx)?;
+    Some(
+        h_flex()
+            .flex_none()
+            .gap_1()
+            .children(binding.keystrokes().iter().map(|k| {
+                gpui_component::kbd::Kbd::new(gpui::Keystroke {
+                    modifiers: *k.modifiers(),
+                    key: k.key().to_string(),
+                    key_char: None,
+                })
+            })),
+    )
+}
+
 /// Marks a location whose lines the PR's diff does not show (a review point,
 /// a call tree function): an `EyeOff` icon and "not in the diff" in `XS`
 /// `muted`, explained in a tooltip. `id` makes it hoverable for the tooltip.
@@ -339,10 +362,11 @@ pub fn toast(p: &Palette) -> Div {
 /// Switches a comment input between writing and its rendered text, above the
 /// input, as on GitHub: two ghost buttons, the shown one selected, with the
 /// shortcut in their tooltip. Element ids start with `prefix`
-/// (`draft-write`, `draft-preview`); `on_toggle` runs when the other one is
-/// clicked.
+/// (`draft-write`, `draft-preview`); `context` is the key context the input
+/// is in, for the shortcut; `on_toggle` runs when the other one is clicked.
 pub fn write_preview(
     prefix: &str,
+    context: &'static str,
     previewing: bool,
     on_toggle: impl Fn(&mut gpui::Window, &mut gpui::App) + 'static,
 ) -> Div {
@@ -361,7 +385,7 @@ pub fn write_preview(
             .tooltip_with_action(
                 t!("draft.toggle_preview_tip").to_string(),
                 &crate::ui::root::ToggleDraftPreview,
-                None,
+                Some(context),
             )
             .on_click(move |_, window, cx| {
                 if !selected {

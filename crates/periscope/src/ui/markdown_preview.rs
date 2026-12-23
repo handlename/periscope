@@ -61,7 +61,7 @@ pub fn view(
                     .tooltip_with_action(
                         t!("diff.back_to_diff").to_string(),
                         &crate::ui::root::PreviewMarkdown,
-                        None,
+                        Some("Panes"),
                     )
                     .on_click(move |_, window, cx| on_back(window, cx)),
             ),

@@ -166,7 +166,9 @@ pub const PANES_NOT_TYPING: &str = "Panes && !Input && !Settings && !DiagramView
 /// (context, keystrokes, command ID)
 pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
     (None, "cmd-q", "periscope.app.quit"),
-    (None, "cmd-k", "periscope.view.showCommands"),
+    // Zed's key for its command palette. ⌘K, as there, is the first stroke of
+    // the rarer commands below, so nothing may be bound to it alone.
+    (None, "shift-cmd-p", "periscope.view.showCommands"),
     (None, "cmd-h", "periscope.app.hide"),
     (None, "alt-cmd-h", "periscope.app.hideOthers"),
     (None, "cmd-m", "periscope.window.minimize"),
@@ -191,9 +193,46 @@ pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
     (None, "ctrl-4", "periscope.pr.showCommits"),
     (None, "ctrl-5", "periscope.pr.showArtifacts"),
     (None, "cmd-f", "periscope.pane.find"),
-    (None, "shift-cmd-p", "periscope.draft.togglePreview"),
-    // Zed's key for its Markdown preview.
-    (None, "shift-cmd-v", "periscope.diff.previewMarkdown"),
+    // Zed's key for its Markdown preview: of a comment while it is written,
+    // elsewhere of the diff's file. That one is on the panes rather than
+    // without a context, which would win over the comment's.
+    (
+        Some("Panes"),
+        "shift-cmd-v",
+        "periscope.diff.previewMarkdown",
+    ),
+    (
+        Some("DraftEditor"),
+        "shift-cmd-v",
+        "periscope.draft.togglePreview",
+    ),
+    (
+        Some("ReviewForm"),
+        "shift-cmd-v",
+        "periscope.draft.togglePreview",
+    ),
+    // Beside ⌘O, which opens the PR in the editor.
+    (None, "shift-cmd-o", "periscope.pr.openOnGitHub"),
+    // Zed's keys for the project panel, the diagnostics, and the git panel
+    // (where a commit is written).
+    (None, "shift-cmd-e", "periscope.view.toggleFileTree"),
+    (None, "shift-cmd-m", "periscope.view.toggleChecks"),
+    (None, "ctrl-shift-g", "periscope.review.toggleForm"),
+    (None, "cmd-k w", "periscope.view.toggleHideWhitespace"),
+    // In the order of the list's menu.
+    (None, "cmd-k 1", "periscope.list.groupByTopic"),
+    (None, "cmd-k 2", "periscope.list.groupByRepository"),
+    (None, "cmd-k 3", "periscope.list.groupByCreatedOldest"),
+    (None, "cmd-k 4", "periscope.list.groupByCreatedNewest"),
+    // Only in the review form, as a sent review cannot be taken back: Zed's
+    // keys for committing, and for keeping and rejecting an agent's edits.
+    (Some("ReviewForm"), "cmd-enter", "periscope.review.comment"),
+    (Some("ReviewForm"), "cmd-y", "periscope.review.approve"),
+    (
+        Some("ReviewForm"),
+        "alt-cmd-z",
+        "periscope.review.requestChanges",
+    ),
     // Only in the draft editor: elsewhere Cmd-Enter belongs to the input
     // (the question to the agent, a reply).
     (
@@ -205,6 +244,11 @@ pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
         Some("DraftEditor"),
         "shift-cmd-enter",
         "periscope.draft.addSingleComment",
+    ),
+    (
+        Some("DraftEditor"),
+        "shift-cmd-backspace",
+        "periscope.draft.discard",
     ),
     (None, "cmd->", "periscope.conversation.addSelection"),
     // Zed's key for moving to the agent panel.
@@ -239,6 +283,12 @@ pub const DEFAULTS: &[(Option<&str>, &str, &str)] = &[
         Some(PANES_NOT_TYPING),
         "e",
         "periscope.note.openPointInEditor",
+    ),
+    // Zed's key for opening an excerpt's file.
+    (
+        Some(PANES_NOT_TYPING),
+        "alt-enter",
+        "periscope.diff.openLineInEditor",
     ),
     (Some("Panes"), "left", "periscope.note.previousStep"),
     (Some("Panes"), "right", "periscope.note.nextStep"),
@@ -738,6 +788,20 @@ mod tests {
             commands,
             ["periscope.list.refresh", "periscope.review.start"]
         );
+    }
+
+    /// A default that is also the first stroke of a sequence would run only
+    /// after waiting for the second.
+    #[test]
+    fn no_default_starts_another() {
+        for (_, short, _) in DEFAULTS {
+            for (_, long, _) in DEFAULTS {
+                assert!(
+                    !normalize_keys(long).starts_with(&format!("{} ", normalize_keys(short))),
+                    "{short} starts {long}"
+                );
+            }
+        }
     }
 
     #[gpui::test]

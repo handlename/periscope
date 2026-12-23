@@ -223,7 +223,23 @@ fn grouping_menu(by: PrGrouping, p: &Palette) -> impl IntoElement + use<> {
                     .icon(IconName::ChevronDown)
                     .dropdown_menu(move |menu, _, _| {
                         GROUPINGS.iter().fold(menu, |menu, g| {
-                            menu.menu_with_check(grouping_name(*g), *g == by, grouping_action(*g))
+                            let g = *g;
+                            menu.menu_element_with_check(
+                                g == by,
+                                grouping_action(g),
+                                move |window, cx| {
+                                    h_flex()
+                                        .flex_1()
+                                        .justify_between()
+                                        .gap_4()
+                                        .child(grouping_name(g))
+                                        .children(kit::action_keys(
+                                            grouping_action(g).as_ref(),
+                                            window,
+                                            cx,
+                                        ))
+                                },
+                            )
                         })
                     }),
             ),

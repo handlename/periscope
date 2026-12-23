@@ -20,6 +20,7 @@ use crate::app_state::{AppState, SubmitState, UnsentTarget};
 use crate::github::ReviewEvent;
 use crate::theme::text;
 use crate::theme::{c, palette};
+use crate::ui::root::{ApproveReview, RequestChanges, SubmitReviewComment, ToggleReviewForm};
 use crate::ui::{details, emoji, find, kit, pr_pane, threads};
 
 /// The body and event of a review that carries the PR's drafts.
@@ -39,9 +40,9 @@ pub struct ReviewForm {
     sending: bool,
     /// The `<details>` sections in the drafts whose folding was flipped.
     details: details::Toggled,
-    /// Approve was asked for while must points still stand: the form asks
-    /// once more before approving.
-    confirm_approve: bool,
+    /// The verdict the form asks about once more before sending it: one asked
+    /// for with its key, or an approval while must points still stand.
+    confirm: Option<ReviewEvent>,
     _subscription: Subscription,
 }
 
@@ -102,9 +103,17 @@ impl ReviewForm {
             body.update(cx, |b, cx| b.set_value(text, window, cx));
         }
         let subscription = cx.subscribe(&body, |this, _, event: &InputEvent, cx| {
-            if let InputEvent::Change = event {
-                this.refresh_emoji(true, cx);
-                cx.notify();
+            match event {
+                InputEvent::Change => {
+                    this.refresh_emoji(true, cx);
+                    cx.notify();
+                }
+                // The input keeps Cmd-Enter, and says so with this event.
+                InputEvent::PressEnter {
+                    secondary: true,
+                    shift: false,
+                } => this.send_or_confirm(cx),
+                _ => {}
             }
         });
         Self {
@@ -116,7 +125,7 @@ impl ReviewForm {
             emoji: None,
             sending: false,
             details: details::Toggled::new(),
-            confirm_approve: false,
+            confirm: None,
             _subscription: subscription,
         }
     }
@@ -193,20 +202,50 @@ impl ReviewForm {
             })
     }
 
-    /// Whether the form is asking to confirm an approval.
-    pub fn confirming_approve(&self) -> bool {
-        self.confirm_approve
+    /// Whether a review can be sent now: none is being sent, and there is a
+    /// token to send it with.
+    fn can_send(&self, cx: &App) -> bool {
+        let state = self.state.read(cx);
+        state.has_pat && state.submits.get(&self.key) != Some(&SubmitState::Sending)
     }
 
     /// Sends the review as `event`. Approving a PR whose note still has must
     /// points first asks to confirm; asking to approve again confirms.
     pub fn submit(&mut self, event: ReviewEvent, cx: &mut Context<Self>) {
-        if event == ReviewEvent::Approve && !self.confirm_approve && self.open_musts(cx) > 0 {
-            self.confirm_approve = true;
+        if event == ReviewEvent::Approve && self.confirm != Some(event) && self.open_musts(cx) > 0 {
+            self.confirm = Some(event);
             cx.notify();
             return;
         }
-        self.confirm_approve = false;
+        self.send(event, cx);
+    }
+
+    /// Asks to confirm `event` before sending it, for its key: a slip cannot
+    /// be taken back. Pressing (or holding) the key again keeps asking.
+    fn ask(&mut self, event: ReviewEvent, cx: &mut Context<Self>) {
+        if self.can_send(cx) {
+            self.confirm = Some(event);
+            cx.notify();
+        }
+    }
+
+    /// Cmd-Enter: sends the verdict being confirmed, or else the review as a
+    /// comment.
+    fn send_or_confirm(&mut self, cx: &mut Context<Self>) {
+        if self.can_send(cx) {
+            self.send(self.confirm.unwrap_or(ReviewEvent::Comment), cx);
+        }
+    }
+
+    /// Goes back from confirming a verdict to the form; false when it was
+    /// not confirming one.
+    fn cancel_confirm(&mut self, cx: &mut Context<Self>) -> bool {
+        cx.notify();
+        self.confirm.take().is_some()
+    }
+
+    fn send(&mut self, event: ReviewEvent, cx: &mut Context<Self>) {
+        self.confirm = None;
         let body = self.body.read(cx).value().to_string();
         let key = self.key.clone();
         self.sending = true;
@@ -216,7 +255,7 @@ impl ReviewForm {
 }
 
 impl Render for ReviewForm {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx);
         let musts = self.open_musts(cx);
         let state = self.state.read(cx);
@@ -359,9 +398,15 @@ impl Render for ReviewForm {
             }
         };
         let event_button = |id: &'static str, label: String, event: ReviewEvent| {
+            let action: Box<dyn gpui::Action> = match event {
+                ReviewEvent::Comment => Box::new(SubmitReviewComment),
+                ReviewEvent::Approve => Box::new(ApproveReview),
+                ReviewEvent::RequestChanges => Box::new(RequestChanges),
+            };
             Button::new(id)
                 .small()
-                .label(label)
+                .label(label.clone())
+                .tooltip_with_action(label, action.as_ref(), Some("ReviewForm"))
                 .disabled(disabled)
                 .on_click(cx.listener(move |this, _, _, cx| this.submit(event, cx)))
         };
@@ -380,10 +425,11 @@ impl Render for ReviewForm {
             let form = cx.entity().downgrade();
             Rc::new(move |key, window, cx| {
                 form.update(cx, |this, cx| {
-                    // Escape closes the emoji choices first, then the form.
+                    // Escape closes the emoji choices first, then the
+                    // confirmation, then the form.
                     this.emoji_key(key, window, cx) || {
                         let close = key == emoji::Key::Close;
-                        if close {
+                        if close && !this.cancel_confirm(cx) {
                             cx.emit(Dismissed);
                         }
                         close
@@ -409,9 +455,25 @@ impl Render for ReviewForm {
         emoji::capture_keys(
             v_flex()
                 .id("review-form")
+                .key_context("ReviewForm")
                 .debug_selector(|| "review-form".into()),
             on_key,
         )
+        // These reach here from their keys, pressed in the form; from the
+        // palette and the menu they reach the window instead.
+        .on_action(cx.listener(|this, _: &SubmitReviewComment, _, cx| this.send_or_confirm(cx)))
+        .on_action(cx.listener(|this, _: &ApproveReview, _, cx| this.ask(ReviewEvent::Approve, cx)))
+        .on_action(
+            cx.listener(|this, _: &RequestChanges, _, cx| {
+                this.ask(ReviewEvent::RequestChanges, cx)
+            }),
+        )
+        // Escape in the preview: the confirmation closes before the form.
+        .on_action(cx.listener(|this, _: &ToggleReviewForm, _, cx| {
+            if !this.cancel_confirm(cx) {
+                cx.propagate();
+            }
+        }))
         .max_h(relative(MAX_HEIGHT))
         .gap_2()
         .px_4()
@@ -457,7 +519,7 @@ impl Render for ReviewForm {
                     .overflow_y_scrollbar(),
             )
         })
-        .child(kit::write_preview("review", self.preview, on_mode).flex_none())
+        .child(kit::write_preview("review", "ReviewForm", self.preview, on_mode).flex_none())
         .map(|el| match preview {
             Some(preview) => el.child(preview),
             None => el.child(div().flex_none().child(Textarea::new(&self.body))),
@@ -466,42 +528,53 @@ impl Render for ReviewForm {
             el.child(div().flex_none().child(choices))
         })
         .children(status.map(|(text, color)| div().flex_none().text_color(c(color)).child(text)))
-        .when(self.confirm_approve, |el| {
+        .when_some(self.confirm, |el, event| {
+            let approve = event == ReviewEvent::Approve;
+            let question = match event {
+                ReviewEvent::Approve if musts > 0 => {
+                    crate::counted("review.confirm_approve", musts)
+                }
+                ReviewEvent::Approve => t!("review.confirm_approve_plain").to_string(),
+                _ => t!("review.confirm_request_changes").to_string(),
+            };
+            let label = match event {
+                ReviewEvent::Approve if musts > 0 => t!("review.approve_anyway"),
+                ReviewEvent::Approve => t!("review.approve"),
+                _ => t!("review.request_changes"),
+            };
             el.child(
                 h_flex()
-                    .debug_selector(|| "review-confirm-approve".into())
+                    .debug_selector(|| "review-confirm".into())
                     .flex_none()
                     .flex_wrap()
                     .gap_2()
+                    .child(div().text_color(c(p.severity[0].0)).child(question))
                     .child(
-                        div()
-                            .text_color(c(p.severity[0].0))
-                            .child(crate::counted("review.confirm_approve", musts)),
-                    )
-                    .child(
-                        Button::new("review-approve-anyway")
+                        Button::new("review-confirm-send")
                             .small()
-                            .success()
+                            .map(|b| if approve { b.success() } else { b.danger() })
                             .outline()
-                            .label(t!("review.approve_anyway").to_string())
+                            .label(label.to_string())
                             .disabled(disabled)
-                            .on_click(
-                                cx.listener(|this, _, _, cx| this.submit(ReviewEvent::Approve, cx)),
-                            ),
+                            .on_click(cx.listener(move |this, _, _, cx| this.send(event, cx))),
                     )
                     .child(
-                        Button::new("review-approve-cancel")
+                        Button::new("review-confirm-cancel")
                             .small()
                             .ghost()
                             .label(t!("review.cancel_approve").to_string())
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.confirm_approve = false;
-                                cx.notify();
+                                this.cancel_confirm(cx);
                             })),
+                    )
+                    .children(
+                        super::send_key(window).map(|kbd| {
+                            kit::key_hint(p, kbd, t!("review.confirm_hint").to_string())
+                        }),
                     ),
             )
         })
-        .when(!self.confirm_approve, |el| {
+        .when(self.confirm.is_none(), |el| {
             el.child(
                 h_flex()
                     .debug_selector(|| "review-actions".into())
