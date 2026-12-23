@@ -89,6 +89,55 @@ pub fn parse_patch(patch: &str) -> Vec<Hunk> {
     hunks
 }
 
+/// Whether `line` has the number `n` on `side`.
+fn is_line(line: &DiffLine, (side, n): (Side, u32)) -> bool {
+    number_on(line, side) == Some(n)
+}
+
+fn number_on(line: &DiffLine, side: Side) -> Option<u32> {
+    match side {
+        Side::Left => line.old_line,
+        Side::Right => line.new_line,
+    }
+}
+
+/// The first and last line on the side of `from` that `patch` shows between
+/// `from` and `to`, whichever comes first. `None` when it does not show both.
+pub fn lines_between(patch: &str, from: (Side, u32), to: (Side, u32)) -> Option<(u32, u32)> {
+    let lines: Vec<DiffLine> = parse_patch(patch)
+        .into_iter()
+        .flat_map(|h| h.lines)
+        .collect();
+    let from_ix = lines.iter().position(|l| is_line(l, from))?;
+    let to_ix = lines.iter().position(|l| is_line(l, to))?;
+    let mut numbers = lines[from_ix.min(to_ix)..=from_ix.max(to_ix)]
+        .iter()
+        .filter_map(|l| number_on(l, from.0));
+    let first = numbers.next()?;
+    Some((first, numbers.next_back().unwrap_or(first)))
+}
+
+/// Whether the lines from `start` to `end` include the line `at`. A range on
+/// one side holds that side's lines alone; one across the sides holds every
+/// line `patch` shows between its ends.
+pub fn range_includes(patch: &str, start: (Side, u32), end: (Side, u32), at: (Side, u32)) -> bool {
+    let lines: Vec<DiffLine> = parse_patch(patch)
+        .into_iter()
+        .flat_map(|h| h.lines)
+        .collect();
+    let row = |line| lines.iter().position(|l| is_line(l, line));
+    let Some(at) = row(at) else {
+        return false;
+    };
+    if start.0 == end.0 {
+        return number_on(&lines[at], start.0).is_some_and(|n| (start.1..=end.1).contains(&n));
+    }
+    let (Some(start), Some(end)) = (row(start), row(end)) else {
+        return false;
+    };
+    (start.min(end)..=start.max(end)).contains(&at)
+}
+
 /// `patch` without changes of whitespace alone, as `git diff -w` shows it: a
 /// removed and an added line that differ only in whitespace become one
 /// unchanged line with the new text, and hunks left without changes are
@@ -250,6 +299,35 @@ pub fn centered_top(patch: &str, start: u32, end: u32, rows: usize) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const REPLACED: &str = "@@ -1,4 +1,5 @@\n a\n-old\n+new\n+more\n b\n c";
+
+    #[test]
+    fn lines_between_are_those_of_the_first_lines_side() {
+        use Side::{Left, Right};
+        let between = |from, to| lines_between(REPLACED, from, to);
+        assert_eq!(between((Right, 1), (Right, 4)), Some((1, 4)));
+        assert_eq!(between((Right, 4), (Right, 1)), Some((1, 4)));
+        assert_eq!(between((Left, 2), (Right, 3)), Some((2, 2)));
+        assert_eq!(between((Right, 3), (Left, 2)), Some((2, 3)));
+        assert_eq!(between((Right, 9), (Right, 1)), None);
+    }
+
+    #[test]
+    fn a_range_includes_the_lines_shown_in_it() {
+        use Side::{Left, Right};
+        let one_side = |at| range_includes(REPLACED, (Right, 1), (Right, 3), at);
+        assert!(one_side((Right, 2)));
+        assert!(one_side((Left, 1)), "an unchanged line is on both sides");
+        assert!(
+            !one_side((Left, 2)),
+            "a removed line is not on the new side"
+        );
+        assert!(!one_side((Right, 4)));
+        let across = |at| range_includes(REPLACED, (Left, 2), (Right, 3), at);
+        assert!(across((Left, 2)) && across((Right, 2)) && across((Right, 3)));
+        assert!(!across((Right, 1)) && !across((Right, 4)));
+    }
 
     #[test]
     fn centered_top_puts_the_range_in_the_middle() {

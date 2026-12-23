@@ -4,8 +4,8 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, App, AppContext, Context, ElementId, Entity, FontWeight, InteractiveElement,
-    IntoElement, ParentElement, Pixels, Render, SharedString, StatefulInteractiveElement, Styled,
-    Subscription, Window, div, px, relative,
+    IntoElement, MouseDownEvent, ParentElement, Pixels, Render, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, Window, div, px, relative,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::diff::{
@@ -20,7 +20,7 @@ use gpui_component::tab::{Tab, TabBar};
 use gpui_component::{ActiveTheme, Disableable, Icon, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::checks::{CheckState, Tally, group};
 use periscope_core::commit_links::CommitRef;
-use periscope_core::diff::{DiffLine, LineKind, Side};
+use periscope_core::diff::{DiffLine, LineKind, Side, lines_between, range_includes};
 use periscope_core::emoji::Completion;
 use periscope_core::find::DiffMatch;
 use periscope_core::note::{Effort, PointTarget, Severity};
@@ -87,6 +87,12 @@ pub struct PrPane {
     /// The lines under the pointer when the last drag in the diff started
     /// and ended, which a text selection gives no location for.
     pub(crate) dragged: Option<(PrKey, DiffLinePosition, Option<DiffLinePosition>)>,
+    /// The lines selected in the diff as last drawn.
+    shown_selection: Option<DiffLineRange>,
+    /// The lines that were selected when the mouse was last pressed in the
+    /// diff. The press itself clears the selection, also on the "+" button
+    /// that comments on it.
+    pressed_selection: Option<DiffLineRange>,
     /// The line a draft is being written on.
     pub editor: Option<DraftEditor>,
     pub review_form: Option<Entity<ReviewForm>>,
@@ -182,6 +188,40 @@ const POINT_MARKER: &str = "review-point-";
 pub struct FocusPoint(pub usize);
 
 impl gpui::EventEmitter<FocusPoint> for PrPane {}
+
+/// The lines `text` was selected on by dragging from `from` to `to`, in the
+/// file with `patch`.
+pub(crate) fn dragged_lines(
+    patch: Option<&str>,
+    from: &DiffLinePosition,
+    to: &DiffLinePosition,
+    text: &str,
+) -> Option<DiffLineRange> {
+    if from.path() != to.path() {
+        return None;
+    }
+    let (start, end) = if from.side() == to.side() {
+        (from.line().min(to.line()), from.line().max(to.line()))
+    } else {
+        // The text selection stays on the side it started on.
+        let at = |p: &DiffLinePosition| (side_of(p.side()), p.line() as u32);
+        let (start, end) = lines_between(patch?, at(from), at(to))?;
+        (start as usize, end as usize)
+    };
+    // A drag that stops before the first character of a line selects nothing
+    // on it.
+    let end = if text.ends_with('\n') && start < end {
+        end - 1
+    } else {
+        end
+    };
+    Some(DiffLineRange::new(
+        from.path().clone(),
+        from.side(),
+        start,
+        end,
+    ))
+}
 
 fn side_of(side: DiffSide) -> Side {
     match side {
@@ -302,6 +342,8 @@ impl PrPane {
             line: None,
             hovered: None,
             dragged: None,
+            shown_selection: None,
+            pressed_selection: None,
             editor: None,
             review_form: None,
             threads,
@@ -724,22 +766,54 @@ impl PrPane {
         if text.trim().is_empty() {
             return None;
         }
-        let dragged =
-            self.dragged
-                .as_ref()
-                .filter(|(k, _, _)| k == key)
-                .and_then(|(_, from, to)| {
-                    let to = to.as_ref()?;
-                    (from.path() == to.path() && from.side() == to.side()).then(|| {
-                        DiffLineRange::new(
-                            from.path().clone(),
-                            from.side(),
-                            from.line().min(to.line()),
-                            from.line().max(to.line()),
+        Some((self.selected_range(key, cx), text))
+    }
+
+    /// The lines selected in the diff of `key`: by line number, or else those
+    /// a text selection was dragged across, when known.
+    fn selected_range(&self, key: &PrKey, cx: &App) -> Option<DiffLineRange> {
+        let diff = self.diffs.get(key)?.read(cx);
+        if let Some(range) = diff.selected_lines() {
+            return Some(range);
+        }
+        let text = diff.selected_text(cx);
+        if text.is_empty() {
+            return None;
+        }
+        let (_, from, to) = self.dragged.as_ref().filter(|(k, _, _)| k == key)?;
+        let to = to.as_ref()?;
+        dragged_lines(self.patch(key, from.path(), cx), from, to, &text)
+    }
+
+    /// The patch of the file at `path` in the PR `key`.
+    fn patch<'a>(&self, key: &PrKey, path: &str, cx: &'a App) -> Option<&'a str> {
+        match self.state.read(cx).bodies.get(key)? {
+            PrBody::Loaded { files, .. } => {
+                files.iter().find(|f| f.filename == path)?.patch.as_deref()
+            }
+            _ => None,
+        }
+    }
+
+    /// The lines to comment on when the "+" button at `range` is clicked: the
+    /// lines selected when it was pressed, if the button is on one of them.
+    fn range_to_comment(&mut self, key: &PrKey, range: &DiffLineRange, cx: &App) -> DiffLineRange {
+        let pressed = self.pressed_selection.take();
+        let at = (side_of(range.side()), range.start() as u32);
+        pressed
+            .filter(|_| (range.side(), range.start()) == (range.end_side(), range.end()))
+            .filter(|p| {
+                p.path() == range.path()
+                    && self.patch(key, p.path(), cx).is_some_and(|patch| {
+                        range_includes(
+                            patch,
+                            (side_of(p.side()), p.start() as u32),
+                            (side_of(p.end_side()), p.end() as u32),
+                            at,
                         )
                     })
-                });
-        Some((diff.selected_lines().or(dragged), text))
+            })
+            .unwrap_or_else(|| range.clone())
     }
 
     /// The selected PR's files while the diff is shown.
@@ -1604,7 +1678,7 @@ impl PrPane {
         let key = key.clone();
         let on_add = pane.clone();
         let (on_click, on_hover, click_key) = (pane.clone(), pane.clone(), key.clone());
-        let hover_key = key.clone();
+        let (hover_key, add_key) = (key.clone(), key.clone());
         let (soft, strong) = find::colors(palette(cx));
         let found: Vec<_> = self
             .find
@@ -1852,7 +1926,10 @@ impl PrPane {
                 }
             })
             .on_add_annotation(move |range, window, cx| {
-                on_add.update(cx, |this, cx| this.open_editor(range, window, cx));
+                on_add.update(cx, |this, cx| {
+                    let range = this.range_to_comment(&add_key, range, cx);
+                    this.open_editor(&range, window, cx)
+                });
             })
             .on_line_click(move |position, _, _, cx| {
                 on_click.update(cx, |this, cx| {
@@ -2986,6 +3063,7 @@ impl Render for PrPane {
                             diff_view::new_state(&files, &collapsed, hide, cx)
                         })
                         .clone();
+                    self.shown_selection = self.selected_range(&key, cx);
                     match refreshes {
                         Some(n) => self.diff_refreshes.insert(key.clone(), n),
                         None => self.diff_refreshes.remove(&key),
@@ -3008,16 +3086,21 @@ impl Render for PrPane {
                     }
                     div()
                         .id("pr-diff")
-                        .capture_any_mouse_down(cx.listener(|this, _, _, _| {
-                            this.dragged = this
-                                .hovered
-                                .as_ref()
-                                .map(|(k, at)| (k.clone(), at.clone(), None));
+                        .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, _| {
+                            this.pressed_selection = this.shown_selection.clone();
+                            // Shift extends the text selection from where it
+                            // started.
+                            let start = this.dragged.take().filter(|_| e.modifiers.shift);
+                            this.dragged = this.hovered.as_ref().map(|(k, at)| match start {
+                                Some((key, from, _)) if key == *k => (key, from, None),
+                                _ => (k.clone(), at.clone(), None),
+                            });
                         }))
-                        .capture_any_mouse_up(cx.listener(|this, _, _, _| {
+                        .capture_any_mouse_up(cx.listener(|this, _, _, cx| {
                             let end = this.hovered.as_ref().map(|(_, at)| at.clone());
                             if let Some((_, _, to)) = &mut this.dragged {
                                 *to = end;
+                                cx.notify();
                             }
                         }))
                         .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
