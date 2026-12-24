@@ -14,6 +14,8 @@ gpui_kit_assets::icon_assets!(
         Circle,
         CircleDot,
         CircleQuestionMark,
+        ClipboardCheck,
+        ClipboardX,
         Code,
         CodeXml,
         Diff,

@@ -247,31 +247,41 @@ fn grouping_menu(by: PrGrouping, p: &Palette) -> impl IntoElement + use<> {
 }
 
 /// The stack icon of the row that heads a stack: clicking it opens or folds
-/// the rest of the stack, without opening the PR.
+/// the rest of the stack, without opening the PR. A badge on it counts the
+/// PRs folded under the row.
 fn stack_toggle(
     key: &PrKey,
     open: bool,
+    folded: usize,
     state: &Entity<AppState>,
     p: &Palette,
 ) -> impl IntoElement + use<> {
     let id = format!("stack-toggle-{}", key.file_stem());
+    let badge = format!("stack-hidden-{}", key.file_stem());
+    let tip = match (open, folded) {
+        (true, _) => t!("list.stack_fold"),
+        (false, 0) => t!("list.stack_open"),
+        (false, n) => t!("list.stack_open_hidden", count = n),
+    }
+    .to_string();
     let (key, state) = (key.clone(), state.clone());
     div()
         .id(SharedString::from(id.clone()))
         .debug_selector(move || id)
+        .relative()
         .flex_none()
+        // As wide without the badge, so opening a stack does not move the title.
+        .w(px(22.))
         .p_0p5()
         .rounded(radius::SM)
         .text_color(c(if open { p.accent } else { p.muted }))
         .hover(|d| d.bg(c(p.bg)).text_color(c(p.fg)))
-        .child(Icon::new(IconName::Layers).size_3())
+        .child(Icon::new(IconName::Layers).size_3p5())
+        .when(folded > 0, |el| {
+            el.child(kit::count_badge(p, folded).debug_selector(move || badge))
+        })
         .tooltip(move |window, cx| {
-            gpui_component::tooltip::Tooltip::new(if open {
-                t!("list.stack_fold").to_string()
-            } else {
-                t!("list.stack_open").to_string()
-            })
-            .build(window, cx)
+            gpui_component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
         })
         .on_click(move |_, _, cx| {
             cx.stop_propagation();
@@ -281,23 +291,6 @@ fn stack_toggle(
                 }
                 cx.notify();
             });
-        })
-}
-
-/// How many PRs are folded under the row that heads a stack.
-fn stack_hidden(key: &PrKey, hidden: usize, p: &Palette) -> impl IntoElement + use<> {
-    let id = format!("stack-hidden-{}", key.file_stem());
-    div()
-        .id(SharedString::from(id.clone()))
-        .debug_selector(move || id)
-        .flex_none()
-        .text_color(c(p.accent))
-        .child(t!("list.stack_hidden", count = hidden).to_string())
-        .tooltip(move |window, cx| {
-            gpui_component::tooltip::Tooltip::new(
-                t!("list.stack_hidden_tip", count = hidden).to_string(),
-            )
-            .build(window, cx)
         })
 }
 
@@ -426,6 +419,7 @@ impl PrListView {
                 badges = badges.child(kit::count_tag(p, s, n).debug_selector(move || id));
             }
         }
+        // Not CI's check and cross: the two marks sit side by side.
         let status: Option<(IconName, SharedString, u32, Option<String>)> =
             state.review_display(&key).map(|d| match d {
                 ReviewDisplay::Waiting => {
@@ -438,18 +432,20 @@ impl PrListView {
                     None,
                 ),
                 ReviewDisplay::Failed(reason) => (
-                    IconName::X,
+                    IconName::ClipboardX,
                     t!("job.failed").into(),
                     p.severity[0].0,
                     Some(reason),
                 ),
                 ReviewDisplay::Interrupted => (
-                    IconName::X,
+                    IconName::ClipboardX,
                     t!("job.interrupted").into(),
                     p.severity[0].0,
                     None,
                 ),
-                ReviewDisplay::Done => (IconName::Check, t!("job.done").into(), p.ok, None),
+                ReviewDisplay::Done => {
+                    (IconName::ClipboardCheck, t!("job.done").into(), p.ok, None)
+                }
             });
         let unconfigured = state.is_unconfigured(&key);
         let not_reviewed = status.is_none() && !unconfigured;
@@ -492,12 +488,7 @@ impl PrListView {
                     })
                     .child(format!("{}#{}", key.repo, key.number)),
             )
-            .children(pr.ci.map(|ci| ci_mark(ci, &key, p)))
-            .children(
-                folded
-                    .filter(|hidden| *hidden > 0)
-                    .map(|hidden| stack_hidden(&key, hidden, p)),
-            );
+            .children(pr.ci.map(|ci| ci_mark(ci, &key, p)));
         let age_label = age(&pr.updated_at, now_secs()).map(|a| {
             let stem = key.file_stem();
             let label = match a {
@@ -523,6 +514,7 @@ impl PrListView {
         // The job's state is an icon; its words are in the tooltip, with the
         // reason when the review failed.
         if let Some((icon, label, color, reason)) = status {
+            let label = t!("list.review_state", state = label);
             let tip = match reason {
                 Some(reason) => format!("{label}: {reason}"),
                 None => label.to_string(),
@@ -537,7 +529,7 @@ impl PrListView {
                     .tooltip(move |window, cx| {
                         gpui_component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                     })
-                    .child(Icon::new(icon).size_3()),
+                    .child(Icon::new(icon).size_3p5()),
             );
         }
         meta = meta.child(badges.flex_none());
@@ -591,12 +583,13 @@ impl PrListView {
         if !pr.reviewers.is_empty() {
             actions = actions.child(reviewers(pr, selected, p));
         }
+        let indent = 14. * depth.unwrap_or(0) as f32;
         div()
             .id(id.clone())
             .debug_selector(move || id.to_string())
             .mx_1p5()
             .pr_2()
-            .pl(px(8. + 14. * depth.unwrap_or(0) as f32))
+            .pl(px(UNREAD_GUTTER + indent))
             .py_2()
             .rounded(radius::MD)
             .border_1()
@@ -617,6 +610,7 @@ impl PrListView {
             })
             .child(
                 h_flex()
+                    .relative()
                     .items_start()
                     .gap_2()
                     .when(state.is_unread(pr), |el| {
@@ -625,7 +619,8 @@ impl PrListView {
                             div()
                                 .id(SharedString::from(id.clone()))
                                 .debug_selector(move || id)
-                                .flex_none()
+                                .absolute()
+                                .left(px(UNREAD_LEFT - UNREAD_GUTTER - indent))
                                 .mt_1p5()
                                 .size(px(7.))
                                 .rounded_full()
@@ -642,6 +637,7 @@ impl PrListView {
                         el.child(stack_toggle(
                             &key,
                             state.open_stacks.contains(&key),
+                            folded.unwrap_or(0),
                             &self.state,
                             p,
                         ))
@@ -652,9 +648,9 @@ impl PrListView {
                             .id(SharedString::from(id.clone()))
                             .debug_selector(move || id)
                             .flex_none()
-                            .pt_0p5()
+                            .p_0p5()
+                            .child(Icon::new(IconName::Layers).size_3p5())
                             .text_color(c(p.muted))
-                            .child(Icon::new(IconName::Layers).size_3())
                             .tooltip(|window, cx| {
                                 gpui_component::tooltip::Tooltip::new(
                                     t!("list.stacked").to_string(),
@@ -665,6 +661,10 @@ impl PrListView {
                     .children(draft)
                     .child(
                         div()
+                            .debug_selector({
+                                let stem = key.file_stem();
+                                move || format!("title-{stem}")
+                            })
                             .flex_1()
                             .min_w_0()
                             .text_size(text::MD)
@@ -726,6 +726,12 @@ fn reviewer_mark(state: ReviewerState, p: &Palette) -> (Option<IconName>, u32, C
         ReviewerState::Approved => (Some(IconName::Check), p.ok, t!("reviewer.approved")),
     }
 }
+
+/// The column at a row's left edge that the unread dot has to itself, read or
+/// not, so a title stays put when its dot goes.
+const UNREAD_GUTTER: f32 = 16.;
+/// Where the dot starts in it.
+const UNREAD_LEFT: f32 = 4.;
 
 const AVATAR: f32 = 18.;
 /// The badge's width, its 1.5 px ring included.
