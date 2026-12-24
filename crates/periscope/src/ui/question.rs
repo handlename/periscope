@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
-use std::time::Duration;
+use std::path::PathBuf;
+use std::time::{Duration, SystemTime};
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
@@ -41,6 +42,34 @@ impl LogOwner {
             LogOwner::Review => "session-log-review".into(),
             LogOwner::Question(id) => format!("session-log-q{id}"),
         }
+    }
+}
+
+/// The logs as last read, by path, so that only those written to since are
+/// read again.
+#[derive(Default)]
+struct ReadLogs(HashMap<PathBuf, (LogStamp, Vec<LogEntry>)>);
+
+/// A log's length and when it was last written.
+type LogStamp = (u64, Option<SystemTime>);
+
+impl ReadLogs {
+    /// The entries of the logs at `paths`; the others are forgotten.
+    fn update(&mut self, paths: Vec<(LogOwner, PathBuf)>) -> HashMap<LogOwner, Vec<LogEntry>> {
+        let mut before = std::mem::take(&mut self.0);
+        paths
+            .into_iter()
+            .filter_map(|(owner, path)| {
+                let meta = std::fs::metadata(&path).ok()?;
+                let stamp = (meta.len(), meta.modified().ok());
+                let entries = match before.remove(&path) {
+                    Some((read, entries)) if read == stamp => entries,
+                    _ => parse_log(&std::fs::read_to_string(&path).ok()?),
+                };
+                self.0.insert(path, (stamp, entries.clone()));
+                Some((owner, entries))
+            })
+            .collect()
     }
 }
 
@@ -101,32 +130,31 @@ impl QuestionBox {
 
     /// Rereads the selected PR's session logs every second, so running
     /// sessions can be followed.
-    // ponytail: every log is read each second; read only running ones if a PR
-    // gathers many questions.
     fn follow_logs(cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |this, cx| {
+            let mut read = ReadLogs::default();
             loop {
-                let Ok(paths) = this.update(cx, |this, cx| {
+                let Ok(wanted) = this.update(cx, |this, cx| {
                     let s = this.state.read(cx);
-                    let Some(key) = s.selected.as_ref() else {
-                        return Vec::new();
-                    };
-                    let questions = s.records.get(key).into_iter().flat_map(|r| &r.questions);
-                    std::iter::once(LogOwner::Review)
+                    let key = s.selected.clone()?;
+                    let questions = s.records.get(&key).into_iter().flat_map(|r| &r.questions);
+                    let owners: Vec<LogOwner> = std::iter::once(LogOwner::Review)
                         .chain(questions.map(|q| LogOwner::Question(q.id)))
-                        .filter_map(|o| Some((o, s.store.latest_log_of(key, &o.kind())?)))
-                        .collect()
+                        .collect();
+                    Some((s.store.clone(), key, owners))
                 }) else {
                     return;
                 };
-                let logs: HashMap<LogOwner, Vec<LogEntry>> = cx
+                let logs: HashMap<LogOwner, Vec<LogEntry>>;
+                (read, logs) = cx
                     .background_spawn(async move {
-                        paths
-                            .into_iter()
-                            .filter_map(|(o, p)| {
-                                Some((o, parse_log(&std::fs::read_to_string(p).ok()?)))
-                            })
-                            .collect()
+                        let logs = wanted.map_or_else(HashMap::new, |(store, key, owners)| {
+                            let paths = owners
+                                .into_iter()
+                                .filter_map(|o| Some((o, store.latest_log_of(&key, &o.kind())?)));
+                            read.update(paths.collect())
+                        });
+                        (read, logs)
                     })
                     .await;
                 let updated = this.update(cx, |this, cx| {
@@ -398,4 +426,33 @@ fn question_view(
         )
         .children(log)
         .child(div().pl_3().child(answer))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_logs_written_to_are_read_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("1-review.log");
+        let line = |ms: u32| {
+            format!(
+                "{ms}\t{}\n",
+                r#"{"type":"system","subtype":"init","model":"opus"}"#
+            )
+        };
+        std::fs::write(&path, line(5)).unwrap();
+        let mut read = ReadLogs::default();
+        let wanted = || vec![(LogOwner::Review, path.clone())];
+        assert_eq!(read.update(wanted())[&LogOwner::Review].len(), 1);
+
+        // Kept as read: what is put in its place shows.
+        read.0.get_mut(&path).unwrap().1.clear();
+        assert!(read.update(wanted())[&LogOwner::Review].is_empty());
+
+        std::fs::write(&path, line(5) + &line(9)).unwrap();
+        assert_eq!(read.update(wanted())[&LogOwner::Review].len(), 2);
+        assert!(read.update(Vec::new()).is_empty() && read.0.is_empty());
+    }
 }

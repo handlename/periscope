@@ -7,7 +7,10 @@ use std::sync::Mutex;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-const POLL_INTERVAL: Duration = Duration::from_millis(500);
+/// How often a child is checked for its end: often at first, since most git
+/// commands end at once, then less often.
+const POLL_FIRST: Duration = Duration::from_millis(1);
+const POLL_LAST: Duration = Duration::from_millis(50);
 const KILL_GRACE: Duration = Duration::from_secs(5);
 
 /// Process groups started by `run` that have not finished yet, so the app can
@@ -131,6 +134,7 @@ fn read_logged(pipe: impl Read + Send + 'static, log: &Path) -> JoinHandle<Vec<u
 
 fn wait_with_timeout(child: &mut Child, timeout: Duration) -> Result<ExitStatus, ProcessError> {
     let deadline = Instant::now() + timeout;
+    let mut interval = POLL_FIRST;
     loop {
         if let Some(status) = child.try_wait().map_err(ProcessError::Wait)? {
             return Ok(status);
@@ -138,7 +142,8 @@ fn wait_with_timeout(child: &mut Child, timeout: Duration) -> Result<ExitStatus,
         if Instant::now() >= deadline {
             return Err(ProcessError::Timeout(timeout));
         }
-        thread::sleep(POLL_INTERVAL.min(deadline - Instant::now()));
+        thread::sleep(interval.min(deadline.saturating_duration_since(Instant::now())));
+        interval = (interval * 2).min(POLL_LAST);
     }
 }
 

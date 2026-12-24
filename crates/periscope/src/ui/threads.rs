@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use gpui::prelude::FluentBuilder;
@@ -454,9 +455,45 @@ impl RenderOnce for CopyLink {
 }
 
 /// `text` of the PR `key` as GitHub draws it: issue references made links
-/// and single newlines made line breaks.
+/// and single newlines made line breaks. Each parses the whole text, and
+/// this runs for every comment shown each time they are drawn, so the
+/// latest results are kept.
 pub fn linked(text: &str, key: &PrKey) -> String {
-    line_breaks::hard_breaks(&issue_refs::link_refs(text, &key.owner, &key.repo))
+    thread_local! {
+        static LINKED: RefCell<Linked> = RefCell::default();
+    }
+    LINKED.with_borrow_mut(|linked| linked.get(text, key))
+}
+
+/// How many texts `Linked` holds in each of its two halves.
+const LINKED_TEXTS: usize = 512;
+
+/// Results of [`linked`], by repository and text. When `recent` fills up it
+/// becomes `old`, and what `old` held is dropped unless it was used since.
+#[derive(Default)]
+struct Linked {
+    recent: HashMap<LinkedKey, String>,
+    old: HashMap<LinkedKey, String>,
+}
+
+/// Owner, repository and text.
+type LinkedKey = (String, String, String);
+
+impl Linked {
+    fn get(&mut self, text: &str, key: &PrKey) -> String {
+        let id = (key.owner.clone(), key.repo.clone(), text.to_string());
+        if let Some(linked) = self.recent.get(&id) {
+            return linked.clone();
+        }
+        let linked = self.old.remove(&id).unwrap_or_else(|| {
+            line_breaks::hard_breaks(&issue_refs::link_refs(text, &key.owner, &key.repo))
+        });
+        if self.recent.len() >= LINKED_TEXTS {
+            self.old = std::mem::take(&mut self.recent);
+        }
+        self.recent.insert(id, linked.clone());
+        linked
+    }
 }
 
 /// `body` rendered, each ` ```suggestion ` block in it shown as the change
@@ -1099,5 +1136,21 @@ mod tests {
         assert_eq!(super::location(&c), "a.rs (outdated)");
         c.on_file = true;
         assert_eq!(super::location(&c), "a.rs (file)");
+    }
+
+    #[test]
+    fn linked_texts_are_kept_by_repository_and_dropped_when_unused() {
+        let (app, other) = (PrKey::new("acme", "app", 1), PrKey::new("acme", "other", 1));
+        let mut linked = super::Linked::default();
+        let first = linked.get("See #12", &app);
+        assert!(first.contains("acme/app"), "{first}");
+        assert!(linked.get("See #12", &other).contains("acme/other"));
+        for round in 0..3 {
+            for n in 0..super::LINKED_TEXTS {
+                linked.get(&format!("text {round} {n}"), &app);
+            }
+            assert_eq!(linked.get("See #12", &app), first);
+        }
+        assert!(linked.recent.len() + linked.old.len() <= 2 * super::LINKED_TEXTS);
     }
 }

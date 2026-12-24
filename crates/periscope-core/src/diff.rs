@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 /// GitHub's `side` for a review comment: LEFT is the base, RIGHT is the head.
@@ -143,7 +145,6 @@ pub fn range_includes(patch: &str, start: (Side, u32), end: (Side, u32), at: (Si
 /// unchanged line with the new text, and hunks left without changes are
 /// dropped. Line numbers stay those of the files.
 pub fn ignore_whitespace(patch: &str) -> String {
-    let squash = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
     let mut out = String::new();
     for hunk in parse_patch(patch) {
         let mut lines: Vec<(char, &str)> = Vec::new();
@@ -167,21 +168,9 @@ pub fn ignore_whitespace(patch: &str) -> String {
                     .collect()
             };
             let (removed, added) = (of(LineKind::Removed), of(LineKind::Added));
-            let (rs, as_): (Vec<String>, Vec<String>) = (
-                removed.iter().map(|s| squash(s)).collect(),
-                added.iter().map(|s| squash(s)).collect(),
-            );
-            // Longest common subsequence of the lines with whitespace taken out.
-            let mut lcs = vec![vec![0usize; as_.len() + 1]; rs.len() + 1];
-            for x in (0..rs.len()).rev() {
-                for y in (0..as_.len()).rev() {
-                    lcs[x][y] = if rs[x] == as_[y] {
-                        lcs[x + 1][y + 1] + 1
-                    } else {
-                        lcs[x + 1][y].max(lcs[x][y + 1])
-                    };
-                }
-            }
+            let mut ids = HashMap::new();
+            let (rs, as_) = (squashed(&removed, &mut ids), squashed(&added, &mut ids));
+            let skip = LcsSkips::new(&rs, &as_);
             let (mut x, mut y) = (0, 0);
             let (mut gone, mut came): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
             while x < rs.len() || y < as_.len() {
@@ -191,7 +180,7 @@ pub fn ignore_whitespace(patch: &str) -> String {
                     lines.push((' ', added[y]));
                     x += 1;
                     y += 1;
-                } else if y == as_.len() || (x < rs.len() && lcs[x + 1][y] >= lcs[x][y + 1]) {
+                } else if y == as_.len() || (x < rs.len() && skip.removed(x, y)) {
                     gone.push(removed[x]);
                     x += 1;
                 } else {
@@ -225,6 +214,66 @@ pub fn ignore_whitespace(patch: &str) -> String {
         }
     }
     out
+}
+
+/// `lines` as numbers, equal when they differ only in whitespace. `ids` holds
+/// the numbers given so far.
+fn squashed(lines: &[&str], ids: &mut HashMap<String, usize>) -> Vec<usize> {
+    lines
+        .iter()
+        .map(|line| {
+            let next = ids.len();
+            let line = line.chars().filter(|c| !c.is_whitespace()).collect();
+            *ids.entry(line).or_insert(next)
+        })
+        .collect()
+}
+
+/// Which side to step over where two lines differ, to walk a longest common
+/// subsequence of them. Only the steps are kept, a byte for each pair of
+/// lines: a file rewritten whole makes millions of pairs.
+struct LcsSkips {
+    /// How many lines are equal at the start of both, which need no steps.
+    prefix: usize,
+    width: usize,
+    removed: Vec<bool>,
+}
+
+impl LcsSkips {
+    fn new(removed: &[usize], added: &[usize]) -> Self {
+        let prefix = removed
+            .iter()
+            .zip(added)
+            .take_while(|(r, a)| r == a)
+            .count();
+        let (rs, as_) = (&removed[prefix..], &added[prefix..]);
+        let width = as_.len();
+        let mut skips = vec![false; rs.len() * width];
+        // The lengths for the lines from `x` on, and from `x + 1` on.
+        let mut row = vec![0u32; width + 1];
+        let mut below = vec![0u32; width + 1];
+        for x in (0..rs.len()).rev() {
+            for y in (0..width).rev() {
+                row[y] = if rs[x] == as_[y] {
+                    below[y + 1] + 1
+                } else {
+                    skips[x * width + y] = below[y] >= row[y + 1];
+                    below[y].max(row[y + 1])
+                };
+            }
+            std::mem::swap(&mut row, &mut below);
+        }
+        Self {
+            prefix,
+            width,
+            removed: skips,
+        }
+    }
+
+    /// Whether to step over the removed line `x` rather than the added `y`.
+    fn removed(&self, x: usize, y: usize) -> bool {
+        self.removed[(x - self.prefix) * self.width + y - self.prefix]
+    }
 }
 
 /// `@@ -a,b +c,d @@ header`; a missing length means 1.
@@ -448,5 +497,61 @@ mod tests {
             (LineKind::Added, Some(3))
         );
         assert_eq!(ignore_whitespace("@@ -1 +1 @@\n-x  = 1\n+x = 1"), "");
+    }
+
+    /// The lines of `ignore_whitespace` for one block of changes, from the
+    /// textbook table of lengths.
+    fn textbook(removed: &[&str], added: &[&str]) -> Vec<String> {
+        let squash = |s: &&str| s.split_whitespace().collect::<String>();
+        let rs: Vec<String> = removed.iter().map(squash).collect();
+        let as_: Vec<String> = added.iter().map(squash).collect();
+        let mut lcs = vec![vec![0usize; as_.len() + 1]; rs.len() + 1];
+        for x in (0..rs.len()).rev() {
+            for y in (0..as_.len()).rev() {
+                lcs[x][y] = if rs[x] == as_[y] {
+                    lcs[x + 1][y + 1] + 1
+                } else {
+                    lcs[x + 1][y].max(lcs[x][y + 1])
+                };
+            }
+        }
+        let (mut x, mut y) = (0, 0);
+        let (mut out, mut came) = (Vec::new(), Vec::new());
+        while x < rs.len() || y < as_.len() {
+            if x < rs.len() && y < as_.len() && rs[x] == as_[y] {
+                out.append(&mut came);
+                out.push(format!(" {}", added[y]));
+                (x, y) = (x + 1, y + 1);
+            } else if y == as_.len() || (x < rs.len() && lcs[x + 1][y] >= lcs[x][y + 1]) {
+                out.push(format!("-{}", removed[x]));
+                x += 1;
+            } else {
+                came.push(format!("+{}", added[y]));
+                y += 1;
+            }
+        }
+        out.append(&mut came);
+        out
+    }
+
+    #[test]
+    fn whitespace_is_ignored_as_by_the_textbook_table() {
+        const LINES: [&str; 6] = ["a", " a", "b", "b  ", "}", ""];
+        // A linear congruential generator: the same cases each run.
+        let mut seed = 7u32;
+        let mut next = |n: usize| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) as usize % n
+        };
+        for _ in 0..500 {
+            let mut lines = |n: usize| -> Vec<&str> { (0..n).map(|_| LINES[next(6)]).collect() };
+            let (removed, added) = (lines(9), lines(12));
+            let mut patch = String::from("@@ -1,9 +1,12 @@\n");
+            patch.extend(removed.iter().map(|l| format!("-{l}\n")));
+            patch.extend(added.iter().map(|l| format!("+{l}\n")));
+            let got = ignore_whitespace(&patch);
+            let got: Vec<&str> = got.lines().skip(1).collect();
+            assert_eq!(got, textbook(&removed, &added), "{patch}");
+        }
     }
 }

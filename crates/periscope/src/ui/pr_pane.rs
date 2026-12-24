@@ -20,7 +20,7 @@ use gpui_component::tab::{Tab, TabBar};
 use gpui_component::{ActiveTheme, Disableable, Icon, Selectable, Sizable, h_flex, v_flex};
 use periscope_core::checks::{CheckState, Tally, group};
 use periscope_core::commit_links::CommitRef;
-use periscope_core::diff::{DiffLine, LineKind, Side, lines_between, range_includes};
+use periscope_core::diff::{DiffLine, Side, lines_between, range_includes};
 use periscope_core::emoji::Completion;
 use periscope_core::find::DiffMatch;
 use periscope_core::note::{Effort, PointTarget, Severity};
@@ -48,6 +48,14 @@ pub enum PrTab {
     Artifacts,
 }
 
+/// The diff of a PR, with what is worked out from its files once.
+struct BuiltDiff {
+    state: Entity<DiffState>,
+    /// The added lines, whose sign the gutter draws.
+    added: Rc<HashSet<DiffLinePosition>>,
+    markers: diff_view::LineMarkers,
+}
+
 pub struct PrPane {
     state: Entity<AppState>,
     pub tab: PrTab,
@@ -62,9 +70,7 @@ pub struct PrPane {
     pub(crate) collapsed_dirs: HashSet<String>,
     /// Narrows the diff's file tree to the paths containing its text.
     pub(crate) files_filter: Entity<InputState>,
-    diffs: HashMap<PrKey, Entity<DiffState>>,
-    /// The lines each of `diffs` shows as added, which get a "+" sign.
-    added_lines: HashMap<PrKey, Rc<HashSet<DiffLinePosition>>>,
+    diffs: HashMap<PrKey, BuiltDiff>,
     /// Whether the diffs were built without whitespace changes.
     diffs_hide_whitespace: bool,
     /// The `Settings::collapsed_files` the diffs were built with.
@@ -184,7 +190,7 @@ impl DraftEditor {
 const EDITOR_ID: &str = "draft-editor";
 /// The prefix of the annotation ids of comments closed unsent.
 const UNSENT_ID: &str = "unsent";
-const LINE_EDITOR_ID: &str = "diff-open-line";
+pub(crate) const LINE_EDITOR_ID: &str = "diff-open-line";
 const LINE_COMMENT_ID: &str = "diff-comment-line";
 const FILE_COMMENT_ID: &str = "diff-comment-file";
 const PREVIEW_ID: &str = "diff-preview-file";
@@ -343,7 +349,6 @@ impl PrPane {
             collapsed_dirs: HashSet::new(),
             files_filter,
             diffs: HashMap::new(),
-            added_lines: HashMap::new(),
             diffs_hide_whitespace: false,
             diffs_collapsed_files: Vec::new(),
             diff_refreshes: HashMap::new(),
@@ -594,7 +599,8 @@ impl PrPane {
                 self.commit_diffs
                     .entry(commit.clone())
                     .or_insert_with(|| {
-                        diff_view::new_state(&detail.files, &HashSet::new(), hide, cx)
+                        let files = diff_view::shown_files(&detail.files, hide);
+                        diff_view::new_state(&files, &HashSet::new(), cx)
                     })
                     .clone(),
             ),
@@ -768,7 +774,18 @@ impl PrPane {
 
     #[cfg(test)]
     pub fn diffs_for_test(&self, key: &PrKey) -> Option<Entity<DiffState>> {
-        self.diffs.get(key).cloned()
+        self.diffs.get(key).map(|d| d.state.clone())
+    }
+
+    /// The id and label of each line's button that opens it in the editor.
+    #[cfg(test)]
+    pub fn line_markers_for_test(&self, key: &PrKey, cx: &App) -> Vec<(String, String)> {
+        let built = &self.diffs[key];
+        let markers = built.markers.shown(built.state.read(cx));
+        markers
+            .iter()
+            .map(|m| (m.id().to_string(), m.label().to_string()))
+            .collect()
     }
 
     /// The text selected in the diff, with its lines: those selected by
@@ -778,7 +795,7 @@ impl PrPane {
             return None;
         }
         let key = self.state.read(cx).selected.as_ref()?;
-        let diff = self.diffs.get(key)?.read(cx);
+        let diff = self.diffs.get(key)?.state.read(cx);
         let text = diff.selected_text(cx);
         if text.trim().is_empty() {
             return None;
@@ -789,7 +806,7 @@ impl PrPane {
     /// The lines selected in the diff of `key`: by line number, or else those
     /// a text selection was dragged across, when known.
     fn selected_range(&self, key: &PrKey, cx: &App) -> Option<DiffLineRange> {
-        let diff = self.diffs.get(key)?.read(cx);
+        let diff = self.diffs.get(key)?.state.read(cx);
         if let Some(range) = diff.selected_lines() {
             return Some(range);
         }
@@ -1713,31 +1730,11 @@ impl PrPane {
         // marker per line, so these go before the editor buttons.
         let (point_markers, severities) = self.point_markers(diff, &key, cx);
         let severities = Rc::new(severities);
-        let added = self.added_lines.get(&key).cloned().unwrap_or_default();
         // Every line carries a button that opens it in the editor, shown
         // while the pointer is on the line's row.
-        let open_markers: Vec<DiffGutterMarker> = match self.state.read(cx).bodies.get(&key) {
-            Some(PrBody::Loaded { files, .. }) => files
-                .iter()
-                .filter_map(|f| Some((f.filename.as_str(), f.patch.as_deref()?)))
-                .flat_map(|(path, patch)| {
-                    periscope_core::diff::parse_patch(patch)
-                        .into_iter()
-                        .flat_map(|h| h.lines)
-                        .map(move |l| match (l.kind, l.old_line, l.new_line) {
-                            (LineKind::Removed, Some(old), _) => (path, DiffSide::Original, old),
-                            (_, _, new) => (path, DiffSide::Modified, new.unwrap_or(0)),
-                        })
-                })
-                .map(|(path, side, line)| {
-                    DiffGutterMarker::new(
-                        SharedString::from(format!("{LINE_EDITOR_ID}-{side:?}-{line}-{path}")),
-                        DiffLinePosition::new(path.to_string(), side, line as usize),
-                    )
-                    .with_label(t!("diff.open_line").to_string())
-                })
-                .collect(),
-            _ => Vec::new(),
+        let (added, open_markers) = match self.diffs.get(&key) {
+            Some(built) => (built.added.clone(), built.markers.shown(diff.read(cx))),
+            None => Default::default(),
         };
         // The "+" button stays in view on the last selected line.
         let selection_end = diff
@@ -1970,12 +1967,12 @@ impl PrPane {
                 });
             })
             // Leaving one row and coming onto the next are heard in either
-            // order, so only leaving the diff forgets the line.
+            // order, so only leaving the diff forgets the line. Nothing drawn
+            // depends on it, so it does not redraw the pane.
             .on_line_hover(move |position, _, cx| {
                 if let Some(at) = position {
-                    on_hover.update(cx, |this, cx| {
+                    on_hover.update(cx, |this, _| {
                         this.hovered = Some((hover_key.clone(), at.clone()));
-                        cx.notify();
                     });
                 }
             })
@@ -2518,7 +2515,7 @@ impl Findable for PrPane {
         let key = self.state.read(cx).selected.clone();
         if let (Some(m), Some(diff)) = (
             self.find.current_diff(),
-            key.and_then(|k| self.diffs.get(&k)),
+            key.and_then(|k| self.diffs.get(&k)).map(|d| &d.state),
         ) {
             let position = DiffLinePosition::new(m.path.clone(), side_of_match(m), m.line as usize);
             diff.update(cx, |d, cx| d.scroll_to_line(position, cx));
@@ -3095,17 +3092,19 @@ impl Render for PrPane {
                         self.diffs_hide_whitespace = hide;
                         self.diffs_collapsed_files = patterns.clone();
                     }
-                    let diff = self
-                        .diffs
-                        .entry(key.clone())
-                        .or_insert_with(|| {
-                            let collapsed =
-                                diff_view::starts_collapsed(&files, &generated, &patterns);
-                            self.added_lines
-                                .insert(key.clone(), Rc::new(diff_view::added_lines(&files, hide)));
-                            diff_view::new_state(&files, &collapsed, hide, cx)
-                        })
-                        .clone();
+                    let built = self.diffs.entry(key.clone()).or_insert_with(|| {
+                        let collapsed = diff_view::starts_collapsed(&files, &generated, &patterns);
+                        let shown = diff_view::shown_files(&files, hide);
+                        BuiltDiff {
+                            state: diff_view::new_state(&shown, &collapsed, cx),
+                            added: Rc::new(diff_view::added_lines(&shown)),
+                            markers: diff_view::LineMarkers::new(&files),
+                        }
+                    });
+                    if !built.markers.is_current() {
+                        built.markers = diff_view::LineMarkers::new(&files);
+                    }
+                    let diff = built.state.clone();
                     self.shown_selection = self.selected_range(&key, cx);
                     match refreshes {
                         Some(n) => self.diff_refreshes.insert(key.clone(), n),
@@ -3146,10 +3145,9 @@ impl Render for PrPane {
                                 cx.notify();
                             }
                         }))
-                        .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                        .on_hover(cx.listener(|this, hovered: &bool, _, _| {
                             if !hovered {
                                 this.hovered = None;
-                                cx.notify();
                             }
                         }))
                         .debug_selector(|| "pr-diff".into())

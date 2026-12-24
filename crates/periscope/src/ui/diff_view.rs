@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 
@@ -6,7 +7,9 @@ use gpui::{
     App, AppContext, Entity, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, Window, div, px,
 };
-use gpui_component::diff::{Diff, DiffFile, DiffLinePosition, DiffSide, DiffState};
+use gpui_component::diff::{
+    Diff, DiffFile, DiffGutterMarker, DiffLinePosition, DiffSide, DiffState,
+};
 use gpui_component::input::{Escape, Input, InputState};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{Icon, IconName, Sizable, h_flex, v_flex};
@@ -16,6 +19,7 @@ use rust_i18n::t;
 
 use crate::theme::text;
 use crate::theme::{Palette, c};
+use crate::ui::pr_pane::LINE_EDITOR_ID;
 
 /// GitHub's per-file `patch` is a bare list of hunks; the diff component reads
 /// git's format, so each file gets the headers back.
@@ -58,25 +62,34 @@ pub fn starts_collapsed(
     out
 }
 
+/// `files` as the diff shows them: with `hide_whitespace`, changes of
+/// whitespace alone are left out.
+pub fn shown_files(files: &[FileChange], hide_whitespace: bool) -> Cow<'_, [FileChange]> {
+    if !hide_whitespace {
+        return files.into();
+    }
+    files
+        .iter()
+        .map(|f| FileChange {
+            filename: f.filename.clone(),
+            status: f.status.clone(),
+            additions: f.additions,
+            deletions: f.deletions,
+            patch: f
+                .patch
+                .as_deref()
+                .map(periscope_core::diff::ignore_whitespace),
+        })
+        .collect()
+}
+
 /// Files are parsed one by one so a patch the parser rejects drops only that
-/// file. With `hide_whitespace` changes of whitespace alone are left out.
-/// The `collapsed` files start collapsed, as generated files do on GitHub.
+/// file. The `collapsed` files start collapsed, as generated files do on GitHub.
 pub fn new_state(
     files: &[FileChange],
     collapsed: &HashSet<String>,
-    hide_whitespace: bool,
     cx: &mut App,
 ) -> Entity<DiffState> {
-    let files: Vec<FileChange> = files
-        .iter()
-        .cloned()
-        .map(|mut f| {
-            if hide_whitespace {
-                f.patch = f.patch.map(|p| periscope_core::diff::ignore_whitespace(&p));
-            }
-            f
-        })
-        .collect();
     let parsed: Vec<DiffFile> = files
         .iter()
         .filter_map(|f| DiffFile::parse(&to_git_patch(std::slice::from_ref(f))).ok())
@@ -90,18 +103,13 @@ pub fn new_state(
 }
 
 /// The lines the diff of `files` shows as added, by their place in the new
-/// file, with `hide_whitespace` as [`new_state`] takes it.
-pub fn added_lines(files: &[FileChange], hide_whitespace: bool) -> HashSet<DiffLinePosition> {
+/// file.
+pub fn added_lines(files: &[FileChange]) -> HashSet<DiffLinePosition> {
     let mut added = HashSet::new();
     for f in files {
         let Some(patch) = &f.patch else { continue };
-        let hunks = if hide_whitespace {
-            parse_patch(&periscope_core::diff::ignore_whitespace(patch))
-        } else {
-            parse_patch(patch)
-        };
         added.extend(
-            hunks
+            parse_patch(patch)
                 .into_iter()
                 .flat_map(|h| h.lines)
                 .filter(|l| l.kind == LineKind::Added)
@@ -110,6 +118,67 @@ pub fn added_lines(files: &[FileChange], hide_whitespace: bool) -> HashSet<DiffL
         );
     }
     added
+}
+
+/// The gutter marker of every line of a diff, which opens the line in the
+/// editor, by file. They are made once for each diff, not each time it is
+/// drawn: a large PR has tens of thousands.
+pub struct LineMarkers {
+    /// The language of the markers' labels.
+    locale: String,
+    files: Vec<(SharedString, Vec<DiffGutterMarker>)>,
+}
+
+impl LineMarkers {
+    pub fn new(files: &[FileChange]) -> Self {
+        let label = SharedString::from(t!("diff.open_line").to_string());
+        let files = files
+            .iter()
+            .filter_map(|f| {
+                let path = SharedString::from(f.filename.clone());
+                let markers = parse_patch(f.patch.as_deref()?)
+                    .into_iter()
+                    .flat_map(|h| h.lines)
+                    .map(|l| {
+                        let (side, line) = match (l.kind, l.old_line, l.new_line) {
+                            (LineKind::Removed, Some(old), _) => (DiffSide::Original, old),
+                            (_, _, new) => (DiffSide::Modified, new.unwrap_or(0)),
+                        };
+                        DiffGutterMarker::new(
+                            SharedString::from(format!("{LINE_EDITOR_ID}-{side:?}-{line}-{path}")),
+                            DiffLinePosition::new(path.clone(), side, line as usize),
+                        )
+                        .with_label(label.clone())
+                    })
+                    .collect();
+                Some((path, markers))
+            })
+            .collect();
+        Self {
+            locale: rust_i18n::locale().to_string(),
+            files,
+        }
+    }
+
+    /// Whether the labels are in the language the app shows now.
+    pub fn is_current(&self) -> bool {
+        self.locale == *rust_i18n::locale()
+    }
+
+    /// The markers of the files `diff` shows open. With every file collapsed
+    /// one is left, which keeps the gutter's lane and so the lines' layout.
+    pub fn shown(&self, diff: &DiffState) -> Vec<DiffGutterMarker> {
+        let mut shown: Vec<_> = self
+            .files
+            .iter()
+            .filter(|(path, _)| !diff.is_file_collapsed(path))
+            .flat_map(|(_, markers)| markers.iter().cloned())
+            .collect();
+        if shown.is_empty() {
+            shown.extend(self.files.iter().find_map(|(_, m)| m.first().cloned()));
+        }
+        shown
+    }
 }
 
 /// A line of the file list: a folder, named by the folders it stands for

@@ -861,11 +861,31 @@ impl RootView {
     /// in a drawer or zoomed over the window.
     fn pane_view(&self, pane: PaneFocus, cx: &mut Context<Self>) -> gpui::AnyElement {
         let p = palette(cx);
-        let (selector, name, view): (&'static str, _, gpui::AnyView) = match pane {
-            PaneFocus::List => ("pane-list", t!("pane.list"), self.pr_list.clone().into()),
-            PaneFocus::Agent => ("pane-agents", t!("pane.agents"), self.agents.clone().into()),
-            PaneFocus::Note => ("pane-note", t!("pane.note"), self.note.clone().into()),
-            PaneFocus::Pr => ("pane-pr", t!("pane.pr"), self.pr_pane.clone().into()),
+        let (selector, name, view): (&'static str, _, AnyElement) = match pane {
+            // Drawn again only when it changes, not with every other pane: it
+            // has a row for each PR.
+            PaneFocus::List => (
+                "pane-list",
+                t!("pane.list"),
+                gpui::AnyView::from(self.pr_list.clone())
+                    .cached(gpui::StyleRefinement::default().size_full())
+                    .into_any_element(),
+            ),
+            PaneFocus::Agent => (
+                "pane-agents",
+                t!("pane.agents"),
+                self.agents.clone().into_any_element(),
+            ),
+            PaneFocus::Note => (
+                "pane-note",
+                t!("pane.note"),
+                self.note.clone().into_any_element(),
+            ),
+            PaneFocus::Pr => (
+                "pane-pr",
+                t!("pane.pr"),
+                self.pr_pane.clone().into_any_element(),
+            ),
         };
         div()
             .debug_selector(move || selector.into())
