@@ -51,6 +51,8 @@ pub enum PrTab {
 pub struct PrPane {
     state: Entity<AppState>,
     pub tab: PrTab,
+    /// The PR `tab` was opened for. Another PR starts on its description.
+    tab_pr: Option<PrKey>,
     pub(crate) show_files: bool,
     /// Whether the CI checks are listed under their bar.
     pub(crate) show_checks: bool,
@@ -321,12 +323,17 @@ impl PrPane {
                     matches!(state.bodies.get(k), Some(PrBody::Loaded { .. }))
                         && state.refreshes.get(k) == built.get(k)
                 });
+                if state.selected != this.tab_pr {
+                    this.set_tab(PrTab::Description, cx);
+                }
                 cx.notify();
             }),
         ];
+        let tab_pr = state.read(cx).selected.clone();
         Self {
             state,
             tab: PrTab::Description,
+            tab_pr,
             show_files: true,
             show_checks: false,
             open_stacks: HashSet::new(),
@@ -747,6 +754,9 @@ impl PrPane {
 
     pub fn set_tab(&mut self, tab: PrTab, cx: &mut Context<Self>) {
         self.tab = tab;
+        // Kept here so a tab opened along with another PR (the comments, from
+        // a toast) is not reset once the selection's change is observed.
+        self.tab_pr = self.state.read(cx).selected.clone();
         let files = self.diff_files(cx);
         self.find.search(files.as_deref(), cx);
         cx.notify();
