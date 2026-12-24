@@ -5879,13 +5879,15 @@ struct DiffRow {
 
 fn diff_row(cx: &mut VisualTestContext, side: DiffSide, line: usize) -> DiffRow {
     // The button that opens a line in the editor sits in a lane between the
-    // line numbers and the code; the "+" button comes right after the lane.
+    // line numbers and the code.
     let lane = bounds(cx, format!("diff-open-line-{side:?}-{line}-src/lib.rs"))
         .unwrap_or_else(|| panic!("no row for {side:?} {line}"));
+    let add = bounds(cx, format!("diff-comment-line-{side:?}-{line}-src/lib.rs"))
+        .unwrap_or_else(|| panic!("no \"+\" button for {side:?} {line}"));
     let y = lane.center().y;
     DiffRow {
         number: point(lane.left() - px(12.), y),
-        add: point(lane.center().x + px(28.), y),
+        add: add.center(),
         code: point(lane.right() + px(60.), y),
     }
 }
@@ -6025,6 +6027,38 @@ fn line_numbers_dragged_across_the_sides_get_a_range_comment(cx: &mut TestAppCon
         DiffLineRange::new("src/lib.rs", DiffSide::Original, 2, 3)
             .with_end_side(DiffSide::Modified)
     );
+}
+
+#[gpui::test]
+fn the_add_button_stays_clear_of_the_code(cx: &mut TestAppContext) {
+    use gpui_component::ActiveTheme;
+
+    let (_, cx) = setup_diff_rows(cx);
+    let (rem, code_size) = cx.update(|window, cx| {
+        let rem = window.rem_size();
+        (rem, rem * (f32::from(cx.theme().mono_font_size) / 16.))
+    });
+    let diff = bounds(cx, "pr-diff".into()).unwrap();
+    // As gpui-component lays a row out: padding, two number columns of one
+    // digit, the marker lane, and half a rem in place of the sign.
+    let number = code_size * 0.7 + rem;
+    let code = diff.left() + rem / 2. + number * 2. + code_size * 1.6 + rem / 2.;
+    for (side, line) in [
+        (DiffSide::Modified, 1),
+        (DiffSide::Original, 2),
+        (DiffSide::Modified, 2),
+    ] {
+        let add = bounds(cx, format!("diff-comment-line-{side:?}-{line}-src/lib.rs")).unwrap();
+        let open = bounds(cx, format!("diff-open-line-{side:?}-{line}-src/lib.rs")).unwrap();
+        assert!(
+            add.right() <= code + px(0.5),
+            "{side:?} {line}: {add:?} covers the code at {code:?}"
+        );
+        assert!(
+            open.right() <= add.left() + px(0.5),
+            "{open:?} under {add:?}"
+        );
+    }
 }
 
 #[gpui::test]

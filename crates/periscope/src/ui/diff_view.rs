@@ -6,10 +6,11 @@ use gpui::{
     App, AppContext, Entity, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, Window, div, px,
 };
-use gpui_component::diff::{Diff, DiffFile, DiffState};
+use gpui_component::diff::{Diff, DiffFile, DiffLinePosition, DiffSide, DiffState};
 use gpui_component::input::{Escape, Input, InputState};
 use gpui_component::scroll::ScrollableElement;
 use gpui_component::{Icon, IconName, Sizable, h_flex, v_flex};
+use periscope_core::diff::{LineKind, parse_patch};
 use periscope_core::prompt::FileChange;
 use rust_i18n::t;
 
@@ -86,6 +87,29 @@ pub fn new_state(
         state.set_files_collapsed(collapsed.iter().cloned().map(SharedString::from), true, cx);
         state
     })
+}
+
+/// The lines the diff of `files` shows as added, by their place in the new
+/// file, with `hide_whitespace` as [`new_state`] takes it.
+pub fn added_lines(files: &[FileChange], hide_whitespace: bool) -> HashSet<DiffLinePosition> {
+    let mut added = HashSet::new();
+    for f in files {
+        let Some(patch) = &f.patch else { continue };
+        let hunks = if hide_whitespace {
+            parse_patch(&periscope_core::diff::ignore_whitespace(patch))
+        } else {
+            parse_patch(patch)
+        };
+        added.extend(
+            hunks
+                .into_iter()
+                .flat_map(|h| h.lines)
+                .filter(|l| l.kind == LineKind::Added)
+                .filter_map(|l| l.new_line)
+                .map(|n| DiffLinePosition::new(f.filename.clone(), DiffSide::Modified, n as usize)),
+        );
+    }
+    added
 }
 
 /// A line of the file list: a folder, named by the folders it stands for

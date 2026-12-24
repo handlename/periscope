@@ -12,6 +12,7 @@ diagram:
   next: Next step
 diff:
   comment_on_file: Comment on this file
+  comment_on_line: Comment on this line
   filter_files: Filter files
   no_patch: no diff
   generated: generated
