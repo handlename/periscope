@@ -6072,3 +6072,179 @@ fn the_add_button_outside_the_selection_comments_on_its_line(cx: &mut TestAppCon
     let line = DiffLineRange::new("src/lib.rs", DiffSide::Modified, 5, 5);
     assert_eq!(commented_lines(&pane, cx), line);
 }
+
+/// The labels of the markers that open lines in the editor, as drawn next.
+fn line_markers(cx: &mut VisualTestContext, root: &Entity<RootView>) -> Vec<(String, String)> {
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.update(|_, cx| {
+        root.read(cx)
+            .pr_pane
+            .read(cx)
+            .line_markers_for_test(&key(1), cx)
+    })
+}
+
+#[gpui::test]
+fn the_line_buttons_follow_a_refresh(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+    cx.run_until_parked();
+    cx.dispatch_action(ShowDiff);
+    let before = line_markers(cx, &root);
+    assert_eq!(before.len(), 2, "{before:?}");
+
+    cx.update(|_, cx| {
+        state.update(cx, |s, cx| {
+            if let Some(PrBody::Loaded { files, .. }) = s.bodies.get_mut(&key(1)) {
+                files[0].patch = Some("@@ -7 +7,2 @@\n-old\n+new\n+newer".into());
+            }
+            *s.refreshes.entry(key(1)).or_default() += 1;
+            cx.notify();
+        })
+    });
+    let after = line_markers(cx, &root);
+    let ids: Vec<_> = after.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "diff-open-line-Original-7-src/lib.rs",
+            "diff-open-line-Modified-7-src/lib.rs",
+            "diff-open-line-Modified-8-src/lib.rs",
+        ]
+    );
+
+    // Collapsing every file leaves one, so the gutter keeps its lane.
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    let diff = cx.update(|_, cx| pane.read(cx).diffs_for_test(&key(1)).unwrap());
+    cx.update(|_, cx| diff.update(cx, |d, cx| d.set_all_files_collapsed(true, cx)));
+    assert_eq!(line_markers(cx, &root).len(), 1);
+}
+
+#[gpui::test]
+fn the_list_follows_the_records_while_its_drawing_is_kept(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let badge = format!("count-{}-must", key(1).file_stem());
+    let state = cx.update(|_, cx| root.read(cx).state.clone());
+    assert!(bounds(cx, badge.clone()).is_some());
+    // Drawn again for another pane: the list is as it was.
+    let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+    cx.update(|_, cx| pane.update(cx, |_, cx| cx.notify()));
+    assert!(bounds(cx, badge.clone()).is_some());
+
+    cx.update(|_, cx| {
+        state.update(cx, |s, cx| {
+            s.records.get_mut(&key(1)).unwrap().note = None;
+            cx.notify();
+        })
+    });
+    assert!(bounds(cx, badge).is_none());
+}
+
+/// `state()` with `listed` more PRs in the list, and `files` files of 200
+/// lines and `threads` review threads on PR 1.
+fn large_state(listed: u64, files: usize, threads: u64) -> AppState {
+    use periscope_core::thread::{CommentThread, ReviewComment};
+    let markdown = "Some **text** with `code` and #123 and a1b2c3d4e5 here.\nAnother line, \
+                    see https://example.com/x\n\n- item one\n- item two\n\n\
+                    ```rust\nfn x() {}\n```\n\n"
+        .repeat(5);
+    let mut s = state();
+    for n in 10..10 + listed {
+        let mut pr = s.prs[0].clone();
+        pr.key = key(n);
+        s.prs.push(pr);
+    }
+    let Some(PrBody::Loaded {
+        files: all, meta, ..
+    }) = s.bodies.get_mut(&key(1))
+    else {
+        unreachable!("the fixture is loaded");
+    };
+    meta.body = markdown.repeat(4);
+    *all = (0..files)
+        .map(|f| {
+            let lines: String = (0..50)
+                .map(|n| format!(" kept {n}\n-old line {n} of {f}\n+new line {n} of {f}\n kept\n"))
+                .collect();
+            FileChange {
+                filename: format!("src/dir{}/file{f}.rs", f / 10),
+                status: "modified".into(),
+                additions: 50,
+                deletions: 50,
+                patch: Some(format!("@@ -1,150 +1,150 @@\n{lines}")),
+            }
+        })
+        .collect();
+    let review = (1..=threads)
+        .map(|id| CommentThread {
+            root: ReviewComment {
+                id,
+                in_reply_to_id: None,
+                // On the last line of a file each, clear of the first lines.
+                path: all[id as usize % files].filename.clone(),
+                line: Some(150),
+                start_line: None,
+                side: Some(Side::Right),
+                author: "octocat".into(),
+                body: markdown.clone(),
+                created_at: "2026-12-02T00:00:00Z".into(),
+                diff_hunk: "@@ -1 +1 @@\n-old\n+new".into(),
+                line_count: 1,
+                on_file: false,
+            },
+            replies: vec![],
+        })
+        .collect();
+    s.threads.insert(
+        key(1),
+        ThreadsBody::Loaded {
+            review,
+            resolved: Default::default(),
+            issue: vec![],
+            reviews: vec![],
+            reactions: Default::default(),
+        },
+    );
+    s
+}
+
+/// Prints how long a frame takes on each tab, for PRs of several sizes:
+///
+/// `cargo test --release -p periscope --lib frame_times -- --ignored --nocapture`
+#[gpui::test]
+#[ignore = "a measurement, not a check"]
+fn frame_times(cx: &mut TestAppContext) {
+    use std::time::Instant;
+    for (listed, files, threads) in [(100, 100, 40), (30, 20, 10), (0, 1, 0)] {
+        println!("{listed} PRs, {files} files, {threads} threads");
+        let (root, cx) = setup_with(cx, large_state(listed, files, threads));
+        let state = cx.update(|_, cx| root.read(cx).state.clone());
+        cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));
+        cx.run_until_parked();
+        let pane = cx.update(|_, cx| root.read(cx).pr_pane.clone());
+        // A change draws the window once, before the update returns.
+        let median = |cx: &mut VisualTestContext, step: &dyn Fn(&mut VisualTestContext)| {
+            let mut times: Vec<_> = (0..45)
+                .map(|_| {
+                    let start = Instant::now();
+                    step(cx);
+                    start.elapsed()
+                })
+                .collect();
+            times.sort();
+            times[times.len() / 2]
+        };
+        for tab in [PrTab::Description, PrTab::Diff, PrTab::Comments] {
+            cx.update(|_, cx| pane.update(cx, |p, cx| p.set_tab(tab, cx)));
+            cx.run_until_parked();
+            let of_pane = median(cx, &|cx| {
+                cx.update(|_, cx| pane.update(cx, |_, cx| cx.notify()));
+            });
+            let of_state = median(cx, &|cx| {
+                cx.update(|_, cx| state.update(cx, |_, cx| cx.notify()));
+            });
+            println!("  {tab:?}: pane {of_pane:.1?}, app state {of_state:.1?}");
+        }
+    }
+}
