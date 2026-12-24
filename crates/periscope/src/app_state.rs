@@ -348,6 +348,7 @@ impl AppState {
 
     /// (Re)starts the poll loop; its first search runs right away.
     pub fn start(&mut self, cx: &mut Context<Self>) {
+        crate::images::set_client(self.github(), cx);
         self.poll_task = None;
         self.polling = false;
         self.refresh_pending = false;

@@ -70,7 +70,7 @@ periscope はトークンだけを使って GitHub と通信します。PR を w
   | Issues | Read and write | 会話コメントの取得、引用返信の投稿、リアクション |
   | Checks | Read | head コミットの CI の状態 |
   | Commit statuses | Read | head コミットの CI の状態 |
-  | Contents | Read | コミットタブやコミットのリンクからコミットを開く、パーマリンクの行の表示、差分の Markdown ファイルのプレビュー |
+  | Contents | Read | コミットタブやコミットのリンクからコミットを開く、パーマリンクの行の表示、差分の Markdown ファイルのプレビュー、リポジトリに置かれた画像の表示 |
   | Metadata | Read | GitHub が必須としているもの（自動で選択されます） |
 
   periscope で読むだけで、レビュー・返信・リアクションを送らないなら、Pull requests と Issues は Read で足ります。
@@ -178,7 +178,7 @@ PR の説明、コメント、下書きコメントとそのプレビュー、�
 
 PR の説明、コメント、下書きコメントとそのプレビューの中にある Issue や Pull Request への参照（`#123`、`GH-123`、`OWNER/REPO#123`）は、GitHub と同じくリンクになり、クリックするとブラウザでその Issue や Pull Request を開きます。番号だけの参照は PR のリポジトリを指します。インラインコード、コードブロック、既存のリンクの中はそのままです。
 
-PR の説明とコメント内のアバターと画像は、トークンを使わずに取得します。
+PR の説明とコメント内のアバターと画像は、トークンを使わずに取得します。ただし、リポジトリに置かれた画像（`https://github.com/OWNER/REPO/blob/REV/PATH`、その `/raw/` 形式、`raw.githubusercontent.com`）は、非公開リポジトリの画像も表示できるよう、あなたのトークンで GitHub API から取得します。
 
 PR の説明やコメント内の `<details>` セクションは、矢印付きの要約として表示されます。クリックすると残りが展開されます。GitHub と同じく、タグに `open` があるもの以外は折りたたまれた状態で始まります。
 

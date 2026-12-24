@@ -3,14 +3,20 @@
 //! Attachments to private repositories are only readable through the
 //! short-lived signed URLs GitHub puts in a body's rendered HTML, so the
 //! client registers those and the Markdown's attachment URLs are fetched
-//! through them. No image request ever carries the GitHub token.
+//! through them. Files of a repository are read through the GitHub API, which
+//! also serves private ones. The token goes to that API only, never to the
+//! host an image names.
 
 use std::collections::HashMap;
 use std::io;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
-use gpui::{App, Image, ImageCacheError, ImageFormat, ImageSource, RenderImage, SharedUri, Window};
+use gpui::{
+    App, Global, Image, ImageCacheError, ImageFormat, ImageSource, RenderImage, SharedUri, Window,
+};
+
+use crate::github::{GitHubClient, GitHubError};
 
 pub const MAX_BYTES: u64 = 10 * 1024 * 1024;
 
@@ -36,6 +42,21 @@ static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
         .build()
         .into()
 });
+
+struct Client(Option<GitHubClient>);
+
+impl Global for Client {}
+
+/// Sets the client that reads images kept in repositories. Images that failed
+/// under the old one are tried again.
+pub fn set_client(client: Option<GitHubClient>, cx: &mut App) {
+    cx.set_global(Client(client));
+    CACHE
+        .lock()
+        .unwrap()
+        .images
+        .retain(|_, entry| !matches!(entry, Entry::Failed(_)));
+}
 
 /// Registers the signed attachment URLs found in a body's `body_html`.
 pub fn remember(body_html: &str) {
@@ -79,6 +100,7 @@ fn load(
     drop(cache);
 
     let svg = cx.svg_renderer();
+    let client = cx.try_global::<Client>().and_then(|c| c.0.clone());
     let uri = uri.to_string();
     window
         .spawn(cx, async move |cx| {
@@ -86,7 +108,7 @@ fn load(
             let decoded = cx
                 .background_executor()
                 .spawn(async move {
-                    let bytes = fetch(&url)?;
+                    let bytes = read(client.as_ref(), &url)?;
                     let format = format_of(&bytes).ok_or("unsupported image format")?;
                     Image::from_bytes(format, bytes)
                         .to_image_data(svg)
@@ -109,6 +131,16 @@ fn load(
 
 fn failure(why: &str) -> ImageCacheError {
     ImageCacheError::Io(Arc::new(io::Error::other(why.to_string())))
+}
+
+/// The image at `url`: through the API when it is a file of a repository, and
+/// otherwise, or when the API does not give it, from `url` itself.
+fn read(client: Option<&GitHubClient>, url: &str) -> Result<Vec<u8>, String> {
+    let (Some(client), Some(file)) = (client, RepoFile::parse(url)) else {
+        return fetch(url);
+    };
+    file.read(client)
+        .or_else(|api| fetch(url).map_err(|e| format!("{e} (GitHub API: {api})")))
 }
 
 /// Fetches an image without credentials, reading at most [`MAX_BYTES`].
@@ -142,6 +174,82 @@ pub fn format_of(bytes: &[u8]) -> Option<ImageFormat> {
     } else {
         None
     }
+}
+
+/// A file of a repository, as the URL of an image names it.
+#[derive(Debug, PartialEq, Eq)]
+struct RepoFile {
+    owner: String,
+    repo: String,
+    /// The revision and the path, percent-encoded. Where one ends and the
+    /// other starts cannot be told when a branch has a `/` in its name.
+    rev_and_path: String,
+}
+
+/// The most parts a branch name is taken to have.
+const MAX_REV_PARTS: usize = 8;
+
+impl RepoFile {
+    /// Reads `https://github.com/OWNER/REPO/{blob,raw}/REV/PATH` and
+    /// `https://raw.githubusercontent.com/OWNER/REPO/REV/PATH`.
+    fn parse(url: &str) -> Option<RepoFile> {
+        let url = url.split(['?', '#']).next()?;
+        let (rest, web) = match url.strip_prefix("https://github.com/") {
+            Some(rest) => (rest, true),
+            None => (
+                url.strip_prefix("https://raw.githubusercontent.com/")?,
+                false,
+            ),
+        };
+        let (owner, rest) = rest.split_once('/')?;
+        let (repo, mut rest) = rest.split_once('/')?;
+        if web {
+            rest = rest
+                .strip_prefix("blob/")
+                .or_else(|| rest.strip_prefix("raw/"))?;
+        }
+        // The parts go into an API URL, so none may step out of the file's
+        // place there.
+        let ok = |s: &str| {
+            let s = s.to_ascii_lowercase().replace("%2e", ".");
+            !matches!(s.as_str(), "" | "." | "..")
+                && !["\\", "%2f", "%5c"].iter().any(|bad| s.contains(bad))
+        };
+        (rest.contains('/') && [owner, repo].into_iter().chain(rest.split('/')).all(ok)).then(
+            || RepoFile {
+                owner: encode(owner),
+                repo: encode(repo),
+                rev_and_path: encode(rest),
+            },
+        )
+    }
+
+    /// Takes one more part as the revision each time the API finds nothing.
+    /// No repository has both a branch `a` and a branch `a/b`, so the first
+    /// hit is the file.
+    fn read(&self, client: &GitHubClient) -> Result<Vec<u8>, GitHubError> {
+        let mut last = None;
+        for (at, _) in self.rev_and_path.match_indices('/').take(MAX_REV_PARTS) {
+            let (rev, path) = (&self.rev_and_path[..at], &self.rev_and_path[at + 1..]);
+            match client.file_bytes(&self.owner, &self.repo, path, rev, MAX_BYTES) {
+                Err(e @ GitHubError::Status { status: 404, .. }) => last = Some(e),
+                done => return done,
+            }
+        }
+        Err(last.unwrap_or_else(|| GitHubError::Decode("not a file".into())))
+    }
+}
+
+/// `s` with the characters that cannot stand in a URL's path or query value
+/// percent-encoded; what is encoded already stays.
+fn encode(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' => char::from(b).to_string(),
+            b'-' | b'.' | b'_' | b'~' | b'/' | b'%' => char::from(b).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
 }
 
 /// The attachment UUID of a `https://github.com/.../assets/<uuid>` URL.
@@ -260,6 +368,68 @@ mod tests {
         );
         redirect.assert();
         image.assert();
+    }
+
+    #[test]
+    fn repository_files_are_read_from_their_urls() {
+        let file = |rest: &str| {
+            Some(RepoFile {
+                owner: "acme".into(),
+                repo: "app".into(),
+                rev_and_path: rest.into(),
+            })
+        };
+        for url in [
+            "https://github.com/acme/app/blob/main/a.png?raw=true",
+            "https://github.com/acme/app/raw/main/a.png",
+            "https://raw.githubusercontent.com/acme/app/main/a.png?token=x",
+        ] {
+            assert_eq!(RepoFile::parse(url), file("main/a.png"), "{url}");
+        }
+        assert_eq!(
+            RepoFile::parse("https://github.com/acme/app/raw/main/a&b/一%20.png"),
+            file("main/a%26b/%E4%B8%80%20.png")
+        );
+        for url in [
+            "https://github.com/user-attachments/assets/0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0",
+            "https://github.com/acme/app/raw/main",
+            "https://github.com/acme/app/raw/main/../../x.png",
+            "https://github.com/acme/app/raw/main/%2E%2e/x.png",
+            "https://github.com/acme/app/raw/main/..%2Fx.png",
+            "https://github.com.evil.example/acme/app/raw/main/a.png",
+            "http://github.com/acme/app/raw/main/a.png",
+        ] {
+            assert_eq!(RepoFile::parse(url), None, "{url}");
+        }
+    }
+
+    #[test]
+    fn a_private_repository_image_is_read_through_the_api() {
+        let mut server = mockito::Server::new();
+        // The branch is `shots/new`, which the URL does not tell.
+        let miss = server
+            .mock("GET", "/repos/acme/app/contents/new/docs/a.png?ref=shots")
+            .match_header("authorization", "Bearer t")
+            .with_status(404)
+            .with_body(r#"{"message":"Not Found"}"#)
+            .create();
+        let hit = server
+            .mock("GET", "/repos/acme/app/contents/docs/a.png?ref=shots/new")
+            .match_header("authorization", "Bearer t")
+            .match_header("accept", "application/vnd.github.raw+json")
+            .with_body(b"\x89PNG\xff")
+            .create();
+        let client = GitHubClient::new(server.url(), "t");
+        assert_eq!(
+            read(
+                Some(&client),
+                "https://github.com/acme/app/blob/shots/new/docs/a.png?raw=true"
+            )
+            .unwrap(),
+            b"\x89PNG\xff"
+        );
+        miss.assert();
+        hit.assert();
     }
 
     #[test]
