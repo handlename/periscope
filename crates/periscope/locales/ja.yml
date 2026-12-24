@@ -12,6 +12,7 @@ diagram:
   next: 次のステップ
 diff:
   comment_on_file: このファイルにコメント
+  comment_on_line: この行にコメント
   filter_files: ファイルを絞り込む
   open_line: この行をエディタで開く
   no_patch: 差分なし

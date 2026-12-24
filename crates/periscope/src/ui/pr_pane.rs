@@ -9,8 +9,8 @@ use gpui::{
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::diff::{
-    Diff, DiffAnnotation, DiffDecoration, DiffFileStatus, DiffGutterMarker, DiffLinePosition,
-    DiffLineRange, DiffSide, DiffSpanHighlight, DiffState,
+    Diff, DiffAnnotation, DiffChangeIndicator, DiffDecoration, DiffFileStatus, DiffGutterMarker,
+    DiffLinePosition, DiffLineRange, DiffSide, DiffSpanHighlight, DiffState,
 };
 use gpui_component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_component::link::Link;
@@ -63,6 +63,8 @@ pub struct PrPane {
     /// Narrows the diff's file tree to the paths containing its text.
     pub(crate) files_filter: Entity<InputState>,
     diffs: HashMap<PrKey, Entity<DiffState>>,
+    /// The lines each of `diffs` shows as added, which get a "+" sign.
+    added_lines: HashMap<PrKey, Rc<HashSet<DiffLinePosition>>>,
     /// Whether the diffs were built without whitespace changes.
     diffs_hide_whitespace: bool,
     /// The `Settings::collapsed_files` the diffs were built with.
@@ -183,6 +185,7 @@ const EDITOR_ID: &str = "draft-editor";
 /// The prefix of the annotation ids of comments closed unsent.
 const UNSENT_ID: &str = "unsent";
 const LINE_EDITOR_ID: &str = "diff-open-line";
+const LINE_COMMENT_ID: &str = "diff-comment-line";
 const FILE_COMMENT_ID: &str = "diff-comment-file";
 const PREVIEW_ID: &str = "diff-preview-file";
 const INLINE_THREAD: &str = "inline-thread-";
@@ -340,6 +343,7 @@ impl PrPane {
             collapsed_dirs: HashSet::new(),
             files_filter,
             diffs: HashMap::new(),
+            added_lines: HashMap::new(),
             diffs_hide_whitespace: false,
             diffs_collapsed_files: Vec::new(),
             diff_refreshes: HashMap::new(),
@@ -1690,9 +1694,8 @@ impl PrPane {
         };
         let state = self.state.clone();
         let key = key.clone();
-        let on_add = pane.clone();
         let (on_click, on_hover, click_key) = (pane.clone(), pane.clone(), key.clone());
-        let (hover_key, add_key) = (key.clone(), key.clone());
+        let hover_key = key.clone();
         let (soft, strong) = find::colors(palette(cx));
         let found: Vec<_> = self
             .find
@@ -1710,6 +1713,7 @@ impl PrPane {
         // marker per line, so these go before the editor buttons.
         let (point_markers, severities) = self.point_markers(diff, &key, cx);
         let severities = Rc::new(severities);
+        let added = self.added_lines.get(&key).cloned().unwrap_or_default();
         // Every line carries a button that opens it in the editor, shown
         // while the pointer is on the line's row.
         let open_markers: Vec<DiffGutterMarker> = match self.state.read(cx).bodies.get(&key) {
@@ -1735,6 +1739,11 @@ impl PrPane {
                 .collect(),
             _ => Vec::new(),
         };
+        // The "+" button stays in view on the last selected line.
+        let selection_end = diff
+            .read(cx)
+            .selected_lines()
+            .map(|r| DiffLinePosition::new(r.path().clone(), r.end_side(), r.end()));
         let open_pane = pane.clone();
         let open_key = key.clone();
         let file_pane = pane.clone();
@@ -1791,23 +1800,37 @@ impl PrPane {
                 )
             })
             .gutter_markers(point_markers.into_iter().chain(open_markers))
+            // The gutter marker draws the change sign itself, under the "+"
+            // button: the diff's own button is wider than its sign column and
+            // covers the start of the code.
+            .change_indicator(DiffChangeIndicator::None)
             .render_gutter_marker(move |marker, _, cx| {
                 let at = marker.position().clone();
                 let (pane, key) = (open_pane.clone(), open_key.clone());
                 let ElementId::Name(id) = marker.id().clone() else {
                     unreachable!("markers are named")
                 };
+                let selection_ends_here = selection_end.as_ref() == Some(&at);
+                let sign = sign_column(&at, &added, selection_ends_here, &pane, palette(cx));
+                let lane = div()
+                    .relative()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center();
                 if let Some(ix) = id
                     .strip_prefix(POINT_MARKER)
                     .and_then(|ix| ix.parse::<usize>().ok())
                 {
                     let severity = severities.get(&ix).copied().unwrap_or(Severity::Nit);
-                    return point_marker(marker, ix, severity, palette(cx), move |cx| {
+                    let marker = point_marker(marker, ix, severity, palette(cx), move |cx| {
                         pane.update(cx, |_, cx| cx.emit(FocusPoint(ix)))
-                    })
-                    .into_any_element();
+                    });
+                    return lane.child(marker).child(sign).into_any_element();
                 }
-                div()
+                let open = div()
+                    .relative()
+                    .right_2()
                     .debug_selector(move || id.to_string())
                     .opacity(0.)
                     .group_hover("diff-line", |s| s.opacity(1.))
@@ -1824,8 +1847,8 @@ impl PrPane {
                                 this.open_line(cx);
                             })
                         }),
-                    )
-                    .into_any_element()
+                    );
+                lane.child(open).child(sign).into_any_element()
             })
             .span_highlights(found)
             .annotations(annotations)
@@ -1939,12 +1962,6 @@ impl PrPane {
                     ),
                     None => div().into_any_element(),
                 }
-            })
-            .on_add_annotation(move |range, window, cx| {
-                on_add.update(cx, |this, cx| {
-                    let range = this.range_to_comment(&add_key, range, cx);
-                    this.open_editor(&range, window, cx)
-                });
             })
             .on_line_click(move |position, _, _, cx| {
                 on_click.update(cx, |this, cx| {
@@ -3084,6 +3101,8 @@ impl Render for PrPane {
                         .or_insert_with(|| {
                             let collapsed =
                                 diff_view::starts_collapsed(&files, &generated, &patterns);
+                            self.added_lines
+                                .insert(key.clone(), Rc::new(diff_view::added_lines(&files, hide)));
                             diff_view::new_state(&files, &collapsed, hide, cx)
                         })
                         .clone();
@@ -3345,6 +3364,71 @@ fn centered(
     DiffLinePosition::new(position.path().clone(), DiffSide::Modified, top as usize)
 }
 
+/// The change sign of the diff line at `at`, right before its code, and over
+/// it, while the pointer is on the line or `keep_button`, the "+" button that
+/// comments on the line. Placed in the gutter lane and as wide as the sign
+/// column, it reaches past the lane up to the code but never over it.
+fn sign_column(
+    at: &DiffLinePosition,
+    added: &HashSet<DiffLinePosition>,
+    keep_button: bool,
+    pane: &Entity<PrPane>,
+    p: &Palette,
+) -> gpui::Div {
+    let sign = match at.side() {
+        DiffSide::Original => Some(("−", p.severity[0].0)),
+        DiffSide::Modified => added.contains(at).then_some(("+", p.ok)),
+    };
+    let id = SharedString::from(format!(
+        "{LINE_COMMENT_ID}-{:?}-{}-{}",
+        at.side(),
+        at.line(),
+        at.path()
+    ));
+    let line = DiffLineRange::new(at.path().clone(), at.side(), at.line(), at.line());
+    let pane = pane.clone();
+    div()
+        .absolute()
+        .top_0()
+        .right_neg_2()
+        .w_4()
+        .h_full()
+        .children(sign.map(|(sign, color)| div().text_color(c(color)).child(sign)))
+        .child(
+            div()
+                .debug_selector({
+                    let id = id.clone();
+                    move || id.to_string()
+                })
+                .absolute()
+                .inset_0()
+                .right_0p5()
+                .when(!keep_button, |this| {
+                    this.opacity(0.).group_hover("diff-line", |s| s.opacity(1.))
+                })
+                // Keeps the press from clearing the selection to comment on.
+                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(
+                    Button::new(id)
+                        .primary()
+                        .xsmall()
+                        .size_full()
+                        .rounded(radius::SM)
+                        .icon(IconName::Plus)
+                        .tooltip(t!("diff.comment_on_line").to_string())
+                        .on_click(move |_, window, cx| {
+                            pane.update(cx, |this, cx| {
+                                let Some(key) = this.state.read(cx).selected.clone() else {
+                                    return;
+                                };
+                                let range = this.range_to_comment(&key, &line, cx);
+                                this.open_editor(&range, window, cx)
+                            });
+                        }),
+                ),
+        )
+}
+
 /// The marker of a review point in the diff's gutter: its severity's icon in
 /// its color, always shown. Clicking it runs `on_click`, which focuses the
 /// point in the note.
@@ -3365,10 +3449,8 @@ fn point_marker(
     let id = format!("{POINT_MARKER}{ix}");
     div()
         .debug_selector(move || id.clone())
-        .size_full()
-        .flex()
-        .items_center()
-        .justify_center()
+        .relative()
+        .right_2()
         .child(
             Button::new(marker.id().clone())
                 .ghost()
