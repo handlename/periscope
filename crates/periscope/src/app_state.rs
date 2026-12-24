@@ -692,8 +692,11 @@ impl AppState {
             let fetch_key = key.clone();
             let fetched = cx
                 .background_spawn(async move {
-                    let body = fetch_body(&github, &fetch_key)?;
-                    Ok::<_, GitHubError>((body, fetch_threads(&github, &fetch_key)?))
+                    std::thread::scope(|s| {
+                        let threads = s.spawn(|| fetch_threads(&github, &fetch_key));
+                        let body = fetch_body(&github, &fetch_key)?;
+                        Ok::<_, GitHubError>((body, joined(threads)?))
+                    })
                 })
                 .await;
             let _ = this.update(cx, |s, cx| {
@@ -1791,17 +1794,38 @@ pub fn launch_editor(
     Ok(())
 }
 
+/// What `thread` returned; a panic in it goes on in the caller.
+fn joined<T>(thread: std::thread::ScopedJoinHandle<'_, T>) -> T {
+    thread
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+/// The PR as the pane shows it, and its stack. What does not depend on
+/// another answer is asked for at the same time.
 fn fetch_body(github: &GitHubClient, key: &PrKey) -> Result<(PrBody, Vec<PrSummary>), GitHubError> {
-    let detail = github.pr_detail(key)?;
-    let files = github.pr_files(key)?;
-    let commits = github.pr_commits(key).map_err(|e| e.to_string());
-    let artifacts = github.pr_artifacts(key).map_err(|e| e.to_string());
+    let (detail, files, commits, artifacts, stack) = std::thread::scope(|s| {
+        let files = s.spawn(|| github.pr_files(key));
+        let commits = s.spawn(|| github.pr_commits(key));
+        let artifacts = s.spawn(|| github.pr_artifacts(key));
+        let stack = s.spawn(|| github.pr_stack(key));
+        (
+            github.pr_detail(key),
+            joined(files),
+            joined(commits),
+            joined(artifacts),
+            joined(stack),
+        )
+    });
+    let (detail, files) = (detail?, files?);
+    let commits = commits.map_err(|e| e.to_string());
+    let artifacts = artifacts.map_err(|e| e.to_string());
     // Only decoration: without it every file starts expanded.
     let generated = github
         .generated_files(key, &detail.meta.head_sha, &files)
         .unwrap_or_default();
     // A stack is extra; a failure to read it leaves the PR shown.
-    let stack = github.pr_stack(key).unwrap_or_default();
+    let stack = stack.unwrap_or_default();
     Ok((
         PrBody::Loaded {
             meta: Box::new(detail.meta),
@@ -1815,13 +1839,26 @@ fn fetch_body(github: &GitHubClient, key: &PrKey) -> Result<(PrBody, Vec<PrSumma
 }
 
 fn fetch_threads(github: &GitHubClient, key: &PrKey) -> Result<ThreadsBody, GitHubError> {
+    let (review, resolved, issue, reviews, reactions) = std::thread::scope(|s| {
+        let resolved = s.spawn(|| github.resolved_threads(key));
+        let issue = s.spawn(|| github.issue_comments(key));
+        let reviews = s.spawn(|| github.pr_reviews(key));
+        let reactions = s.spawn(|| github.reactions(key));
+        (
+            github.review_comments(key),
+            joined(resolved),
+            joined(issue),
+            joined(reviews),
+            joined(reactions),
+        )
+    });
     Ok(ThreadsBody::Loaded {
-        review: build_threads(&github.review_comments(key)?),
-        resolved: github.resolved_threads(key)?,
-        issue: github.issue_comments(key)?,
-        reviews: github.pr_reviews(key)?,
+        review: build_threads(&review?),
+        resolved: resolved?,
+        issue: issue?,
+        reviews: reviews?,
         // Only decoration: the comments show without them.
-        reactions: github.reactions(key).unwrap_or_default(),
+        reactions: reactions.unwrap_or_default(),
     })
 }
 
@@ -1980,5 +2017,70 @@ mod tests {
         };
         assert_eq!(body.count(), Some(6));
         assert_eq!(ThreadsBody::Loading.count(), None);
+    }
+
+    /// A GitHub where every request but those to `served` paths fails, each
+    /// with a status of its own.
+    fn failing_github(
+        served: &[(&str, &str)],
+        failing: &[(&str, usize)],
+    ) -> (mockito::ServerGuard, super::GitHubClient) {
+        let mut server = mockito::Server::new();
+        let any_query = mockito::Matcher::Any;
+        for (path, body) in served {
+            server
+                .mock("GET", *path)
+                .match_query(any_query.clone())
+                .with_body(body)
+                .create();
+        }
+        for (path, status) in failing {
+            server
+                .mock("GET", *path)
+                .match_query(any_query.clone())
+                .with_status(*status)
+                .create();
+        }
+        let github = super::GitHubClient::new(server.url(), "t");
+        (server, github)
+    }
+
+    const DETAIL: &str = r#"{"title":"T","body":"","user":{"login":"o"},"base":{"ref":"main"},"head":{"sha":"abc"},"state":"open"}"#;
+
+    #[test]
+    fn a_pr_fails_with_the_first_of_its_errors() {
+        let key = super::PrKey::new("acme", "app", 1);
+        let (_server, github) = failing_github(
+            &[],
+            &[
+                ("/repos/acme/app/pulls/1", 404),
+                ("/repos/acme/app/pulls/1/files", 422),
+            ],
+        );
+        let error = super::fetch_body(&github, &key).unwrap_err().to_string();
+        assert!(error.contains("404"), "{error}");
+    }
+
+    #[test]
+    fn a_pr_shows_without_its_commits_and_stack() {
+        let key = super::PrKey::new("acme", "app", 1);
+        let (_server, github) = failing_github(
+            &[
+                ("/repos/acme/app/pulls/1", DETAIL),
+                ("/repos/acme/app/pulls/1/files", "[]"),
+                ("/repos/acme/app/pulls/1/artifacts", "[]"),
+            ],
+            &[("/repos/acme/app/pulls/1/commits", 418)],
+        );
+        let (body, stack) = super::fetch_body(&github, &key).unwrap();
+        let super::PrBody::Loaded {
+            commits, artifacts, ..
+        } = body
+        else {
+            panic!("{body:?}");
+        };
+        assert!(commits.unwrap_err().contains("418"));
+        assert_eq!(artifacts.map(|a| a.len()), Ok(0));
+        assert!(stack.is_empty());
     }
 }
