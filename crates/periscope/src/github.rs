@@ -1042,6 +1042,23 @@ reactors(first: 10) { totalCount nodes { ... on Actor { login } } } }";
             .collect())
     }
 
+    /// The bytes of a file of any repository at `rev`; files over `limit`
+    /// bytes are refused.
+    pub fn file_bytes(
+        &self,
+        owner: &str,
+        repo: &str,
+        path: &str,
+        rev: &str,
+        limit: u64,
+    ) -> Result<Vec<u8>, GitHubError> {
+        self.raw_body(owner, repo, path, rev)?
+            .into_with_config()
+            .limit(limit)
+            .read_to_vec()
+            .map_err(|e| GitHubError::Decode(e.to_string()))
+    }
+
     fn raw_file(
         &self,
         owner: &str,
@@ -1049,6 +1066,20 @@ reactors(first: 10) { totalCount nodes { ... on Actor { login } } } }";
         path: &str,
         rev: &str,
     ) -> Result<String, GitHubError> {
+        self.raw_body(owner, repo, path, rev)?
+            .into_with_config()
+            .limit(1 << 20)
+            .read_to_string()
+            .map_err(|e| GitHubError::Decode(e.to_string()))
+    }
+
+    fn raw_body(
+        &self,
+        owner: &str,
+        repo: &str,
+        path: &str,
+        rev: &str,
+    ) -> Result<ureq::Body, GitHubError> {
         let url = format!(
             "{}/repos/{owner}/{repo}/contents/{path}?ref={rev}",
             self.base_url
@@ -1061,12 +1092,7 @@ reactors(first: 10) { totalCount nodes { ... on Actor { login } } } }";
             .header("X-GitHub-Api-Version", "2022-11-28")
             .header("User-Agent", "periscope")
             .call()?;
-        check(resp)?
-            .body_mut()
-            .with_config()
-            .limit(1 << 20)
-            .read_to_string()
-            .map_err(|e| GitHubError::Decode(e.to_string()))
+        Ok(check(resp)?.into_body())
     }
 
     fn repo_url(&self, key: &PrKey, path: &str) -> String {

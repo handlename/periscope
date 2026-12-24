@@ -68,7 +68,7 @@ periscope talks to GitHub with the token only. Fetching a PR into a worktree use
   | Issues | Read and write | Conversation comments: reading, posting quoted replies, reactions |
   | Checks | Read | CI state of the head commit |
   | Commit statuses | Read | CI state of the head commit |
-  | Contents | Read | Opening a commit in the Commits tab or from a commit link; the lines a permalink shows; previewing a Markdown file of the diff |
+  | Contents | Read | Opening a commit in the Commits tab or from a commit link; the lines a permalink shows; previewing a Markdown file of the diff; showing images kept in a repository |
   | Metadata | Read | Required by GitHub; selected automatically |
 
   If you only read in periscope and never submit reviews, replies or reactions, Read is enough for Pull requests and Issues.
@@ -176,7 +176,7 @@ A GitHub permalink to lines of a file (`https://github.com/OWNER/REPO/blob/REV/P
 
 An issue or pull request reference (`#123`, `GH-123` or `OWNER/REPO#123`) in a PR description, a comment, a draft comment or its preview is a link, as on GitHub; clicking it opens the issue or pull request in your browser. A bare number points into the PR's repository. Inline code, code blocks and existing links are left as they are.
 
-Avatars and images in PR descriptions and comments are fetched without your token.
+Avatars and images in PR descriptions and comments are fetched without your token, except images kept in a repository (`https://github.com/OWNER/REPO/blob/REV/PATH`, its `/raw/` form, or `raw.githubusercontent.com`): periscope reads those through the GitHub API with your token, so that images in private repositories show too.
 
 A `<details>` section in a PR description or comment is shown as its summary with an arrow; click it to unfold the rest. Sections start folded, except those whose tag has `open`, as on GitHub.
 
