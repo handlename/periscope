@@ -480,6 +480,59 @@ fn select_pr_switches_panes(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn another_pr_starts_on_its_description(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let (state, pane) = cx.update(|_, cx| {
+        let r = root.read(cx);
+        (r.state.clone(), r.pr_pane.clone())
+    });
+    let click = |cx: &mut VisualTestContext, n| {
+        let row = bounds(cx, format!("pr-row-{}", key(n).file_stem())).expect("row");
+        cx.simulate_click(row.center(), Modifiers::default());
+        cx.run_until_parked();
+    };
+    let tab = |cx: &mut VisualTestContext| cx.update(|_, cx| pane.read(cx).tab);
+    click(cx, 1);
+    for other in [
+        PrTab::Diff,
+        PrTab::Comments,
+        PrTab::Commits,
+        PrTab::Artifacts,
+    ] {
+        cx.update(|_, cx| pane.update(cx, |p, cx| p.set_tab(other, cx)));
+        cx.run_until_parked();
+        // Neither other changes of the state nor the same PR change the tab.
+        cx.update(|_, cx| state.update(cx, |_, cx| cx.notify()));
+        click(cx, 1);
+        assert_eq!(tab(cx), other);
+        click(cx, 2);
+        assert_eq!(tab(cx), PrTab::Description);
+        // Going back does not bring the PR's old tab back either.
+        click(cx, 1);
+        assert_eq!(tab(cx), PrTab::Description);
+    }
+}
+
+#[gpui::test]
+fn a_tab_opened_along_with_another_pr_is_kept(cx: &mut TestAppContext) {
+    let (root, cx) = setup(cx);
+    let (state, pane) = cx.update(|_, cx| {
+        let r = root.read(cx);
+        (r.state.clone(), r.pr_pane.clone())
+    });
+    cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(2), cx)));
+    cx.run_until_parked();
+    cx.update(|_, cx| state.update(cx, |s, cx| s.show_toast("Sent".into(), Some(key(1)), cx)));
+    cx.run_until_parked();
+    let show = bounds(cx, "toast-show".into()).expect("show comments");
+    cx.simulate_click(show.center(), Modifiers::default());
+    cx.run_until_parked();
+    let selected = cx.update(|_, cx| state.read(cx).selected.clone());
+    assert_eq!(selected, Some(key(1)));
+    assert_eq!(cx.update(|_, cx| pane.read(cx).tab), PrTab::Comments);
+}
+
+#[gpui::test]
 fn the_facts_are_in_the_pr_pane_header(cx: &mut TestAppContext) {
     let (_root, cx) = setup(cx);
     let row = bounds(cx, format!("pr-row-{}", key(1).file_stem())).expect("row of PR 1");
