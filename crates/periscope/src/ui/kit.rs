@@ -97,6 +97,32 @@ pub fn tab_count(p: &Palette, n: usize, selected: bool) -> Div {
         .child(n.to_string())
 }
 
+/// A count laid over the bottom right corner of an icon, as Zed's
+/// `CountBadge`: the number in `XXS` `bg` on a `muted` pill, "99+" past 99. The
+/// parent is `relative()` and leaves room for it right of the icon.
+pub fn count_badge(p: &Palette, n: usize) -> Div {
+    div()
+        .absolute()
+        .right_0()
+        .bottom_0()
+        .min_w_3()
+        .h_3()
+        .px_0p5()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(c(p.muted))
+        .text_size(text::XXS)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(c(p.bg))
+        .child(if n > 99 {
+            "99+".to_string()
+        } else {
+            n.to_string()
+        })
+}
+
 /// The heading above a group of content inside a pane: `XS`, semibold,
 /// uppercase, mono, `muted`. The caller sets the space around it (usually
 /// `.mt_4().mb_2()`).

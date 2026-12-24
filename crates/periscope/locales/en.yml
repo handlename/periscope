@@ -49,9 +49,9 @@ list:
     created_oldest: Created, oldest first
     created_newest: Created, newest first
   stacked: In a stack with other PRs
-  stack_hidden: "+%{count}"
-  stack_hidden_tip: "%{count} more PRs folded in this stack"
   stack_open: Show the rest of the stack
+  stack_open_hidden: "Show the rest of the stack (%{count} folded)"
+  review_state: "First-pass review: %{state}"
   stack_fold: Fold the stack
   unread: New activity since you last opened it
   updated_on: "Updated %{time}"

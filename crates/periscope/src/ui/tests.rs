@@ -2286,14 +2286,25 @@ fn a_stack_is_grouped_and_listed_in_the_pr_pane(cx: &mut TestAppContext) {
         |n: u64, cx: &mut VisualTestContext| bounds(cx, format!("pr-row-{}", key(n).file_stem()));
     assert!(row_of(1, cx).is_some());
     assert!(row_of(2, cx).is_none(), "folded under the first PR");
-    assert!(bounds(cx, format!("stack-hidden-{}", key(1).file_stem())).is_some());
+    let toggle = bounds(cx, format!("stack-toggle-{}", key(1).file_stem())).unwrap();
+    let count = bounds(cx, format!("stack-hidden-{}", key(1).file_stem())).unwrap();
+    assert!(
+        toggle.contains(&count.center()),
+        "the count is on the stack icon"
+    );
     assert!(
         bounds(cx, format!("stacked-{}", key(1).file_stem())).is_none(),
         "the first PR's stack icon is the toggle"
     );
-    let toggle = bounds(cx, format!("stack-toggle-{}", key(1).file_stem())).unwrap();
     cx.simulate_click(toggle.center(), Modifiers::default());
     cx.run_until_parked();
+    assert_eq!(
+        bounds(cx, format!("stack-toggle-{}", key(1).file_stem()))
+            .unwrap()
+            .size,
+        toggle.size,
+        "opening the stack does not move the title"
+    );
     let selected = |cx: &mut VisualTestContext| cx.update(|_, cx| state.read(cx).selected.clone());
     assert_eq!(selected(cx), None, "the toggle does not open the PR");
     assert!(bounds(cx, format!("stack-toggle-{}", key(1).file_stem())).is_some());
@@ -2716,12 +2727,20 @@ fn unread_badge_clears_on_open_and_returns_on_activity(cx: &mut TestAppContext) 
     let (root, cx) = setup(cx);
     let state = cx.update(|_, cx| root.read(cx).state.clone());
     let dot = |n| format!("unread-{}", key(n).file_stem());
+    let title = |n| format!("title-{}", key(n).file_stem());
     assert!(bounds(cx, dot(1)).is_some());
     assert!(bounds(cx, dot(2)).is_some());
+    let unread_title = bounds(cx, title(2)).unwrap();
+    assert!(bounds(cx, dot(2)).unwrap().right() < unread_title.left());
 
     cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(2), cx)));
     cx.run_until_parked();
     assert!(bounds(cx, dot(2)).is_none());
+    assert_eq!(
+        bounds(cx, title(2)).unwrap().left(),
+        unread_title.left(),
+        "the title stays put when its dot goes"
+    );
     assert!(bounds(cx, dot(1)).is_some());
 
     cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(1), cx)));

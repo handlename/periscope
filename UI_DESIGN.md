@@ -77,6 +77,7 @@ The scale is in rems. gpui-component makes the window's rem the theme's font siz
 
 | Token | Size | Used for |
 |---|---|---|
+| `text::XXS` | 9px | Only the number in a `kit::count_badge` over an icon |
 | `text::XS` | 11px | Badges, `owner/repo#n` in the list, group and section headings, severity tags, captions, diagram sublabels and edge labels |
 | `text::SM` | 12px | Metadata, buttons, locations |
 | `theme::code_font(cx).size` | 12px (Settings) | Code in the diff, code excerpts and review threads |
@@ -140,10 +141,11 @@ Wide displays keep the panes as columns. Laptops get the same panes without sque
 - No search field: the command palette finds a PR (`#` followed by a number, title, `owner/repo#n` or author). At the top, the Group by menu
 - Before PRs can show, the list says what is missing (a token, a search query) with `kit::hint` and an **Open Settings** button; a query that finds nothing is a `kit::hint` too
 - Group headings come from the note's `group` ("Other" when absent): 11px, uppercase, `muted`
-- Each row is exactly two lines. First line: the unread dot, stack icon and draft badge when they apply (on the row that heads a stack, the stack icon is the toggle that shows or folds the rest: `muted`, `accent` while open, `bg` on hover), the title (`text::MD`, one line, truncated), and the age (mono, `muted`) on the right. Second line (`text::XS`, `muted`, no wrapping): on the left `repo#n` (mono; the full `owner/repo#n` is in its tooltip), CI mark, the number of PRs folded in its stack (`+n`, `accent`), the job state as an icon, and severity counts (`kit::count_tag`, must / should); on the right the actions and the reviewers' avatars with their state badges
+- Each row is exactly two lines. The unread dot has a 16px column of its own at the left edge, kept when the PR is read, so the text of read and unread rows starts at the same place. First line: the stack icon and draft badge when they apply (on the row that heads a stack, the stack icon is the toggle that shows or folds the rest: `muted`, `accent` while open, `bg` on hover, with the number of PRs folded under the row in a `kit::count_badge` on it), the title (`text::MD`, one line, truncated), and the age (mono, `muted`) on the right. Second line (`text::XS`, `muted`, no wrapping): on the left `repo#n` (mono; the full `owner/repo#n` is in its tooltip), CI mark, the job state as an icon, and severity counts (`kit::count_tag`, must / should); on the right the actions and the reviewers' avatars with their state badges
 - Row actions: the Review button (primary) on PRs never reviewed; Re-review (a ghost icon button, its name in the tooltip) only on the selected row; a folder icon button when the clone path is not set (its tooltip says so)
 - Selected row: `surface` background, a `line` outline, and the `MD` radius, inset 6px from the pane's edges. Hovered rows (not the selected one) get `theme::hover_fill` (`line` mixed half onto `bg`) and no outline, so hover and selection read apart, as Zed's `ghost_element_hover` and `ghost_element_selected` do. There is no colored bar on the edge
-- Job state: waiting `○`, running `…` (`accent`), failed `✗` (must), done `✓` (`ok`), not reviewed `−`. The words are in the icon's tooltip, with the reason for a failure
+- CI mark: passed `Check` (`ok`), failed `X` (must), running `CircleDot` (should)
+- Job state (the first-pass review): waiting `Circle`, running `LoaderCircle` (`accent`), failed `ClipboardX` (must), done `ClipboardCheck` (`ok`), not reviewed `Minus`. A bare check or cross is CI's, so the two marks read apart side by side. The words are in the icon's tooltip after "First-pass review:", with the reason for a failure
 - A poll error is shown as one line in the must color at the top of the list
 
 ### Note pane
@@ -303,6 +305,7 @@ Sizes that are layout, not style (pane widths, the 72px severity column, the dia
 | `fact_chip(p)` | One fact about a PR (diff size, CI, effort) as a quiet outlined mono chip; the caller adds the content and colors only its state |
 | `count_tag(p, severity, n)` | A compact severity count such as `M2` in dense rows (PR list), where a full badge would crowd the title |
 | `tab_count(p, n, selected)` | How many items a tab holds, after its label: the number in `XS` on a `line` fill, `SM` radius; `fg` when selected, else `muted`; left out while unknown or zero |
+| `count_badge(p, n)` | A count laid over an icon's bottom right corner, as Zed's `CountBadge`: `XXS` `bg` on a `muted` pill, "99+" past 99; the parent is `relative()` and keeps room for it |
 | `key_hint(p, kbd, label)` | A keyboard shortcut and what it does, in the status bar |
 | `icon_button(id, icon, name)` | An action shown as an icon alone (section 6): a ghost `xsmall` `Button` with its name in the tooltip |
 | `error_line(p, message)` | A one-line failure in the must color |

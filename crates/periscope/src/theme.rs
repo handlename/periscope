@@ -379,6 +379,9 @@ pub mod text {
     use super::*;
     /// Body text: the UI font size itself.
     const BASE_PX: f32 = 14.;
+    /// The number in a count badge laid over an icon (`kit::count_badge`),
+    /// and nothing else. 9pt.
+    pub const XXS: Rems = rems(9. / BASE_PX);
     /// Badges, list keys (`owner/repo#n`), group headings, captions, diagram
     /// sublabels and edge labels. 11pt.
     pub const XS: Rems = rems(11. / BASE_PX);
