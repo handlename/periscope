@@ -1230,78 +1230,91 @@ impl PrPane {
         if stack.is_empty() {
             return None;
         }
-        let bottom = stack[0].0.key.clone();
+        let bottom = stack[0].key.clone();
         let open = self.open_stacks.contains(&bottom);
         let count = stack.len();
-        let rows = stack.into_iter().filter(|_| open).map(|(pr, depth)| {
-            let id = format!("stack-{}", pr.key.file_stem());
-            let current = &pr.key == key;
-            let listed = state.summary(&pr.key).is_some();
-            let row = h_flex()
-                .id(SharedString::from(id.clone()))
-                .debug_selector(move || id)
-                .gap_2()
-                .pl(px(4. + 14. * depth as f32))
-                .pr_1()
-                .rounded(radius::SM)
-                .text_color(c(if current {
-                    p.fg
-                } else if listed {
-                    p.accent
-                } else {
-                    p.muted
-                }))
-                .when(current, |el| {
-                    el.bg(c(p.surface)).font_weight(FontWeight::SEMIBOLD)
-                })
-                .child(format!("#{}", pr.key.number))
-                .child(div().flex_1().truncate().child(pr.title.clone()))
-                .when(pr.is_draft, |el| {
-                    el.child(
+        let rows = stack
+            .into_iter()
+            .enumerate()
+            .filter(|_| open)
+            .map(|(i, pr)| {
+                let id = format!("stack-{}", pr.key.file_stem());
+                let current = &pr.key == key;
+                let listed = state.summary(&pr.key).is_some();
+                let row = h_flex()
+                    .id(SharedString::from(id.clone()))
+                    .debug_selector(move || id)
+                    // Room between the icons for the line that joins them.
+                    .h_8()
+                    .gap_2()
+                    .px_1()
+                    .rounded(radius::SM)
+                    .text_color(c(if current {
+                        p.fg
+                    } else if listed {
+                        p.accent
+                    } else {
+                        p.muted
+                    }))
+                    .when(current, |el| {
+                        el.bg(c(p.surface)).font_weight(FontWeight::SEMIBOLD)
+                    })
+                    .child(kit::stack_rail(
+                        p,
                         div()
-                            .text_color(c(p.muted))
-                            .child(t!("list.draft").to_string()),
-                    )
-                })
-                .when(!listed, |el| {
-                    el.child(
-                        div()
-                            .text_color(c(p.muted))
-                            .child(t!("pr.stack_not_listed").to_string()),
-                    )
-                })
-                .child({
-                    let url = pr.key.html_url();
-                    let id = format!("stack-github-{}", pr.key.file_stem());
-                    div()
-                        .debug_selector({
-                            let id = id.clone();
-                            move || id
-                        })
-                        .child(
-                            Button::new(SharedString::from(id))
-                                .ghost()
-                                .xsmall()
-                                .icon(Icon::new(IconName::Github))
-                                .tooltip(t!("pr.open_github").to_string())
-                                .on_click(move |_, _, cx| {
-                                    cx.stop_propagation();
-                                    cx.open_url(&url);
-                                }),
+                            .p_0p5()
+                            .child(Icon::new(IconName::GitPullRequest).size_3p5()),
+                        (i > 0, i + 1 < count),
+                        None,
+                    ))
+                    .child(format!("#{}", pr.key.number))
+                    .child(div().flex_1().truncate().child(pr.title.clone()))
+                    .when(pr.is_draft, |el| {
+                        el.child(
+                            div()
+                                .text_color(c(p.muted))
+                                .child(t!("list.draft").to_string()),
                         )
-                });
-            if current || !listed {
-                return row.into_any_element();
-            }
-            let state = self.state.clone();
-            let target = pr.key.clone();
-            row.cursor_pointer()
-                .hover(|el| el.bg(c(p.surface)))
-                .on_click(move |_, _, cx| {
-                    state.update(cx, |s, cx| s.select(target.clone(), cx));
-                })
-                .into_any_element()
-        });
+                    })
+                    .when(!listed, |el| {
+                        el.child(
+                            div()
+                                .text_color(c(p.muted))
+                                .child(t!("pr.stack_not_listed").to_string()),
+                        )
+                    })
+                    .child({
+                        let url = pr.key.html_url();
+                        let id = format!("stack-github-{}", pr.key.file_stem());
+                        div()
+                            .debug_selector({
+                                let id = id.clone();
+                                move || id
+                            })
+                            .child(
+                                Button::new(SharedString::from(id))
+                                    .ghost()
+                                    .xsmall()
+                                    .icon(Icon::new(IconName::Github))
+                                    .tooltip(t!("pr.open_github").to_string())
+                                    .on_click(move |_, _, cx| {
+                                        cx.stop_propagation();
+                                        cx.open_url(&url);
+                                    }),
+                            )
+                    });
+                if current || !listed {
+                    return row.into_any_element();
+                }
+                let state = self.state.clone();
+                let target = pr.key.clone();
+                row.cursor_pointer()
+                    .hover(|el| el.bg(c(p.surface)))
+                    .on_click(move |_, _, cx| {
+                        state.update(cx, |s, cx| s.select(target.clone(), cx));
+                    })
+                    .into_any_element()
+            });
         Some(
             v_flex()
                 .id("pr-stack")

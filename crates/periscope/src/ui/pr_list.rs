@@ -1,6 +1,6 @@
 use gpui::{
-    App, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
-    StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+    App, Context, Entity, InteractiveElement, IntoElement, ParentElement, Rems, Render,
+    SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div, px, rems,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::menu::DropdownMenu;
@@ -106,15 +106,17 @@ pub fn local_time(t: SystemTime) -> String {
 /// A listed PR.
 pub struct ListItem<'a> {
     pub pr: &'a PrSummary,
-    /// Its depth in its stack.
-    pub depth: Option<usize>,
+    /// Whether it is in a stack.
+    pub stacked: bool,
+    /// Whether the rows above and below it are of the same stack.
+    pub joined: (bool, bool),
     /// On the first PR of a stack with others listed: how many of them are
     /// folded under it.
     pub folded: Option<usize>,
 }
 
-/// The listed PRs in groups as the settings ask, each with its depth when it
-/// is in a stack: by the note's `group` or by repository, in name order, or
+/// The listed PRs in groups as the settings ask, marked when
+/// in a stack: by the note's `group` or by repository, in name order, or
 /// by the local day the PR was created, in time order. PRs with no group
 /// (no note, or no creation time) go to the "Other" group, listed last. A
 /// stack stays together, in the group of its first PR in the list, and is
@@ -126,30 +128,37 @@ pub fn grouped(state: &AppState) -> Vec<(Option<String>, Vec<ListItem<'_>>)> {
     let mut units = order_by_stack(&prs, &state.stack_pool());
     match by {
         PrGrouping::CreatedOldest => {
-            units.sort_by(|a, b| a[0].0.created_at.cmp(&b[0].0.created_at))
+            units.sort_by(|a, b| a.prs[0].created_at.cmp(&b.prs[0].created_at))
         }
         PrGrouping::CreatedNewest => {
-            units.sort_by(|a, b| b[0].0.created_at.cmp(&a[0].0.created_at))
+            units.sort_by(|a, b| b.prs[0].created_at.cmp(&a.prs[0].created_at))
         }
         PrGrouping::Topic | PrGrouping::Repository => {}
     }
     let mut groups: Vec<(Option<String>, Vec<ListItem>)> = Vec::new();
     for unit in units {
-        let first = unit[0].0;
+        let first = unit.prs[0];
         let open = state.open_stacks.contains(&first.key);
-        let listed = unit.len();
+        let listed = unit.prs.len();
+        let stacked = unit.stacked;
         let mut unit: Vec<ListItem> = unit
+            .prs
             .into_iter()
             .enumerate()
-            .filter(|(i, (pr, _))| *i == 0 || open || state.selected.as_ref() == Some(&pr.key))
-            .map(|(_, (pr, depth))| ListItem {
+            .filter(|(i, pr)| *i == 0 || open || state.selected.as_ref() == Some(&pr.key))
+            .map(|(_, pr)| ListItem {
                 pr,
-                depth,
+                stacked,
+                joined: (false, false),
                 folded: None,
             })
             .collect();
+        let shown = unit.len();
         if listed > 1 {
-            unit[0].folded = Some(listed - unit.len());
+            unit[0].folded = Some(listed - shown);
+        }
+        for (i, item) in unit.iter_mut().enumerate() {
+            item.joined = (i > 0, i + 1 < shown);
         }
         let group = match by {
             PrGrouping::Topic => state
@@ -271,7 +280,7 @@ fn stack_toggle(
         .relative()
         .flex_none()
         // As wide without the badge, so opening a stack does not move the title.
-        .w(px(22.))
+        .w(px(STACK_ICON))
         .p_0p5()
         .rounded(radius::SM)
         .text_color(c(if open { p.accent } else { p.muted }))
@@ -398,7 +407,12 @@ fn setup_hint(p: &'static Palette, message: String) -> impl IntoElement {
 
 impl PrListView {
     fn row(&self, item: ListItem, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let ListItem { pr, depth, folded } = item;
+        let ListItem {
+            pr,
+            stacked,
+            joined,
+            folded,
+        } = item;
         let p = palette(cx);
         let state = self.state.read(cx);
         let key = pr.key.clone();
@@ -583,14 +597,43 @@ impl PrListView {
         if !pr.reviewers.is_empty() {
             actions = actions.child(reviewers(pr, selected, p));
         }
-        let indent = 14. * depth.unwrap_or(0) as f32;
-        div()
+        let rail = stacked.then(|| {
+            let icon = match folded {
+                Some(folded) => stack_toggle(
+                    &key,
+                    state.open_stacks.contains(&key),
+                    folded,
+                    &self.state,
+                    p,
+                )
+                .into_any_element(),
+                None => {
+                    let id = format!("stacked-{}", key.file_stem());
+                    div()
+                        .id(SharedString::from(id.clone()))
+                        .debug_selector(move || id)
+                        .flex_none()
+                        .w(px(STACK_ICON))
+                        .p_0p5()
+                        .child(Icon::new(IconName::GitPullRequest).size_3p5())
+                        .text_color(c(p.muted))
+                        .tooltip(|window, cx| {
+                            gpui_component::tooltip::Tooltip::new(t!("list.stacked").to_string())
+                                .build(window, cx)
+                        })
+                        .into_any_element()
+                }
+            };
+            kit::stack_rail(p, icon, joined, Some(ROW_PADDING))
+        });
+        h_flex()
             .id(id.clone())
             .debug_selector(move || id.to_string())
+            .relative()
+            .gap_2()
             .mx_1p5()
             .pr_2()
-            .pl(px(UNREAD_GUTTER + indent))
-            .py_2()
+            .pl(px(UNREAD_GUTTER))
             .rounded(radius::MD)
             .border_1()
             .border_color(if selected {
@@ -608,80 +651,60 @@ impl PrListView {
                 let key = key.clone();
                 move |_, _, cx| entity.update(cx, |s, cx| s.select(key.clone(), cx))
             })
-            .child(
-                h_flex()
-                    .relative()
-                    .items_start()
-                    .gap_2()
-                    .when(state.is_unread(pr), |el| {
-                        let id = format!("unread-{}", key.file_stem());
-                        el.child(
-                            div()
-                                .id(SharedString::from(id.clone()))
-                                .debug_selector(move || id)
-                                .absolute()
-                                .left(px(UNREAD_LEFT - UNREAD_GUTTER - indent))
-                                .mt_1p5()
-                                .size(px(7.))
-                                .rounded_full()
-                                .bg(c(p.accent))
-                                .tooltip(|window, cx| {
-                                    gpui_component::tooltip::Tooltip::new(
-                                        t!("list.unread").to_string(),
-                                    )
-                                    .build(window, cx)
-                                }),
-                        )
-                    })
-                    .when_some(depth.filter(|_| folded.is_some()), |el, _| {
-                        el.child(stack_toggle(
-                            &key,
-                            state.open_stacks.contains(&key),
-                            folded.unwrap_or(0),
-                            &self.state,
-                            p,
-                        ))
-                    })
-                    .children(depth.filter(|_| folded.is_none()).map(|_| {
-                        let id = format!("stacked-{}", key.file_stem());
-                        div()
-                            .id(SharedString::from(id.clone()))
-                            .debug_selector(move || id)
-                            .flex_none()
-                            .p_0p5()
-                            .child(Icon::new(IconName::Layers).size_3p5())
-                            .text_color(c(p.muted))
-                            .tooltip(|window, cx| {
-                                gpui_component::tooltip::Tooltip::new(
-                                    t!("list.stacked").to_string(),
-                                )
+            .when(state.is_unread(pr), |el| {
+                let id = format!("unread-{}", key.file_stem());
+                el.child(
+                    div()
+                        .id(SharedString::from(id.clone()))
+                        .debug_selector(move || id)
+                        .absolute()
+                        .left(px(UNREAD_LEFT))
+                        .top_2()
+                        .mt_1p5()
+                        .size(px(7.))
+                        .rounded_full()
+                        .bg(c(p.accent))
+                        .tooltip(|window, cx| {
+                            gpui_component::tooltip::Tooltip::new(t!("list.unread").to_string())
                                 .build(window, cx)
-                            })
-                    }))
-                    .children(draft)
-                    .child(
-                        div()
-                            .debug_selector({
-                                let stem = key.file_stem();
-                                move || format!("title-{stem}")
-                            })
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(text::MD)
-                            .truncate()
-                            .text_color(c(if pr.is_draft { p.muted } else { p.fg }))
-                            .child(pr.title.clone()),
-                    )
-                    .children(age_label),
-            )
+                        }),
+                )
+            })
+            .children(rail)
             .child(
-                h_flex()
-                    .mt_1()
-                    .h(px(META_HEIGHT))
-                    .items_center()
-                    .gap_2()
-                    .child(meta)
-                    .child(actions),
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .py(ROW_PADDING)
+                    .child(
+                        h_flex()
+                            .items_start()
+                            .gap_2()
+                            .children(draft)
+                            .child(
+                                div()
+                                    .debug_selector({
+                                        let stem = key.file_stem();
+                                        move || format!("title-{stem}")
+                                    })
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(text::MD)
+                                    .truncate()
+                                    .text_color(c(if pr.is_draft { p.muted } else { p.fg }))
+                                    .child(pr.title.clone()),
+                            )
+                            .children(age_label),
+                    )
+                    .child(
+                        h_flex()
+                            .mt_1()
+                            .h(px(META_HEIGHT))
+                            .items_center()
+                            .gap_2()
+                            .child(meta)
+                            .child(actions),
+                    ),
             )
     }
 }
@@ -732,6 +755,12 @@ fn reviewer_mark(state: ReviewerState, p: &Palette) -> (Option<IconName>, u32, C
 const UNREAD_GUTTER: f32 = 16.;
 /// Where the dot starts in it.
 const UNREAD_LEFT: f32 = 4.;
+
+/// The width of a stack icon: the icon and the room its badge takes.
+const STACK_ICON: f32 = 22.;
+/// Above and below a row's text (`py_2`). The row itself has none, so the
+/// line of a stack runs through it.
+const ROW_PADDING: Rems = rems(0.5);
 
 const AVATAR: f32 = 18.;
 /// The badge's width, its 1.5 px ring included.

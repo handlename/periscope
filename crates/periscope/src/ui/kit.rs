@@ -6,7 +6,10 @@
 //! everywhere is the point of the design system. Actions stay gpui-component
 //! `Button`s; [`icon_button`] sets one up.
 
-use gpui::{Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Styled, div};
+use gpui::prelude::FluentBuilder;
+use gpui::{
+    Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Rems, Styled, div, px,
+};
 use gpui_component::Sizable;
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::{h_flex, v_flex};
@@ -121,6 +124,36 @@ pub fn count_badge(p: &Palette, n: usize) -> Div {
         } else {
             n.to_string()
         })
+}
+
+/// The column at the left of a PR in a stack, as in GitHub's stack menu: the
+/// PR's `icon` (`size_3p5` in `p_0p5`) on the line that joins it to the PRs
+/// above and below it, where `joined` says there are any. The row stretches
+/// it over its full height, borders included, so the lines of two rows meet.
+/// `lead` is how far down the icon starts; `None` centers it.
+pub fn stack_rail(
+    p: &Palette,
+    icon: impl IntoElement,
+    joined: (bool, bool),
+    lead: Option<Rems>,
+) -> Div {
+    let line = |shown: bool| {
+        // Under the icon's middle.
+        div()
+            .ml_2()
+            .w_0p5()
+            .when(shown, |d| d.bg(c(p.muted).opacity(alpha::SOFT_BORDER)))
+    };
+    v_flex()
+        .flex_none()
+        .self_stretch()
+        .my(px(-1.))
+        .child(match lead {
+            Some(lead) => line(joined.0).flex_none().h(lead),
+            None => line(joined.0).flex_1(),
+        })
+        .child(icon)
+        .child(line(joined.1).flex_1())
 }
 
 /// The heading above a group of content inside a pane: `XS`, semibold,
