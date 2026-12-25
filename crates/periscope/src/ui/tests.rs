@@ -2370,6 +2370,17 @@ fn a_stack_is_grouped_and_listed_in_the_pr_pane(cx: &mut TestAppContext) {
             .y
     };
     assert!(y(1, cx) < y(2, cx));
+    let title_x = |n: u64, cx: &mut VisualTestContext| {
+        bounds(cx, format!("title-{}", key(n).file_stem()))
+            .unwrap()
+            .origin
+            .x
+    };
+    assert_eq!(
+        title_x(1, cx),
+        title_x(2, cx),
+        "a stack is joined by its line, not indented"
+    );
 
     cx.update(|_, cx| state.update(cx, |s, cx| s.select(key(2), cx)));
     cx.run_until_parked();

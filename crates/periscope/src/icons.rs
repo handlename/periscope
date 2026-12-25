@@ -24,6 +24,7 @@ gpui_kit_assets::icon_assets!(
         FaceGrinning,
         FaceSlightlyFrowning,
         FileDiff,
+        GitPullRequest,
         Image,
         Info,
         Keyboard,
